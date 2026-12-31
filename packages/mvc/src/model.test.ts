@@ -6308,6 +6308,126 @@ describe('computed (getters)', () => {
     expect(test.bar).toBe(16);
   });
 
+  describe('read between writes', () => {
+    class Item extends Model {
+      price = 1;
+    }
+
+    class Cart extends Model {
+      qty = 1;
+      item = new Item();
+
+      get total() {
+        return this.qty * this.item.price;
+      }
+
+      get label() {
+        return `${this.total} EUR`;
+      }
+    }
+
+    it('will follow every write, read or not', async () => {
+      const cart = Cart.new();
+      const effect = vi.fn();
+
+      cart.get(({ total }) => effect(total));
+
+      for (const qty of [2, 3, 4]) {
+        cart.qty = qty;
+        expect(cart.total).toBe(qty);
+      }
+
+      cart.qty = 5;
+      await cart.set();
+
+      expect(cart.total).toBe(5);
+      expect(effect.mock.calls).toEqual([[1], [5]]);
+    });
+
+    it('will follow one it derives from, on another model too', () => {
+      const cart = Cart.new();
+
+      expect(cart.label).toBe('1 EUR');
+
+      cart.qty = 2;
+      expect(cart.label).toBe('2 EUR');
+
+      cart.item.price = 3;
+      expect(cart.label).toBe('6 EUR');
+    });
+
+    it('will follow every getter it reads', () => {
+      class Test extends Model {
+        x = 1;
+        y = 1;
+
+        get a() { return this.x * 2; }
+        get b() { return this.y * 3; }
+        get sum() { return this.a + this.b; }
+      }
+
+      const test = Test.new();
+
+      expect(test.sum).toBe(5);
+      test.y = 2;
+      expect(test.sum).toBe(8);
+      test.x = 2;
+      expect(test.sum).toBe(10);
+    });
+
+    it('will not compute again without a change', () => {
+      const compute = vi.fn();
+
+      class Test extends Model {
+        used = 1;
+        other = 1;
+
+        get value() {
+          compute();
+          return this.used;
+        }
+      }
+
+      const test = Test.new();
+
+      test.value;
+      test.other = 2;
+      test.value;
+      expect(compute).toBeCalledTimes(1);
+
+      test.used = 2;
+      test.value;
+      test.value;
+      expect(compute).toBeCalledTimes(2);
+    });
+
+    it('will settle its model after a write to a child', async () => {
+      const cart = Cart.new();
+      const settled = vi.fn();
+
+      cart.total;
+      cart.item.price = 2;
+      expect(cart.total).toBe(2);
+      await cart.set();
+
+      cart.set((key) => () => settled(key));
+      cart.qty = 2;
+      await cart.set();
+
+      expect(settled).toBeCalledWith('qty');
+    });
+
+    it('will keep its last value once destroyed', () => {
+      const cart = Cart.new();
+
+      cart.total;
+      cart.qty = 2;
+      cart.set(null);
+
+      expect(cart.total).toBe(1);
+    });
+  });
+
   describe('opt-out tracking', () => {
     it('will not subscribe to values accessed via this.is', async () => {
       const didCompute = vi.fn();
@@ -6654,6 +6774,27 @@ describe('computed (getters)', () => {
 
       expect(test.previous).toBe(initial);
       expect(test.value).not.toBe(initial);
+    });
+
+    it('will settle where two read each other', async () => {
+      class Test extends Model {
+        input = 1;
+
+        get a(): number {
+          return Math.min(this.input, this.b ?? 0);
+        }
+
+        get b(): number {
+          return (this.a ?? 0) + this.input;
+        }
+      }
+
+      const test = Test.new();
+
+      expect([test.a, test.b]).toEqual([1, 1]);
+      test.input = 2;
+      expect([test.a, test.b]).toEqual([2, 4]);
+      await expect(test).toHaveUpdated();
     });
 
     it('will not trigger itself', async () => {

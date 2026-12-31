@@ -215,7 +215,7 @@ function event(state: object, key?: Observer.Event | null, silent?: boolean) {
 
   if (key === undefined) return emit(o, true, state);
 
-  if (!o.events.size && !silent)
+  if (!o.events.size)
     enqueue(() => {
       try {
         emit(o, false, state);

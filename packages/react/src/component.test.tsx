@@ -2582,9 +2582,8 @@ describe('router Redirect', () => {
 
     await act(async () => {
       React.startTransition(() => view.rerender(<Component for={router}>{routes}</Component>));
-      await flushMicrotasks();
-      gate.resolve();
     });
+    await act(async () => gate.resolve());
     await act(flushMicrotasks);
     expect(caught).toHaveBeenCalledTimes(1);
     expect(view).toHaveText('login');
