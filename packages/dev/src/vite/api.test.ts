@@ -335,7 +335,7 @@ describe("verifyApi", () => {
     class Session extends Model {}
 
     expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, { default: Session })).toThrow("api/a/index.ts: A folder's default is its gate - a function, not a class");
-    expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, {})).toThrow("api/a/index.ts: Exports nothing");
+    expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, {})).toThrow("api/a/index.ts: Has no gate");
     expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: "hi" })).toThrow("api/(a).ts: `GET` is not a function.");
     expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: () => {} })).not.toThrow();
   });
@@ -408,8 +408,11 @@ describe("remote classes", () => {
 });
 
 describe("an index", () => {
+  const none = "Has no gate - an index is its folder's gate, export default () => { ... }. Only calls or classes for the app's pages go without one.";
+
   it("will be calls alone without a default, and gate its folder with one, re-exported or in a file that doesn't parse", () => {
     const { routes } = scanApi(project({
+      "app.tsx": "export default () => null;",
       "api/index.ts": CALL,
       "api/a/index.ts": "export { default } from './gate';",
       "api/b/index.ts": "export default (",
@@ -418,19 +421,31 @@ describe("an index", () => {
     expect(routes.filter(({ kind }) => kind === "gate").map(({ name }) => name)).toEqual(["api/a/index.ts", "api/b/index.ts"]);
   });
 
-  it("will fail with no exports, a misspelled default or verbs, each reported once", async () => {
+  it("will be a gate in a project without pages, failing where it has none", async () => {
+    const root = project({ "api/a/index.ts": CALL, "api/b/index.ts": "export default () => {};" });
+
+    expect(await apiErrors(root, SOURCES)).toEqual([expect.stringContaining("api/a/index.ts: Has no gate")]);
+  });
+
+  it("will fail with nothing a page could import, a misspelled default or verbs, each reported once", async () => {
     const root = project({
+      "app.tsx": "export default () => null;",
       "api/a/index.ts": "function gate() {}",
       "api/b/index.ts": "export const Default = () => {};",
       "api/c/index.ts": "export default () => {}; export const GET = () => 1;",
       "api/d/index.ts": "export async function get() {} export async function post() {}",
       "api/e/index.ts": "export * from '../d';",
+      "api/f/index.ts": "export const defualt = () => {}; const limit = 1; export { limit };",
+      "api/g/index.ts": "export class Taken extends Error {} export const limit = 1;",
+      "api/h/index.ts": "export { gate } from '../gate';",
+      "api/i/index.ts": "export type Row = { id: string };",
     });
 
     expect(await apiErrors(root, SOURCES)).toEqual([
-      "api/a/index.ts: Exports nothing - an index is its folder's gate, export default () => { ... }, or calls.",
+      `api/a/index.ts: ${none}`,
       "api/b/index.ts: `Default` is not served - did you mean `default`?",
       "api/c/index.ts: exports `GET`, but an index doesn't serve its folder's own path - serve them from a route named for it: api/(c).ts.",
+      `api/f/index.ts: ${none}`,
     ]);
   });
 });

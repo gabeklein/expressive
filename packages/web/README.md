@@ -605,9 +605,10 @@ export async function POST() {
   `{ message }`, anything else a logged 500. Return a `Response` or a fetch handler to answer;
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
   activates are found by `X.get()` below it until the request ends. A gate sees its own folder's
-  params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one that exports nothing or
-  misspells `default` - dev refuses its folder's requests until it is fixed. One exporting anything
-  else is taken to have no gate.
+  params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one with no
+  `default` and no call or class for a page to import - `export const gate`, say, or `defualt`. Dev
+  refuses its folder's requests until it is fixed. One with calls alone, or that re-exports from
+  another module, is taken to have no gate.
 - A path no route serves - a plain module's or a gate's included - is a JSON 404, never the shell.
 - Matching is exact and case-sensitive, on decoded segments. A fixed name beats a param, which beats
   a rest param or a `default`, and a segment never backtracks. A malformed `%` escape is a 400. An

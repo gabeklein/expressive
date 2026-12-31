@@ -3644,7 +3644,8 @@ describe("vite host", () => {
       expect(await status("export * as GET from './users';")).toBe(500);
       expect(await status("export const Params = {};")).toBe(500);
       expect(await status("export type { Params } from './types';")).toBe(200);
-      expect(await status("export const open = true;")).toBe(200);
+      expect(await status("export const gate = () => { throw new Error('closed'); };")).toBe(500);
+      expect(await status("export async function open() {}")).toBe(200);
     });
 
     it("will take a call added to the module an index re-exports it from", async () => {
