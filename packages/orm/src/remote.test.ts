@@ -2171,7 +2171,7 @@ describe("serve", () => {
       const note = where(Note);
       where(note).delete();
       return note.id;
-    })).rejects.toMatchObject({ code: "referenced" });
+    })).rejects.toSatisfy(error => error.cause.message == "in use" && Object.keys(error).join() == "code");
     await expect(Note["server"](AT)({ v: 1, op: "remove", id: 1 })).resolves.toEqual({
       error: { code: "referenced", message: "Note is still referenced by other rows." }
     });

@@ -213,9 +213,8 @@ function removal(connection: Connection, { deletes }: Builder, statement: Builde
       throw error;
 
     const [{ type }] = deletes;
-    const refused = Object.assign(new Error(`${type!.name} is still referenced by other rows.`), {
-      code: "referenced",
-      cause: error
+    const refused = Object.assign(new Error(`${type!.name} is still referenced by other rows.`, { cause: error }), {
+      code: "referenced"
     });
 
     REFERENCED.add(refused);

@@ -932,6 +932,7 @@ abstract class Type extends Model {
    * Delete every row matching a filter, resolving how many.
    *
    * Throws on an empty filter. Loaded entities among them are destroyed; `onDelete` does not run.
+   * One others still refer to rejects with an error whose `code` is `referenced`, and none are deleted.
    */
   static async delete<T extends Type>(this: Type.Class<T>, where: Type.Filter<T>): Promise<number>;
   static async delete<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Filter<T>): Promise<void | number> {
