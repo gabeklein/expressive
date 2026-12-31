@@ -44,6 +44,35 @@ describe('blocked', () => {
   });
 });
 
+describe('important', () => {
+  const important = { marginTop: '2px !important', '--gap': '1px!IMPORTANT' };
+
+  it('will set, replace and clear a value marked important', () => {
+    const { style } = document.createElement('div');
+
+    applyDeclarations(style, important);
+    expect(style.getPropertyValue('margin-top')).toBe('2px');
+    expect(style.getPropertyPriority('margin-top')).toBe('important');
+    expect(style.getPropertyValue('--gap')).toBe('1px');
+    expect(style.getPropertyPriority('--gap')).toBe('important');
+
+    applyDeclarations(style, { marginTop: '3px' }, important);
+    expect(style.cssText).toBe('margin-top: 3px;');
+  });
+
+  it('will name a property as the server does', () => {
+    const { style } = document.createElement('div');
+    const set = vi.spyOn(style, 'setProperty');
+
+    applyDeclarations(style, { cssFloat: 'left ! important', webkitLineClamp: '3 !important', WebkitTextStroke: '1px !important' });
+    expect(set.mock.calls.map(([name]) => name)).toEqual(['float', '-webkit-line-clamp', '-webkit-text-stroke']);
+  });
+
+  it('will keep it in a rule', () => {
+    expect(serialize(document, { marginTop: '2px !important' })).toBe('margin-top: 2px !important;');
+  });
+});
+
 describe('serialize', () => {
   it('will keep a var() shorthand beside its longhand', () => {
     expect(serialize(document, { margin: 'var(--gap) 1px', marginTop: '2px' }))
