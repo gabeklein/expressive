@@ -101,7 +101,7 @@ function recheck(boundary: Boundary) {
 
 /** Whether a boundary below `boundary` shows a fallback in place of suspended content. A caught error is always `boundary`'s to show. */
 function covered(fiber: Fiber, boundary: Boundary) {
-  if (fiber.recovering) return;
+  if (fiber.handled === boundary) return;
 
   for (let below = fiber.boundary; below && below !== boundary; below = below.parent)
     if (below.owner!.stash && below.fallback!() !== false) return true;

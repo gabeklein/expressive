@@ -92,6 +92,65 @@ describe('suspense and recovery', () => {
     expect(root.textContent).toBe('ready');
   });
 
+  it('will show what a catch draws over content the outer boundary once recovered', async () => {
+    const pending = mockPromise<void>();
+
+    class Flag extends Model {
+      stage: 'fail' | 'show' | 'wait' = 'fail';
+    }
+
+    function Leaf() {
+      const { stage } = Flag.get();
+      if (stage == 'fail') throw new Error('leaf');
+      if (stage == 'wait') throw pending;
+      return <b>leaf</b>;
+    }
+
+    class Page extends Component {
+      broken = false;
+      fallback: Component.Node = false;
+
+      catch(error: Error) {
+        if (error.message == 'leaf') return Promise.reject(error);
+        this.fallback = <b>{error.message}</b>;
+        return new Promise<void>(() => {});
+      }
+
+      render() {
+        if (this.broken) throw new Error('refused');
+        return <Leaf />;
+      }
+    }
+
+    class App extends Component {
+      flag = new Flag();
+      page!: Page;
+      fallback = <i>loading</i>;
+
+      catch() {
+        this.flag.stage = 'show';
+      }
+
+      render() {
+        return <Page is={(is) => void (this.page = is)} />;
+      }
+    }
+
+    let app!: App;
+    const root = place(<App is={(is) => void (app = is)} />);
+
+    await flushMicrotasks();
+    expect(root.textContent).toBe('leaf');
+
+    app.flag.stage = 'wait';
+    await flushMicrotasks();
+    expect(root.textContent).toBe('loading');
+
+    app.page.broken = true;
+    await flushMicrotasks();
+    expect(root.textContent).toBe('refused');
+  });
+
   it('will show an error a boundary escalates while content in it is suspended', async () => {
     const pending = mockPromise<void>();
     const Wait = () => { throw pending; };
@@ -128,6 +187,62 @@ describe('suspense and recovery', () => {
     middle.page.broken = true;
     await flushMicrotasks();
     expect(root.textContent).toBe('escalated');
+  });
+
+  it('will keep an error shown whose retry failed while content beside it loads', async () => {
+    const pending = mockPromise<void>();
+    const beside = mockPromise<void>();
+    let loaded = false;
+
+    const Wait = () => { throw pending; };
+
+    class Flag extends Model {
+      broken = false;
+      loading = false;
+    }
+
+    function Beside() {
+      if (Flag.get().loading && !loaded) throw beside;
+      return <b>beside</b>;
+    }
+
+    class Page extends Component {
+      fallback: Component.Node = <i>page</i>;
+      catch = (error: Error) => Promise.reject(error);
+
+      render() {
+        if (this.get(Flag).broken) throw new Error('refused');
+        return <Wait />;
+      }
+    }
+
+    class Middle extends Component {
+      flag = new Flag();
+      fallback: Component.Node = <i>middle</i>;
+
+      catch(error: Error) {
+        this.fallback = <b>{error.message}</b>;
+      }
+
+      render() {
+        return <><Page /><Component fallback={<i>wait</i>}><Beside /></Component></>;
+      }
+    }
+
+    let middle!: Middle;
+    const root = place(<Middle is={(is) => void (middle = is)} />);
+
+    middle.flag.broken = true;
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(root.textContent).toBe('refused');
+
+    middle.flag.loading = true;
+    await flushMicrotasks();
+    loaded = true;
+    beside.resolve();
+    await flushMicrotasks();
+    expect(root.textContent).toBe('refused');
   });
 
   it('will keep an outer fallback over a catch that draws nothing, until one draws', async () => {
