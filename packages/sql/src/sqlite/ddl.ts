@@ -6,7 +6,9 @@ const KEPT: [name: string, pattern: RegExp][] = [
   ["CHECK", /\bCHECK\b/gi],
   ["COLLATE", /\bCOLLATE\b/gi],
   ["a generated column", /\bAS\s*\(/gi],
-  ["ON CONFLICT", /\bON\s+CONFLICT\b/gi]
+  ["ON CONFLICT", /\bON\s+CONFLICT\b/gi],
+  ["DEFERRABLE", /(?<!\bNOT\s+)\bDEFERRABLE\b/gi],
+  ["WITHOUT ROWID", /\bWITHOUT\s+ROWID\b/gi]
 ];
 
 /** One column or table constraint. `flat` is `text` with quoted and nested content blanked, at the same offsets. */

@@ -2327,6 +2327,61 @@ describe("plan", () => {
     await conn.close();
   })
 
+  it.each([
+    ["REFERENCES on size", "size INTEGER REFERENCES team (id) ON DELETE CASCADE"],
+    ["DEFAULT on size", "size INTEGER DEFAULT 7"],
+    ["ON DELETE on team_id", "size INTEGER, team_id INTEGER REFERENCES team (id) ON DELETE CASCADE"],
+    ["ON UPDATE on team_id", "size INTEGER, team_id INTEGER, FOREIGN KEY (team_id) REFERENCES team (id) ON UPDATE SET NULL"],
+    ["DEFERRABLE", "size INTEGER, team_id INTEGER, FOREIGN KEY (team_id) REFERENCES team (id) DEFERRABLE INITIALLY DEFERRED"],
+    ["WITHOUT ROWID", "size INTEGER", "WITHOUT ROWID"]
+  ])("will refuse a rebuild that would lose %s", async (name, columns, options = "") => {
+    class Team extends Type {}
+
+    class Person extends Type {
+      age = num(null);
+      size = num(null);
+      team = one(Team, null);
+    }
+
+    const { conn } = await open([Team, Person], `
+      CREATE TABLE team (id INTEGER NOT NULL PRIMARY KEY);
+      CREATE TABLE person (id INTEGER NOT NULL PRIMARY KEY, age TEXT, ${columns}) ${options};
+    `);
+
+    const problem = `Table person cannot be rebuilt: it would lose ${name}.`;
+
+    expect((await conn.plan(true)).problems).toEqual([problem]);
+    await expect(conn.sync(true, true)).rejects.toThrow(problem);
+    await conn.close();
+  })
+
+  it("will rebuild with the default and relation a class declares", async () => {
+    class Team extends Type {}
+
+    class Person extends Type {
+      age = num(null);
+      size = num({ fallback: 8 });
+      note = str(null);
+      team = one(Team, null, { onDelete: "set null", onUpdate: "cascade" });
+    }
+
+    const { conn, db } = await open([Team, Person], `
+      CREATE TABLE team (id INTEGER NOT NULL PRIMARY KEY);
+      CREATE TABLE person (
+        id INTEGER NOT NULL PRIMARY KEY, age TEXT, size INTEGER NOT NULL DEFAULT 7, note TEXT DEFAULT NULL,
+        team_id INTEGER REFERENCES team (id) ON DELETE CASCADE ON UPDATE NO ACTION
+      );
+    `);
+
+    await conn.sync(true, true);
+
+    expect((await db.all("PRAGMA table_info(person)")).find(col => col.name == "size")).toMatchObject({ dflt_value: "8" });
+    expect(await db.all("PRAGMA foreign_key_list(person)")).toEqual([
+      expect.objectContaining({ from: "team_id", on_delete: "SET NULL", on_update: "CASCADE" })
+    ]);
+    await conn.close();
+  })
+
   it("will rebuild a composite-keyed table", async () => {
     class Tag extends Type {
       id = key(() => [this.post, this.name]);

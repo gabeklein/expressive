@@ -562,7 +562,7 @@ export class SQLiteConnection extends Connection {
     }
 
     const before = await this.#declared(table);
-    const losses = lost(before, this.#redrawn(type, before));
+    const losses = [...lost(before, this.#redrawn(type, before)), ...undeclared(type, before)];
     const known = new Set(Array.from(type.fields.values(), field => field.column));
 
     if (columns.some(col => col.pk && !known.has(col.name)))
@@ -717,6 +717,27 @@ export class SQLiteConnection extends Connection {
 
 function indexed(type: Query.Table){
   return Array.from(type.fields.values()).filter(field => field.index && !field.primary && !field.unique);
+}
+
+function undeclared(type: Query.Table, before: string){
+  const { columns, constraints } = parse(before);
+
+  return Array.from(type.fields.values()).flatMap(field => {
+    const { column, fallback, reference, onDelete, onUpdate } = field as Field & { onDelete?: string, onUpdate?: string };
+    const key = reference && constraints.find(part => foreign(part) === column);
+    const found = [columns.get(column), key].map(part => part?.flat).join(" ");
+
+    const lacking: [name: string, declared: unknown, pattern: RegExp][] = [
+      ["DEFAULT", fallback !== undefined, /\bDEFAULT\b(?!\s+NULL\b)/i],
+      ["REFERENCES", reference, /\bREFERENCES\b/i],
+      ["ON DELETE", !reference || onDelete, /\bON\s+DELETE\s+(?!NO\b)/i],
+      ["ON UPDATE", !reference || onUpdate, /\bON\s+UPDATE\s+(?!NO\b)/i]
+    ];
+
+    return lacking
+      .filter(([, declared, pattern]) => !declared && pattern.test(found))
+      .map(([name]) => `${name} on ${column}`);
+  });
 }
 
 function counts(sql: string){
