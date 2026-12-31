@@ -6,19 +6,6 @@ class Stopwatch extends Component {
   elapsed = 0;
   running = false;
 
-  // A single interval lives for the component's lifetime; it only
-  // accumulates while `running`. The effect starts it once mounted, and
-  // its cleanup clears it on unmount.
-  protected new() {
-    this.get(() => {
-      const id = setInterval(() => {
-        if (this.running) this.elapsed += 10;
-      }, 10);
-
-      return () => clearInterval(id);
-    });
-  }
-
   get display() {
     const cs = Math.floor(this.elapsed / 10) % 100;
     const s = Math.floor(this.elapsed / 1000) % 60;
@@ -35,6 +22,18 @@ class Stopwatch extends Component {
   reset() {
     this.running = false;
     this.elapsed = 0;
+  }
+
+  // Destructuring `running` subscribes the effect to it. The cleanup runs
+  // before each re-run and on unmount, so an interval exists only while running.
+  protected new() {
+    this.get(({ running }) => {
+      if (!running) return;
+
+      const id = setInterval(() => (this.elapsed += 10), 10);
+
+      return () => clearInterval(id);
+    });
   }
 
   render() {

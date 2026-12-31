@@ -45,6 +45,12 @@ function Inline() {
 
 style(Inline, { _hue: { color: 'rgb(8, 8, 8)' } });
 
+function Loud() {
+  return <u _loud style={{ color: 'rgb(9, 9, 9)', cssFloat: 'left !important', webkitLineClamp: '3 !important' } as {}}>loud</u>;
+}
+
+style(Loud, { _loud: { color: 'rgb(5, 5, 5) !important' } });
+
 function Units() {
   return <span _box>units</span>;
 }
@@ -143,7 +149,7 @@ style(Typed, {
 
 const root = document.getElementById('app')!;
 
-render(<><Outer /><Inline /><Nested /><Units /><Readout /><Toggle /><Picker /><Tip /><Field /><Keys /><Swatch /><Panel /><Typed /></>, root);
+render(<><Outer /><Inline /><Nested /><Units /><Loud /><Readout /><Toggle /><Picker /><Tip /><Field /><Keys /><Swatch /><Panel /><Typed /></>, root);
 
 const leaf = root.querySelector('b')!;
 const inline = root.querySelector('i')!;
@@ -159,6 +165,8 @@ const readout = root.querySelector('output')!;
 
 check('own rule beats base', getComputedStyle(readout).padding, '6px');
 
+check('important rule over inline', getComputedStyle(root.querySelector('u')!).color, 'rgb(5, 5, 5)');
+check('important inline', `${getComputedStyle(root.querySelector('u')!).float} ${getComputedStyle(root.querySelector('u')!).webkitLineClamp}`, 'left 3');
 check('px appended where required', getComputedStyle(box).paddingTop, '5px');
 check('unitless left alone', getComputedStyle(box).zIndex, '3');
 check('logical property sized', getComputedStyle(box).marginBlockEnd, '2px');
@@ -196,6 +204,27 @@ const hint = root.querySelector('label b')!;
 check('group state off', getComputedStyle(hint).color, 'rgb(13, 13, 13)');
 root.querySelector<HTMLInputElement>('label input')!.focus();
 check('group state styles descendant', getComputedStyle(hint).color, 'rgb(14, 14, 14)');
+
+function Joined() {
+  return <fieldset _set><b _mark>mark</b></fieldset>;
+}
+
+style(Joined, {
+  ':enabled': { ':not(.off)': { _mark: { color: 'rgb(15, 15, 15)' } } },
+  _set: { ':enabled': { '@media (min-width: 1px)': { ':not(.off)': { _mark: { paddingTop: '6px' } } } } },
+  _mark: { color: 'rgb(16, 16, 16)', paddingTop: '1px' }
+});
+
+const joined = document.body.appendChild(document.createElement('div'));
+render(<Joined />, joined);
+
+const mark = getComputedStyle(joined.querySelector('b')!);
+
+check('nested states of one element join', mark.color, 'rgb(15, 15, 15)');
+check('nested states join in a rule and across media', mark.paddingTop, '6px');
+joined.querySelector('fieldset')!.classList.add('off');
+check('joined states need every state', `${mark.color} ${mark.paddingTop}`, 'rgb(16, 16, 16) 1px');
+
 const [key, inner] = root.querySelectorAll('kbd');
 check('base beats pack rule', getComputedStyle(key).color, 'rgb(21, 21, 21)');
 check('own rule beats pack rule', getComputedStyle(key).padding, '3px');
@@ -228,6 +257,41 @@ render(<><Late /><Field /></>, second);
 check('stylesheet recreated', getComputedStyle(second.querySelector('u')!).color, 'rgb(5, 5, 5)');
 second.querySelector('input')!.focus();
 check('group anchor recreated', getComputedStyle(second.querySelector('label b')!).color, 'rgb(14, 14, 14)');
+
+class Dark extends Css {
+  readonly $dark = ':is([data-mode="dark"], [data-mode="dark"] *)';
+}
+
+function Pill() {
+  return <button>pill</button>;
+}
+
+Dark.use({ $dark: { _button: { color: 'rgb(17, 17, 17)' } } })(Pill, {});
+
+function Self() {
+  return <div _row><p _row>row</p><b _cell>cell</b></div>;
+}
+
+style(Self, {
+  ':not(.off)': {
+    _row: { color: 'rgb(18, 18, 18)', '::before': { content: '"on"' }, ':not(.no)': { _cell: { color: 'rgb(19, 19, 19)' } } }
+  }
+});
+
+const mode = document.body.appendChild(document.createElement('div'));
+mode.dataset.mode = 'dark';
+render(<><Pill /><Self /></>, mode);
+
+const colors = (...tags: string[]) => tags.map((tag) => getComputedStyle(mode.querySelector(tag)!).color).join(' ');
+
+check('pack state rule on a root', colors('button'), 'rgb(17, 17, 17)');
+check('root state rule on the root, a descendant and one deeper', colors('div', 'p', 'b'), 'rgb(18, 18, 18) rgb(18, 18, 18) rgb(19, 19, 19)');
+check('root state rule on the root pseudo-element', getComputedStyle(mode.querySelector('div')!, '::before').content, '"on"');
+
+mode.dataset.mode = 'light';
+mode.querySelector('div')!.classList.add('off');
+
+check('root state off', String(/1[789]/.test(colors('button', 'div', 'p', 'b'))), 'false');
 
 const host = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
 render(<><Outer /><Swatch /></>, host);

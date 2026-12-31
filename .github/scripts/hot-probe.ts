@@ -1573,6 +1573,154 @@ export const GET = () => label + suffix + ' old';
   return ok ? 0 : 1;
 }
 
+async function tables() {
+  const dir = join(ROOT, 'tables');
+  const packages = ['jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web', 'orm', 'sql', 'cli'];
+  let ok = false;
+
+  write(dir, {
+    'api/tables.ts': `import { many, str, Type } from '@expressive/orm';
+import { Post } from './post';
+
+export class User extends Type {
+  name = str();
+  posts = many(Post);
+
+  greet() {
+    return 'old';
+  }
+}
+`,
+    'api/post.ts': `import { one, Type } from '@expressive/orm';
+import { User } from './tables';
+
+export class Post extends Type {
+  author = one(User);
+}
+`,
+    'api/notes.ts': `import { SQLiteConnection, str, Type } from '@expressive/sql';
+
+export class Note extends Type {
+  text = str();
+}
+
+await SQLiteConnection.new([Note]);
+`,
+    'api/db.ts': `import { Memory } from '@expressive/orm';
+import { Post } from './post';
+import { User } from './tables';
+
+Memory.new({ User, Post });
+
+export const inserted: unknown[] = [];
+
+Post.on({ insert: () => void inserted.push(1) });
+
+export * from './post';
+export * from './tables';
+`,
+    'api/visits.ts': `import { Model } from '@expressive/mvc';
+
+class Visits extends Model {
+  count = 0;
+
+  mark() {
+    return 'first';
+  }
+}
+
+export const visits = Visits.new();
+`,
+    'api/label.ts': `export const label = 'one';
+`,
+    'api/(posts).ts': `import { Query } from '@expressive/orm';
+import { inserted, Post, User } from './db';
+import { label } from './label';
+import { Note } from './notes';
+import { visits } from './visits';
+
+export const GET = async () => {
+  inserted.length = 0;
+  await Post.insert({ author: await User.insert({ name: 'ada' }) });
+
+  await Note.insert({ text: 'hi' });
+
+  const [name] = await Query(where => (where(Post).author as any).name);
+  const { author } = await Post.get(1);
+
+  const answer = [name, author.greet(), author instanceof User, Object.keys(author.columns).join('+'), inserted.length, label, visits.mark()].join();
+
+  return [answer, await Post.count(), await Note.count(), ++visits.count].join(' ');
+};
+`,
+    'app/index.tsx': `export const Page = () => <h1>hi</h1>;
+`
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-tables'),
+    plugins: [expressive()],
+    resolve: { alias: packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }]) },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  const landed = watching(vite);
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  let edited = 'nothing';
+  let reply = '';
+  let served = 0;
+  let lost = '';
+
+  const answers = async (expected: string) => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/posts`);
+    const [status, answer, ...counts] = (reply = `${response.status} ${await response.text()}`).split(' ');
+
+    if (`${status} ${answer}` != `200 ${expected}`) return false;
+    if (counts.some(count => Number(count) <= served)) lost ||= edited;
+
+    served = Math.min(...counts.map(Number));
+    return true;
+  };
+  const edit = async (what: string, file: string, from: string, to: string, expected: string) => {
+    const path = join(dir, file);
+
+    edited = what;
+    await Bun.write(path, (await Bun.file(path).text()).replace(from, to));
+    await landed(() => answers(expected));
+  };
+
+  try {
+    if (!(await answers('ada,old,true,id+name,1,one,first'))) throw new Error('no answer');
+
+    await edit('a method', 'api/tables.ts', "'old'", "'new'", 'ada,new,true,id+name,1,one,first');
+    await edit('a field', 'api/tables.ts', 'name = str();', 'name = str();\n  bio = str(null);', 'ada,new,true,id+name+bio,1,one,first');
+    await edit('another module', 'api/label.ts', 'one', 'two', 'ada,new,true,id+name+bio,1,two,first');
+
+    await edit("a Model's method", 'api/visits.ts', 'first', 'second', 'ada,new,true,id+name+bio,1,two,second');
+
+    await edit('an in-memory table', 'api/notes.ts', 'text = str();', 'text = str();\n  more = str(null);', 'ada,new,true,id+name+bio,1,two,second');
+    await edit('the last of it', 'api/label.ts', 'two', 'three', 'ada,new,true,id+name+bio,1,three,second');
+
+    if (lost) throw new Error(`rows or a Model started over after ${lost}`);
+
+    ok = true;
+    console.log('PASS [server] api/ tables edited apart from their connection - a method, a field, another module and a Model, a relation queried and a hook run once after each, with every row and the Model kept');
+  } catch (error) {
+    console.log(`FAIL [server] api/ tables, ${edited} edited - ${error instanceof Error ? error.message : error}, last reply: ${reply}`);
+  } finally {
+    await teardown('tables', shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
+
 async function modules() {
   const dir = join(ROOT, 'modules');
   const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web'];
@@ -2262,6 +2410,7 @@ try {
   failed += await guard('server', server);
   failed += await guard('settings', settings);
   failed += await guard('api', api);
+  failed += await guard('tables', tables);
   failed += await guard('modules', modules);
 
   if (chrome) {

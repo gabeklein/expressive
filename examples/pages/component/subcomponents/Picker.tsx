@@ -12,15 +12,17 @@ export class Picker extends Component {
   }
 
   render() {
+    const { name, names, selected, className, choose } = this;
+
     return (
-      <div className={`pane picker ${this.className}`}>
-        {this.name && <h2>Choose {this.name}</h2>}
+      <div className={`pane picker ${className}`}>
+        {name && <h2>Choose {name}</h2>}
         <ul>
-          {this.names.map((item, i) => (
+          {names.map((item, i) => (
             <li
               key={item}
-              className={i === this.selected ? 'active' : ''}
-              onClick={() => this.choose(i)}>
+              className={i === selected ? 'active' : ''}
+              onClick={() => choose(i)}>
               <this.Item index={i} />
             </li>
           ))}
@@ -35,6 +37,8 @@ export class Picker extends Component {
   }
 
   protected Summary() {
-    return <small>Selected: {this.names[this.selected]}</small>;
+    const { names, selected } = this;
+
+    return <small>Selected: {names[selected]}</small>;
   }
 }

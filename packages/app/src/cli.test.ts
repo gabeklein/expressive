@@ -12,7 +12,7 @@ const run = vi.hoisted(() => vi.fn(async (..._: unknown[]) => {}));
 
 vi.mock('./run', () => ({ run }));
 vi.mock('@expressive/cli', async (actual) => ({ ...(await actual<object>()), main }));
-vi.mock('../../dev/src/vite/build', () => ({ runBuild }));
+vi.mock('../../dev/src/vite/build', () => ({ build: runBuild }));
 
 let dir: string;
 

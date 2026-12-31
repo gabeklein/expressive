@@ -5,7 +5,7 @@ import { authoring, authorOf } from '../node/vnode';
 import type { Node as RenderNode } from '../node/vnode';
 import { door } from '../style/claim';
 import { unmatched } from '../style/diagnose';
-import type { Appearance, Style } from '../style/claim';
+import type { Appearance, StyleValue } from '../style/claim';
 import { enterAppearance } from '../style/protocol';
 import { activeRoot } from '../render/host';
 import type { Root } from '../render/host';
@@ -40,7 +40,7 @@ function observe(props: Record<string, any>) {
 
   if (!output) {
     const { style } = props;
-    let handle: Style;
+    let handle: StyleValue;
     let resolved = false;
 
     output = Object.defineProperty({ ...props }, 'style', {
@@ -81,7 +81,7 @@ function consume(fiber: Rendered, render: () => RenderNode) {
 function renderedAppearance(fiber: Rendered): Appearance | undefined {
   if (fiber.kind != 'component' && fiber.kind != 'function') return fiber.appearance;
 
-  const style = fiber.props?.style as Style;
+  const style = fiber.props?.style as StyleValue;
   const entries = (fiber.appearance?.entries || []).map(({ hops, style }) => ({ hops: hops + 1, style }));
   const sub = fiber.method || owner(fiber.type);
   const { instance } = fiber;
@@ -95,7 +95,7 @@ function renderedAppearance(fiber: Rendered): Appearance | undefined {
   unmatched(fiber.dev, fiber.props!, [fiber.appearance?.lexical, context], fiber.appearance?.author, instance);
 
   if (context?.base)
-    entries.push({ hops: 0, style: context.base as Style });
+    entries.push({ hops: 0, style: context.base as StyleValue });
 
   if (style && !fiber.consumed && !(instance && 'style' in instance)) entries.push({ hops: 0, style });
 

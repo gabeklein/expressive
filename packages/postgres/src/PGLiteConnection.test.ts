@@ -1,8 +1,12 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
 import { PGlite } from '@electric-sql/pglite';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, Remote, str, Type, uuid, notEqual, equal, unique } from '@expressive/orm';
 import type { Connection } from '@expressive/sql';
 
 import { PGLiteConnection } from './PGLiteConnection';
@@ -27,6 +31,139 @@ class TestConnection extends PGLiteConnection {
   }
 }
 
+describe("remote", () => {
+  it("will refuse a bigint JavaScript can't hold", async () => {
+    class Big extends Type {
+      n = num({ datatype: "bigint" });
+    }
+
+    await TestConnection.new([Big]);
+    const reason = "out of range for bigint.";
+    const { id } = await Big.insert({ n: Number.MAX_SAFE_INTEGER });
+
+    await expect(Big.insert({ n: 2 ** 60 })).rejects.toThrow(reason);
+    await expect(Big.update(id, { n: 2 ** 60 })).rejects.toThrow(reason);
+    expect(() => Query(where => { where(where(Big)).update({ n: 2 ** 60 }) })).toThrow(reason);
+    await expect(Big.query({ n: greaterThan(2 ** 60) })).rejects.toThrow(reason);
+    expect(await Big.query()).toEqual([{ id, n: Number.MAX_SAFE_INTEGER }]);
+  })
+
+  it("will write only while a row matches its rule", async () => {
+    class Ruled extends Type {
+      static read?(): Type.Rule<any>;
+      static write?(): Type.Rule<any>;
+    }
+
+    class Note extends Ruled {
+      owner = num();
+      text = str();
+    }
+
+    const host = await TestConnection.new({ Note });
+    const serve = Remote.handle(host);
+    const ask = (request: object) => serve({ v: 1, type: "Note", ...request });
+    const give = (owner: number) => Note.update({ id: equal(1) }, { owner });
+    const upsert = { op: "insert", data: { id: 1, owner: 1, text: "c" }, conflict: { on: ["id"], update: ["text"] } };
+
+    Note.read = () => true;
+    Note.write = () => ({ owner: 1 });
+
+    await Note.insert({ owner: 1, text: "a" });
+    await ask({ op: "update", id: 1, data: { text: "b" } });
+    await expect(Note.query()).resolves.toMatchObject([{ text: "b" }]);
+    await ask(upsert);
+    await expect(Note.query()).resolves.toMatchObject([{ text: "c" }]);
+
+    const leave = async () => void await give(2);
+    const stop = Note.on({ insert: leave, update: leave, delete: leave });
+
+    await expect(ask({ op: "update", id: 1, data: { text: "x" } })).rejects.toMatchObject({ code: "denied" });
+    await give(1);
+    await expect(ask({ op: "remove", id: 1 })).rejects.toMatchObject({ code: "denied" });
+    await give(1);
+    await expect(ask({ ...upsert, data: { id: 1, owner: 1, text: "x" } })).rejects.toMatchObject({ code: "denied" });
+    await expect(Note.query()).resolves.toEqual([{ id: 1, owner: 2, text: "c" }]);
+
+    stop();
+    await give(1);
+    await ask({ op: "remove", id: 1 });
+    await expect(Note.query()).resolves.toEqual([]);
+  })
+
+  it("will say when others refer to a row it can't delete", async () => {
+    class Ruled extends Type {
+      static write?(): Type.Rule<any>;
+    }
+
+    class Author extends Ruled {
+      name = str();
+    }
+
+    class Post extends Type {
+      author = one(Author);
+    }
+
+    const host = await PGLiteConnection.new({ Author, Post });
+    const serve = Remote.handle(host);
+
+    await Author.insert({ name: "Ann" });
+    await Post.insert({ author: 1 });
+
+    await expect(Author.delete(1)).rejects.toMatchObject({ code: "referenced", cause: { code: "23503" } });
+
+    for (const rule of [true, { name: "Ann" }]) {
+      Author.write = () => rule;
+      await expect(serve({ v: 1, op: "remove", type: "Author", id: 1 })).rejects.toMatchObject({ code: "referenced", cause: { code: "23503" } });
+    }
+
+    await host.close();
+  })
+
+  it("will allow what any filter of a rule's list does", async () => {
+    class Ruled extends Type {
+      static read?(): Type.Rule<any>;
+      static write?(op: string): Type.Rule<any>;
+    }
+
+    class Author extends Ruled {
+      name = str();
+      org = num(null);
+    }
+
+    class Post extends Ruled {
+      author = one(Author);
+      editor = one(Author, null);
+      title = str();
+    }
+
+    const host = await PGLiteConnection.new({ Author, Post });
+    const serve = Remote.handle(host);
+    const ask = (request: object) => serve({ v: 1, type: "Post", ...request });
+
+    await Author.insert({ name: "Ann", org: 1 });
+    await Author.insert({ name: "Ben" });
+    await Post.insert({ author: 1, editor: 2, title: "One" });
+    await Post.insert({ author: 2, editor: 1, title: "Two" });
+    await Post.insert({ author: 2, title: "Three" });
+
+    Post.read = Post.write = () => [{ author: 1 }, { author: 2, editor: notNull() }];
+    Author.read = () => [{ org: 1, name: "Zed" }, { org: null, name: isIn(["Ben", "Cy"]) }];
+
+    const tree = {
+      tables: [{ type: "Post" }, { from: [0, "editor"] }],
+      where: [],
+      order: [[[0, "id"], "asc"]],
+      returns: { m: [["title", { f: [0, "title"] }], ["editor", { f: [1, "name"] }]], n: [] }
+    };
+
+    await expect(ask({ op: "select", where: [["id", "asc"]] })).resolves.toMatchObject([{ title: "One" }, { title: "Two" }]);
+    await expect((Post as any).server({ address: "/api/post" })({ v: 1, op: "query", args: [], tree })).resolves.toEqual({ data: [{ title: "One", editor: "Ben" }, { title: "Two" }] });
+    await ask({ op: "update", id: 1, data: { author: 2 } });
+    await expect(ask({ op: "update", id: 3, data: { author: 1 } })).rejects.toMatchObject({ code: "denied" });
+    await host.close();
+  })
+})
+
 describe("raw", () => {
   it("will bind values as numbered parameters", async () => {
     class Post extends Type {
@@ -44,6 +181,38 @@ describe("raw", () => {
     expect(await query).toEqual([{ author: "bob" }]);
     expect(String(query).replace(/\s+/g, " ")).toContain("( author <> $1 AND (author IN ($2, $3)) )");
     expect(await get`SELECT author FROM post WHERE ${all()} AND author NOT IN ${list([])} AND NOT ${any()}`).toHaveLength(2);
+  })
+
+  it("will match an empty list against any type", async () => {
+    class Post extends Type {
+      rank = num(null);
+      at = date.created();
+    }
+
+    const db = await TestConnection.new([Post]);
+    const { get, list, sql } = db.raw;
+
+    expect(db.raw).toBe(db.raw);
+
+    await Post.insert({});
+
+    for (const column of [sql`id`, sql`rank`, sql`at`]) {
+      expect(await get`SELECT id FROM post WHERE ${column} IN ${list([])}`).toEqual([]);
+      expect(await get`SELECT id FROM post WHERE ${column} NOT IN ${list([])}`).toHaveLength(1);
+      expect(await get`SELECT id FROM post WHERE NOT ${column} in ${list([])}`).toHaveLength(1);
+      expect(await get`SELECT false = ${column} IN ${list([])} AS x FROM post`).toEqual([{ x: true }]);
+    }
+
+    const text = "id IN (SELECT NULL WHERE FALSE)";
+    const none = String(sql`SELECT id FROM post WHERE id NOT IN ${list([])}`);
+
+    expect(await get`SELECT 'id IN (SELECT NULL WHERE FALSE)' AS x`).toEqual([{ x: text }]);
+    expect(await db.prepare(none).all()).toHaveLength(1);
+    expect((await shared.query(none.replace(" id NOT", " id::text NOT"))).rows).toHaveLength(1);
+    await expect(db.prepare("SELECT 'a\0b' AS x").all()).rejects.toThrow();
+    expect(await get`SELECT EXISTS ${list([])} AS x`).toEqual([{ x: false }]);
+    expect(await get`SELECT id FROM post WHERE id IN ${list([1])}`).toHaveLength(1);
+    expect(() => list("a" as never)).toThrow("list takes an array.");
   })
 })
 
@@ -146,6 +315,123 @@ describe("session", () => {
     await db.close();
     await lite.close();
     await other.close();
+  })
+
+  it("will open its directory once a retired connection has closed it", async () => {
+    class Item extends Type {
+      name = str();
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), "pglite-"));
+    const first = await PGLiteConnection.new([Item], dir);
+
+    await Item.insert({ name: "kept" });
+
+    const order: string[] = [];
+    const engine = await (first as any).engine as PGlite;
+    const close = engine.close.bind(engine);
+
+    engine.close = async () => {
+      await close();
+      order.push("closed");
+    };
+
+    let release!: () => void;
+
+    const open = first.transaction(() => new Promise<void>(resolve => release = resolve));
+
+    await vi.waitFor(() => release());
+    (first as any)[Symbol.for("@expressive/mvc.retire")]();
+    await open.catch(() => {});
+
+    const next = PGLiteConnection.new([Item], dir);
+
+    (next as any).engine.then(() => order.push("opened"));
+    await next;
+
+    expect(order).toEqual(["closed", "opened"]);
+    await expect(Item.query()).resolves.toMatchObject([{ name: "kept" }]);
+
+    await next.close();
+    rmSync(dir, { recursive: true });
+  })
+
+  it("will take the rows of the in-memory one it replaces, or say why it starts empty", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const swap = (from: any, using: any[], source?: PGlite) => {
+      const give = from[Symbol.for("@expressive/mvc.retire")]();
+      const to = PGLiteConnection.new(using, source);
+
+      give(to);
+      return to;
+    };
+    const make = (more?: () => any) => {
+      class Team extends Type {
+        static table = "team";
+        lead: any = one(User as any, null);
+      }
+
+      class User extends Type {
+        static table = "user";
+        team: any = one(Team, null);
+        name = str({ unique: true });
+        born = date();
+        tags = json<string[]>();
+        more: any = more ? more() : undefined;
+      }
+
+      return [Team, User] as any[];
+    };
+
+    const [Team, User] = make();
+    const first = await PGLiteConnection.new([Team, User]);
+    const born = new Date(1234567890123);
+
+    await User.insert({ name: "A", born, tags: ["x", "y"] });
+    await Team.insert({ lead: 1 });
+    await Team.insert({});
+    await Team.delete(2);
+    await User.update(1, { team: 1 });
+
+    const engine = await (first as any).engine;
+    const stored = await first.prepare(`SELECT born::text FROM "user"`).all();
+    let release!: () => void;
+    const open = first.transaction(async () => {
+      await User.insert({ name: "B", born, tags: [] });
+      await new Promise<void>(resolve => release = resolve);
+    });
+
+    const failed = expect(open).rejects.toThrow("PGLiteConnection was replaced by an edit");
+
+    await vi.waitFor(() => release());
+
+    const skipped = swap(first, make());
+    const [Team2, User2] = make(() => str(orNull));
+    const second = await swap(skipped, [Team2, User2]);
+
+    await failed;
+    await expect(second.prepare(`SELECT * FROM "user"`).all()).resolves.toMatchObject([{ id: 1, team_id: 1, name: "A", tags: '["x","y"]', more: null }]);
+    await expect(second.prepare(`SELECT born::text FROM "user"`).all()).resolves.toEqual(stored);
+    await expect(Team2.insert({})).resolves.toMatchObject({ id: 3 });
+    expect(engine.closed).toBe(true);
+    await expect(second.query(`UPDATE "user" SET team_id = 9`)).rejects.toThrow("foreign key");
+
+    const [Team3, User3] = make(() => str());
+    const third = await swap(second, [Team3, User3]);
+
+    await expect(third.prepare(`SELECT * FROM "user"`).all()).resolves.toEqual([]);
+    expect(warn.mock.calls).toEqual([[expect.stringMatching(/starts empty after an edit .* null value in column "more"/)]]);
+
+    class Added extends Type {}
+
+    const fourth = await swap(third, [Added, ...make()]);
+    const lite = new PGlite();
+    const fifth = await swap(fourth, make(), lite);
+
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    await fifth.close();
+    await lite.close();
   })
 
   it("will refuse a session client that isn't a PGlite", async () => {
@@ -715,6 +1001,207 @@ describe("plan", () => {
     await expect(PGLiteConnection.new([Post], pg).sync(false)).rejects.toThrow("Index post_slug does not exist on post");
   })
 
+  it("will add unique to an existing column", async () => {
+    class User extends Type {
+      email = str(unique);
+    }
+
+    class Account extends User {
+      static table = "user";
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "user" ("id" INTEGER GENERATED BY DEFAULT AS IDENTITY (START 9) PRIMARY KEY, "email" TEXT NOT NULL);
+      CREATE INDEX plain ON "user" ("email");
+      CREATE UNIQUE INDEX pair ON "user" ("email", "id");
+      CREATE UNIQUE INDEX part ON "user" ("email", "id") WHERE "id" > 1;
+      CREATE UNIQUE INDEX expression ON "user" (lower("email"));
+      INSERT INTO "user" VALUES (1, 'a'), (2, 'b'), (3, 'c');
+    `);
+
+    const conn = PGLiteConnection.new([User, Account], pg);
+
+    expect(await conn.plan()).toEqual({
+      problems: [],
+      steps: [{
+        table: "user",
+        column: "email",
+        action: "add unique to email on user",
+        reason: 'Column "email" in table user is not UNIQUE, but User.email is unique',
+        sql: [expect.stringContaining('ALTER TABLE "user" ADD UNIQUE ("email");')]
+      }]
+    });
+    await expect(conn.sync(false)).rejects.toThrow('Column "email" in table user is not UNIQUE, but User.email is unique');
+    await conn.sync();
+
+    expect((await conn.plan()).steps).toEqual([]);
+    await expect(User.insert({ email: "a" })).rejects.toThrow(/unique/);
+  })
+
+  it("will report unique held by a partial index alone", async () => {
+    class User extends Type {
+      email = str(unique);
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "user" ("id" INTEGER NOT NULL PRIMARY KEY, "email" TEXT NOT NULL);
+      CREATE UNIQUE INDEX live ON "user" ("email") WHERE "id" > 1;
+      CREATE UNIQUE INDEX pair ON "user" ("email", "id");
+      CREATE UNIQUE INDEX expression ON "user" (lower("email"));
+    `);
+
+    const conn = PGLiteConnection.new([User], pg);
+    const partial = 'Column "email" in table user is unique only where index live applies. Remove unique from User.email to keep that rule, or create a full unique index on the column.';
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [partial] });
+    expect(await conn.plan(true)).toEqual({ steps: [], problems: [partial] });
+    await expect(conn.sync(true, true)).rejects.toThrow(partial);
+
+    await pg.exec('CREATE UNIQUE INDEX whole ON "user" ("email")');
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+  })
+
+  it("will add unique under a name holding a quote", async () => {
+    class User extends Type {
+      static table = "user's";
+      email = str(unique, { column: "user's email" });
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`CREATE TABLE "user's" ("id" INTEGER NOT NULL PRIMARY KEY, "user's email" TEXT NOT NULL);`);
+
+    const conn = PGLiteConnection.new([User], pg);
+    const { steps } = await conn.plan();
+
+    await pg.exec(steps[0].sql.join("\n"));
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+  })
+
+  it("will add unique once from two connections", async () => {
+    const user = () => {
+      class User extends Type {
+        email = str(unique);
+      }
+
+      return User;
+    };
+
+    const pg = new PGlite();
+
+    await pg.exec('CREATE TABLE "user" ("id" INTEGER NOT NULL PRIMARY KEY, "email" TEXT NOT NULL);');
+
+    const plans = await Promise.all([1, 2].map(() => PGLiteConnection.new([user()], pg).plan()));
+
+    for (const { steps } of plans) {
+      expect(steps).toHaveLength(1);
+      await pg.exec(steps[0].sql.join("\n"));
+    }
+
+    expect((await pg.query("SELECT conname FROM pg_constraint WHERE conrelid = '\"user\"'::regclass AND contype = 'u'")).rows).toEqual([{ conname: "user_email_key" }]);
+  })
+
+  it("will report unique a partitioned table can't hold", async () => {
+    class Event extends Type {
+      code = num(unique);
+      region = num(unique);
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "event" ("id" INTEGER NOT NULL, "code" INTEGER NOT NULL, "region" INTEGER NOT NULL) PARTITION BY LIST ("region");
+      CREATE TABLE "event_one" PARTITION OF "event" FOR VALUES IN (1);
+    `);
+
+    const { steps, problems } = await PGLiteConnection.new([Event], pg).plan();
+
+    expect(steps.map(step => step.column)).toEqual(["region"]);
+    expect(problems).toEqual([
+      'Column "code" in table event cannot be made unique: Postgres allows no unique index on it alone, as the table is foreign or partitioned by another column. Remove unique from Event.code.'
+    ]);
+    await pg.exec(steps[0].sql.join("\n"));
+  })
+
+  it("will refuse unique over repeated values", async () => {
+    class User extends Type {
+      email = str(null, unique);
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "user" ("id" INTEGER NOT NULL PRIMARY KEY, "email" TEXT);
+      INSERT INTO "user" VALUES (1, 'a'), (2, 'a'), (3, 'a'), (4, NULL), (5, NULL);
+    `);
+
+    const conn = PGLiteConnection.new([User], pg);
+    const plan = async () => (await conn.plan()).problems;
+
+    expect(await plan()).toEqual(['Column "email" in table user cannot be made unique: 2 extra rows repeat a value.']);
+    await pg.exec('DELETE FROM "user" WHERE "id" = 3');
+    expect(await plan()).toEqual(['Column "email" in table user cannot be made unique: 1 extra row repeats a value.']);
+  })
+
+  it("will refuse values that repeat once converted", async () => {
+    class User extends Type {
+      rank = num(unique);
+      age = num(unique);
+      size = num(unique);
+      code = num(unique);
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "user" ("id" TEXT NOT NULL PRIMARY KEY, "rank" TEXT NOT NULL UNIQUE, "age" TEXT NOT NULL, "size" TEXT NOT NULL, "code" TEXT NOT NULL UNIQUE);
+      CREATE UNIQUE INDEX live ON "user" ("size") WHERE "id" > '1';
+      INSERT INTO "user" VALUES ('1', '1', '1', '1', 'a'), ('01', '01', '01', '01', 'b');
+    `);
+
+    const conn = PGLiteConnection.new([User], pg);
+    const repeats = (column: string) => `Column "${column}" in table user cannot be made unique: 1 extra row repeats a value.`;
+
+    expect((await conn.plan(true)).problems).toEqual([
+      repeats("id"),
+      repeats("rank"),
+      'Column "code" in table user cannot be rebuilt: invalid input syntax for type integer: "a".',
+      repeats("age"),
+      'Column "size" in table user is unique only where index live applies. Remove unique from User.size to keep that rule, or create a full unique index on the column.'
+    ]);
+
+    await pg.exec(`
+      DROP INDEX live;
+      UPDATE "user" SET "id" = '2', "rank" = '2', "age" = '2', "size" = '2', "code" = '2' WHERE "id" = '01';
+      UPDATE "user" SET "code" = '1' WHERE "id" = '1';
+    `);
+    await conn.sync(true, true);
+
+    expect(await User.query({ id: 2 })).toEqual([{ id: 2, rank: 2, age: 2, size: 2, code: 2 }]);
+  })
+
+  it("will accept any unique index or primary key as unique", async () => {
+    class Item extends Type {
+      id = num();
+      code = num(unique);
+      slug = str(unique);
+      name = str(unique);
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "item" ("id" INTEGER NOT NULL, "code" INTEGER PRIMARY KEY, "slug" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL);
+      CREATE UNIQUE INDEX any_name ON "item" ("name") INCLUDE ("slug");
+    `);
+
+    expect(await PGLiteConnection.new([Item], pg).plan()).toEqual({ steps: [], problems: [] });
+  })
+
   it("will report a class with a schema", async () => {
     class Foo extends Type {
       static schema = "app";
@@ -765,6 +1252,145 @@ describe("plan", () => {
       { column_name: "title", data_type: "text", is_nullable: "NO" }
     ]);
     expect((await pg.query('SELECT "rank" FROM "post"')).rows).toEqual([{ rank: 42 }]);
+  })
+
+  describe("forced conversion", () => {
+    const pg = new PGlite();
+    const text = (length: number) => str(null, { datatype: "varchar", length });
+
+    async function convert(from: string, values: string[], column: () => unknown){
+      class Item extends Type {
+        value = column();
+      }
+
+      await pg.exec(`
+        SET TIME ZONE 'America/New_York';
+        DROP TABLE IF EXISTS "item";
+        CREATE TABLE "item" ("id" INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, "value" ${from});
+        ${values.map(value => `INSERT INTO "item" ("value") VALUES (${value});`).join("\n")}
+      `);
+
+      const conn = PGLiteConnection.new([Item], pg);
+      const read = async () => (await pg.query<{ value: string }>(`SELECT "value"::text FROM "item" ORDER BY "id"`)).rows.map(row => row.value);
+
+      return { conn, read };
+    }
+
+    it.each<[string, string, () => unknown, string]>([
+      ["TEXT", "'Annabelle'", () => text(5), "1 row is not VARCHAR(5)."],
+      ["NUMERIC", "34.6", () => num(null), "1 row is not INTEGER."],
+      ["BIGINT", "99999999999", () => num(null), "integer out of range."],
+      ["BIGINT", "9007199254740993", () => num(null, { datatype: "double" }), "1 row is not DOUBLE PRECISION."],
+      ["INTEGER", "5", () => bool(null), "1 row is not BOOLEAN."],
+      ["BIGINT", "1735600000000", () => date(null), "cannot cast type bigint to timestamp without time zone."],
+      ["NUMERIC", "9007199254740993", () => num(null, { datatype: "bigint" }), "1 row is past what JavaScript can hold as BIGINT."],
+      ["TEXT", "'-9007199254740993'", () => num(null, { datatype: "bigint" }), "1 row is past what JavaScript can hold as BIGINT."],
+      ["NUMERIC", "9007199254740993.5", () => num(null, { datatype: "bigint" }), "1 row is not BIGINT."],
+      ["NUMERIC", "'NaN'", () => num(null), "cannot convert NaN to integer."],
+      ["DOUBLE PRECISION", "34.6", () => num(null), "1 row is not INTEGER."],
+      ["DOUBLE PRECISION", "0.123456789012", () => num(null, { datatype: "real" }), "1 row is not REAL."],
+      ["TIME", "'13:45'", () => date(null, { timezone: true, datatype: "time" }), "1 row needs a time zone to become TIMETZ."],
+      ["TIMETZ", "'13:45+02'", () => date(null, { datatype: "time" }), "1 row needs a time zone to become TIME."],
+      ["DATE", "'2025-01-01'", () => date(null, { timezone: true, datatype: "timestamp" }), "1 row needs a time zone to become TIMESTAMPTZ."],
+      ["TEXT", "'1.234'", () => num(null, { datatype: "numeric", precision: 10, scale: 2 }), "1 row is not NUMERIC(10,2)."],
+      ["TIMESTAMP", "'2025-01-01 13:45'", () => date(null, { datatype: "date" }), "1 row is not DATE."],
+      ["TIMESTAMPTZ", "'2025-01-01 00:00Z'", () => date(null, { datatype: "date" }), "1 row needs a time zone to become DATE."],
+      ["TIMESTAMP", "'2025-01-01 13:45'", () => date(null, { datatype: "time" }), "1 row is not TIME."],
+      ["TEXT", "'2025-01-01 13:45'", () => date(null, { datatype: "date" }), "1 row is not DATE."],
+      ["TEXT", "'2025-01-01T13:45+02'", () => date(null), "1 row is not TIMESTAMP."],
+      ["TEXT", "'2025-01-01T13:45'", () => date(null, { timezone: true, datatype: "timestamp" }), "1 row is not TIMESTAMPTZ."],
+    ])("will refuse %s %s", async (from, value, column, reason) => {
+      const { conn, read } = await convert(from, [value], column);
+      const before = await read();
+      const problem = `Column "value" in table item cannot be rebuilt: ${reason}`;
+
+      expect((await conn.plan(true)).problems).toEqual([problem]);
+      await expect(conn.sync(true, true)).rejects.toThrow(problem);
+      expect(await read()).toEqual(before);
+    })
+
+    it.each<[string, string, () => unknown, string]>([
+      ["TEXT", "'Annab'", () => text(5), "Annab"],
+      ["INTEGER", "42", () => str(null), "42"],
+      ["JSON", `'{"a": 1}'`, () => str(null), `{"a": 1}`],
+      ["NUMERIC", "34.0", () => num(null), "34"],
+      ["REAL", "0.1", () => num(null, { datatype: "double" }), "0.1"],
+      ["REAL", "16777216", () => num(null, { datatype: "numeric" } as {}), "16777216"],
+      ["REAL", "16777216", () => num(null), "16777216"],
+      ["NUMERIC", "9007199254740991", () => num(null, { datatype: "bigint" }), "9007199254740991"],
+      ["DOUBLE PRECISION", "0.30000000000000004", () => num(null, { datatype: "numeric" } as {}), "0.30000000000000004"],
+      ["TEXT", "' 007'", () => num(null), "7"],
+      ["TEXT", "'yes'", () => bool(null), "true"],
+      ["TIMESTAMP", "'2025-01-01'", () => date(null, { datatype: "date" }), "2025-01-01"],
+      ["TEXT", "'2025-01-01'", () => date(null, { datatype: "date" }), "2025-01-01"],
+      ["TEXT", "'2025-01-01T13:45:00.120Z'", () => date(null), "2025-01-01 13:45:00.12"],
+      ["TEXT", "'13:45:00'", () => date(null, { datatype: "time" }), "13:45:00"],
+      ["TIMESTAMPTZ", "'2025-01-01 13:45Z'", () => date(null), "2025-01-01 13:45:00"],
+      ["TIMESTAMP", "'2025-01-01 13:45'", () => date(null, { timezone: true, datatype: "timestamp" }), "2025-01-01 08:45:00-05"],
+    ])("will convert %s %s", async (from, value, column, after) => {
+      const { conn, read } = await convert(from, [value, "NULL"], column);
+
+      await conn.sync(true, true);
+
+      expect(await read()).toEqual([after, null]);
+    })
+
+    it("will convert a column two classes share once", async () => {
+      class Item extends Type {
+        value = date();
+      }
+
+      class Same extends Type {
+        static table = "item";
+        value = date();
+      }
+
+      const { read } = await convert("TIMESTAMPTZ", ["'2025-01-01 13:45Z'"], () => date(null));
+
+      await PGLiteConnection.new([Item, Same], pg).sync(true, true);
+
+      expect(await read()).toEqual(["2025-01-01 13:45:00"]);
+    })
+
+    it("will not repeat a refused column as unique", async () => {
+      const { conn } = await convert("TEXT", ["'a'", "'a'"], () => num(null, unique));
+
+      expect((await conn.plan(true)).problems).toEqual([
+        'Column "value" in table item cannot be rebuilt: invalid input syntax for type integer: "a".'
+      ]);
+    })
+
+    it("will refuse a row written after the plan", async () => {
+      const { conn, read } = await convert("TEXT", ["'Ann'"], () => text(5));
+      const { steps } = await conn.plan(true);
+
+      await pg.exec(`INSERT INTO "item" ("value") VALUES ('Annabelle'), ('Josephine')`);
+
+      await expect(conn.exec(steps.flatMap(step => step.sql).join("\n"))).rejects.toThrow(
+        'Column "value" in table item cannot be rebuilt: a row does not fit VARCHAR(5).'
+      );
+      expect(await read()).toEqual(["Ann", "Annabelle", "Josephine"]);
+      expect((await conn.plan(true)).problems).toEqual(['Column "value" in table item cannot be rebuilt: 2 rows are not VARCHAR(5).']);
+    })
+
+    it("will count rows that need a time zone", async () => {
+      const { conn } = await convert("DATE", ["'2025-01-01'", "'2025-01-02'"], () => date(null, { timezone: true, datatype: "timestamp" }));
+
+      expect((await conn.plan(true)).problems).toEqual([
+        'Column "value" in table item cannot be rebuilt: 2 rows need a time zone to become TIMESTAMPTZ.'
+      ]);
+    })
+
+    it("will throw a failure other than a value's", async () => {
+      const { conn } = await convert("TEXT", ["'1'"], () => num(null));
+      const query = conn.query.bind(conn);
+
+      vi.spyOn(conn, "query").mockImplementation((sql, params) => sql.includes("IS NOT NULL AND")
+        ? Promise.reject(new Error("connection lost"))
+        : query(sql, params));
+
+      await expect(conn.plan(true)).rejects.toThrow("connection lost");
+    })
   })
 
   it("will refuse NOT NULL over NULL rows", async () => {
@@ -3632,7 +4258,7 @@ describe("filter scope", () => {
     expect(names([...both])).toEqual(["Ann", "Bea", "Bob", "Bob", "Cam", "Dee"]);
   })
 
-  it("will take the newest by a created column, whatever undefined the filter holds", async () => {
+  it("will take the newest by a created column, given no conditions", async () => {
     class Memo extends Type {
       id = key({ datatype: "text" });
       made = date.created();
@@ -3644,8 +4270,7 @@ describe("filter scope", () => {
     await Memo.insert({ id: "z", text: "old", made: new Date(1000) } as any);
     await Memo.insert({ id: "a", text: "new", made: new Date(2000) } as any);
 
-    for (const where of [{ id: undefined }, { made: undefined }, { id: undefined, made: undefined }, { text: undefined, id: undefined }, {}])
-      await expect(Memo.one(where)).resolves.toMatchObject({ id: "a" });
+    await expect(Memo.one({})).resolves.toMatchObject({ id: "a" });
   })
 
   it("will throw for an entity with more than columns given as the filter", async () => {
@@ -3783,7 +4408,7 @@ describe("filter by a relation's fields", () => {
 
     await expect(Post.query(where)).rejects.toThrow(message);
     await expect(Post.where(where)).rejects.toThrow(message);
-    await expect(Post.one(where)).rejects.toThrow(message);
+    await expect(Post.one(where)).rejects.toThrow(/needs an id|was given no value for (name|id)/);
     await expect(Post.count(where)).rejects.toThrow(message);
     await expect(Post.update(where, { title: "z" })).rejects.toThrow(message);
     await expect(Post.delete(where)).rejects.toThrow(message);

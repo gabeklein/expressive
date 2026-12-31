@@ -5,6 +5,10 @@ description: Typed environment variables (@expressive/env) - `env.NAME` read fro
 
 # @expressive/env
 
+```bash
+npm install @expressive/env @expressive/mvc   # built into @expressive/web and /dev, which export env and add the Vite plugin
+```
+
 ```ts
 import { env } from "@expressive/env";
 
@@ -33,7 +37,7 @@ It copies the same files into `process.env`, skipping keys already set and `NODE
 
 `expressive env` writes `env.d.ts` at the project root - every key in every `.env*` file, as a member of the global type `Expressive.Env` - then warns of keys `.env.example` lists but nothing sets. It exits 0, so it fits a `prepare` script; `check` is the failing gate, `sync` writes types alone. Commit `env.d.ts` - names and comments, no values - and include it in `tsconfig.json`. A key in `.env.example` - or `.env` when there is no example - is `string`; any other is optional.
 
-Comments carry over as JSDoc. A comment block directly above a key documents it; one followed by a blank line names a section for the keys below it.
+Comments in `.env.example` carry over as JSDoc; those in other `.env*` files stay there. A comment block directly above a key documents it; one followed by a blank line names a section for the keys below it.
 
 ```sh
 # Database

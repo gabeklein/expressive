@@ -26,7 +26,7 @@ protected async noCourier(error: unknown) {
 - `.catch()` - the branch is skipped. A group whose members each catch settles with what succeeded.
 - A handler's steps keep their own signatures and run in the branch's place.
 - A handler throwing - rethrowing included - fails like any step: the next caught token around it takes it, else the run fails. Entries the branch already took back are not taken back twice.
-- `this.then.restore()` in a handler restores the branch's fields now - writes after it stand: `this.then.restore(); this.notice = 'retrying';`. Outside a handler it throws `restore() must be called in a .catch handler.`
+- `this.then.restore()` in a handler restores the branch's fields now - writes after it, and those of the branch's `reset` handlers, stand: `this.then.restore(); this.notice = 'retrying';`. Outside a handler it throws `restore() must be called in a .catch handler.`
 - The token is journaled with `rescue` - a step method's key, `then` for a function, `true` for none: `{ id: 'scan#1', key: 'scan', args: ['a'], rescue: 'rescan' }`.
 - Nested catches: the nearest enclosing caught token takes a failure; one in a handler belongs to the branch around it. A second failure in a branch already failing is journaled and absorbed.
 - A wait's branch is its answer and the answer's subtree; a racer throwing is caught there too. A handler opening a wait - `this.then(this.pay)` - asks for another try; put that wait under a caught step to catch the next failure too.
@@ -93,4 +93,4 @@ protected async scan(site: string) {
 - A step rejecting with its own aborted [signal](steps.md#the-step-signal)'s reason is no failure.
 - A hook's throw, a reset's throw, and any failure while the run is stopping or ending.
 
-`end` throws `end() cannot be caught.`; a handler that is not a function throws `catch() takes a step, a function or nothing.` Outside a step, `then.retry()` and `then.retried` throw.
+`.catch()` belongs in the step that issued the token - once that step has settled it throws `catch() must be called in the step which called it.` `end` throws `end() cannot be caught.`; a handler that is not a function throws `catch() takes a step, a function or nothing.` Outside a step, `then.retry()` and `then.retried` throw.

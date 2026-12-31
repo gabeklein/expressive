@@ -199,7 +199,7 @@ describe('renderToString', () => {
     const second = await serve(<List />);
 
     expect(second).toEqual(first);
-    expect(first.css).toMatch(/^\/\*0,0\.25\*\/:where\(\.List-group:hover\) \.List_li-List_hover-\w+\{color: red;\}$/);
+    expect(first.css).toMatch(/^\/\*0,0\.25\*\/:where\(\.List-group:hover\) (\.List_li-List_hover-\w+), :where\(\.List-group:hover\)\1\{color: red;\}$/);
   });
 
   it('will size numbers by property and include root variables', async () => {

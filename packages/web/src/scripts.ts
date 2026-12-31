@@ -65,14 +65,21 @@ export async function bundle({ root, mode, envDir, define, resolve: { alias } }:
 function checked(root: string, id: string, code: string) {
   const file = real(id.split("?")[0]);
   const name = relative(real(root), file);
-  const inside = (dir: string) => file.startsWith(real(join(root, dir)) + sep);
-  const hidden = () => relative(real(join(root, "app")), file).split(sep).some(part => part.startsWith("_"));
 
-  if (inside("api") || (inside("app") && hidden())) throw new Error(`A <script> of the document imports ${name} - it is server code, and the client gets none of it.`);
+  if (serverOnly(root, file)) throw new Error(`A <script> of the document imports ${name} - it is server code, and the client gets none of it.`);
   if (id.includes("?") || !CODE.test(file)) throw new Error(`A <script> of the document imports ${name} - it can import only scripts and JSON.`);
   if (ADDRESS.test(code)) throw new Error(`${name} reads import.meta.url, which a <script> of the document can't use.`);
 
   return normalizePath(file);
+}
+
+/** Whether a file is in `api/`, or named or placed as private in `app/`. */
+export function serverOnly(root: string, path: string) {
+  const file = real(path);
+  const inside = (dir: string) => file.startsWith(real(join(root, dir)) + sep);
+  const hidden = () => relative(real(join(root, "app")), file).split(sep).some(part => part.startsWith("_"));
+
+  return inside("api") || (inside("app") && hidden());
 }
 
 const real = (path: string) => (existsSync(path) ? realpathSync.native(path) : path);

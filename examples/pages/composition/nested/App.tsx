@@ -13,7 +13,8 @@ export default () => (
     <p>
       Ownership also places it. Nothing here provides a Doc or a History, yet the
       toolbar two levels down finds both - a child joins whatever context its
-      parent belongs to, so providing the parent provides its children.
+      parent belongs to, so providing the parent provides its children. Siblings
+      find each other the same way: the history writes to its Doc.
     </p>
     <Workspace />
     <small>
@@ -35,14 +36,18 @@ class Doc extends Model {
 }
 
 class History extends Model {
+  doc = get(Doc);
   entries = has<string>();
 
-  record(text: string) {
-    this.entries.push(text);
+  write(text: string) {
+    this.entries.push(this.doc.text);
+    this.doc.text = text;
   }
 
   undo() {
-    return this.entries.pop();
+    const previous = this.entries.pop();
+
+    if (previous !== undefined) this.doc.text = previous;
   }
 }
 
@@ -85,52 +90,35 @@ const Toolbar = () => (
   </header>
 );
 
-class Undo extends Component {
-  doc = get(Doc);
-  history = get(History);
+const Undo = () => {
+  const {
+    undo,
+    entries: { size }
+  } = History.get();
 
-  revert() {
-    const previous = this.history.undo();
+  return (
+    <button disabled={!size} onClick={undo}>
+      Undo {size || ''}
+    </button>
+  );
+};
 
-    if (previous !== undefined) this.doc.text = previous;
-  }
+const Words = () => {
+  const { words } = Doc.get();
 
-  render() {
-    const { history } = this;
+  return <small>{words} words</small>;
+};
 
-    return (
-      <button disabled={!history.entries.size} onClick={() => this.revert()}>
-        Undo {history.entries.size || ''}
-      </button>
-    );
-  }
-}
+const Sheet = () => {
+  const { text } = Doc.get();
+  const { write } = History.get();
 
-class Words extends Component {
-  doc = get(Doc);
-
-  render() {
-    return <small>{this.doc.words} words</small>;
-  }
-}
-
-class Sheet extends Component {
-  doc = get(Doc);
-  history = get(History);
-
-  write(text: string) {
-    this.history.record(this.doc.text);
-    this.doc.text = text;
-  }
-
-  render() {
-    return (
-      <textarea
-        rows={3}
-        value={this.doc.text}
-        placeholder="Write something, then undo it…"
-        onInput={(e) => this.write(e.currentTarget.value)}
-      />
-    );
-  }
-}
+  return (
+    <textarea
+      rows={3}
+      value={text}
+      placeholder="Write something, then undo it…"
+      onInput={(e) => write(e.currentTarget.value)}
+    />
+  );
+};

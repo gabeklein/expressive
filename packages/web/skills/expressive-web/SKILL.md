@@ -1,6 +1,6 @@
 ---
 name: expressive-web
-description: Web apps on Expressive (@expressive/web) - pages from files, api/ routes, server calls, gates and prerendering, with expressive dev and dev build over Vite. Use when working in an @expressive/web app - layout, route modules, api/ routes, calls and gates, commands.
+description: Web apps on Expressive (@expressive/web) - pages from files, server functions and database classes imported straight into pages, api/ routes, gates, prerendering, images and the HTML document, with expressive dev and dev build over Vite. Use when starting or working in an @expressive/web app - layout, route modules, params, api/ routes, calls and gates, static builds, Node, Bun or Workers deploys, commands.
 ---
 
 # @expressive/web
@@ -11,9 +11,15 @@ description: Web apps on Expressive (@expressive/web) - pages from files, api/ r
 npm install @expressive/web @expressive/mvc
 ```
 
+- A page imports an async function from `api/` and calls it - no endpoint or client to write ([api/ routes](#api-routes)). A `@expressive/sql` or `@expressive/postgres` entity imports the same way ([Remote classes](#remote-classes)).
+- Pages needing nothing at request time are HTML files after a build ([Prerendering](#prerendering)). The rest render in the browser - there is no per-request server rendering.
+- `.mdx` pages, docs sites and blogs: install `@expressive/mdx` (`expressive-mdx`).
+
 tsconfig: `"jsxImportSource": "@expressive/web"` - dom's runtime and its `Model` augmentation. `include` must list `api`, `index.ts`, `index.dev.ts` beside `app` - nothing imports them: `["app", "api", "index.ts", "index.dev.ts", "env.d.ts"]`. JSX source an app imports from another package, as in a monorepo, takes the same `jsxImportSource` in that package's tsconfig, and `web` and `mvc` as its peer and dev dependencies for types; it runs on the app's.
 
-`@expressive/web` exports `Route`, `Router`, `Redirect`, `NotFound` and rpc's `HttpError` family, plus `Link` and `NavLinks` and `render`, `style`, `Css`, `Style`, `Portal`, `Fragment`, `createElement` and `JSX` from `expressive-dom`. `Model`, `Component` and instructions come from `@expressive/mvc`. The dev server's inspector is `expressive-inspect`. Per-symbol contracts are JSDoc on hover.
+`@expressive/web` exports `config`, `env`, `Route`, `Router`, `Redirect`, `NotFound` and rpc's `HttpError` family, plus `Link` and `NavLinks` and `render`, `style`, `Css`, `Style`, `Portal`, `Fragment`, `createElement` and `JSX` from `expressive-dom`. `Model`, `Component` and instructions come from `@expressive/mvc`. The dev server's inspector is `expressive-inspect`. Per-symbol contracts are JSDoc on hover.
+
+Style with `style()` from a `Css` pack (`expressive-dom/SKILL.md#component-appearance-rules`). Px lengths are numbers: `padding: [8, 16]`, `fontSize: 14`, `lineHeight: 20`, `border: [1, 'solid', '#ddd']`.
 
 Under pnpm the skills of the packages below are not in the app's `node_modules/@expressive`: `expressive-dom` and `expressive-url` are at `$(realpath node_modules/@expressive/web)/../<pkg>/skills/`, `expressive-rpc` and `expressive-inspect` beside `realpath` of the `dev` there.
 
@@ -139,7 +145,7 @@ export default class Blog extends Route {
 - Throw `Redirect` or `NotFound` while a route decides - in render, `new()`, a required field. From an event handler or effect, `Route.get().go(path)`. A `Redirect` to another origin or a path no route serves loads it in full (`window.location.assign`). A redirect immediately followed by another, or one that can't be followed (a bad URL or protocol), shows `catch()` or `Catch`; `a → b → c` stops at `b`.
 - `label` - names the route for breadcrumbs (`Route.get().parent.label`), a string.
 - `static paths()` - below a required or rest param, the absolute paths a prerendering build renders; may be async. Bundled with the client - no Node APIs; use static imports, `import.meta.glob` or an absolute-URL `fetch`.
-- Generation imports every route module in Node to read its params' fields and `label` off `new X()` - keep browser globals out of module scope and field initialisers. Dev runs it in the dev server under the whole Vite config, re-running what an edit changed as Vite's module graph tracks it - `import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts` and applies the plugins a build applies (by `apply`) but the host's own, without `buildEnd`/`closeBundle`; `.env` values reach `import.meta.env.NAME`. `api/` imports are empty there, and stylesheets too - a CSS module's class names read as their keys.
+- Generation imports every route module in Node to read its params' fields and `label` off `new X()` - keep browser globals out of module scope and field initialisers. Dev runs it in the dev server under the whole Vite config, re-running what an edit changed as Vite's module graph tracks it - `import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts` and applies the plugins a build applies (by `apply`) but the host's own, without `buildEnd`/`closeBundle`; `.env` values reach `import.meta.env.NAME`. `api/` imports are empty there but for a blank class per class exported by name, and stylesheets empty - a CSS module's class names read as their keys.
 - Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit to `new()` rebuilds it, an edit to fields reloads the page. A hot update ends a shown `catch()` or `Catch`; a shown `Default` takes the edit in place.
 
 Each module but the root is its own chunk, loaded on first entry - the `fallback` above covers it.
@@ -168,8 +174,8 @@ export default class Room extends Route {
   id = "new";
   name = set(() => enter(this.id), true);
 
-  render() {
-    return <>{this.children}<Route as={() => <h1>{this.name}</h1>} /></>;
+  Index() {
+    return <h1>{this.name}</h1>;
   }
 }
 ```
@@ -237,7 +243,7 @@ Tests: `compose(settings)` from `@expressive/web/server` - `handle` over a stubb
 
 ## server.ts
 
-Without it, `dist/server/index.js` is a server on `port` (Node) or the app plus `index.ts`'s named exports (fetch target). A root `server.ts` replaces that - bundled as the entry, its exports kept. It imports the app (`handle`, `api/`, pages, the shell):
+Without it, `dist/server/index.js` is a server on the variable `PORT`, else `port`, else 3000 (Node) - `SIGTERM` / `SIGINT` give open requests five seconds, then exit - or the app plus `index.ts`'s named exports (fetch target). A root `server.ts` replaces that - bundled as the entry, its exports kept. It imports the app (`handle`, `api/`, pages, the shell):
 
 - `@expressive/web/fetch` - `{ fetch(request, env?, ctx?) }`. Names the interface, not the deploy target: Bun on the node target imports it too. Pages from `env.ASSETS` on the fetch target, `dist/client` on Node.
 - `@expressive/web/node` - a Node listener `(req, res)` over `dist/client`, node target only. Answers every request - `express().use(handler)` runs nothing after it. An unreadable request gets 400.
@@ -301,7 +307,7 @@ export default () => legacy.fetch;
 - HEAD runs `GET`'s side effects, and GETs get prefetched - nothing that changes state on `GET`. Logout is `POST`.
 - A throw other than `HttpError` in a route or gate: logged 500, message in dev only.
 - `default` in a route: catch-all for every method on its path and below it where no deeper route matches - the rest in `Current.get().params["*"]`. Routes take no arguments, so return the handler - a returned function (from a verb too) is called with `(request, env, ctx)`. The path is not rewritten - give the mounted app its base path (`basePath("/api/legacy")`). Bind a `fetch` that needs `this`.
-- `default` in a folder's `index.ts`: the folder's gate, before every route and call below, and the route named for the folder beside it, outermost first, on unmatched paths too. Finish to pass, throw to refuse (`HttpError` → its status as JSON `{ message }`, else logged 500) - `return false` passes, return a `Response` or fetch handler to answer, `Current.get().next()` to wrap. Its Models are `X.get()`-able below until the request ends. Sees its own folder's params; routes see the full match's. Verbs in an `index.ts` fail, and so does one exporting nothing or misspelling `default` - dev refuses the folder's requests until fixed. One exporting anything else has no gate.
+- `default` in a folder's `index.ts`: the folder's gate, before every route and call below, and the route named for the folder beside it, outermost first, on unmatched paths too. Return nothing to pass, throw to refuse (`HttpError` → its status as JSON `{ message }`, else logged 500), return a `Response` or fetch handler to answer - anything else, `true` and `false` included, refuses with a logged 500 - `Current.get().next()` to wrap. Its Models are `X.get()`-able below until the request ends. Sees its own folder's params; routes see the full match's. Verbs in an `index.ts` fail, and so does one with no `default` that exports anything but calls, classes and types (`export const gate`, `defualt`) - dev refuses the folder's requests until fixed. One with calls alone, or re-exporting from another module, has no gate - a misnamed async or re-exported gate passes unnoticed.
 - No route for the path - a gate's or a plain module's included: JSON 404, never the shell.
 - Exact, case-sensitive, on decoded segments (`/api/caf%C3%A9` → `api/(café).ts`); fixed beats a param beats a rest or `default`, no backtracking - `/api/admin/users` 404s under `api/admin/` without `(users).ts`. So `api/convoy/[id].ts` serves `/api/convoy/:id` under `api/convoy/index.ts`'s gate, and `api/convoy/(maker).ts` keeps `maker` from ever being an id. A bad `%` escape is 400; an empty segment never matches, except inside a rest after its first.
 - Params arrive decoded, slashes included - never join one onto a file path.
@@ -324,7 +330,7 @@ export default () => legacy.fetch;
 
   - A plain module beside a same-named folder belongs to it: the folder's gates run before its calls. Its path is never a route - `(name).ts` beside it serves that. An imported call named like a route in the folder fails dev and the build.
   - Folder gates run before a call as before a verb - a refusal rejects it with the gate's error, gate Models are `X.get()`-able in it, `next` wraps it.
-  - An `Error` subclass a plain module exports rejects on the client as the same class, fields kept - a gate's too. Any other error a call or its gate throws is a logged 500, message in dev only. A gate answering a call with its own `Response` - not JSON 2xx or 204 - rejects it with an `HttpError` of that status and its body text. One from a route arrives as an `Error` with its message and fields - declare an error the client must catch in the call file and import it into the gate. `type` and `detail` are the reply's: an error class declaring either fails the build.
+  - An `Error` subclass a plain module exports rejects on the client as the same class, fields kept - a gate's too. Any other error a call or its gate throws is a logged 500, message in dev only. A gate answering a call with its own `Response` - not JSON 2xx or 204 - rejects it with an `HttpError` of that status and its body text. An `Error` class only a route exports arrives as a plain `Error` with its message and fields - declare one the client must catch in the call file and import it into the gate. `type` and `detail` are the reply's: an error class declaring either fails the build.
   - Only the calls client code imports are callable, in dev too - registered as the importing module is transformed, so a call nothing imports 404s. A namespace import, `export *` or a dynamic `import()` of the module takes all of its calls. The server build holds a plain module only through what reaches it - a route's or gate's import, or the client's calls and error classes by name - so one nothing reaches (fixtures, dev tooling) never ships.
   - Static paths only: an imported call below a `[name]` folder fails dev and the build - take the id as an argument, or move the call to a `_` module, which takes params.
   - The client may import a plain module's async functions, `Error` subclasses, [remote classes](#remote-classes) and types - importing any other name fails; only types from a route.
@@ -334,7 +340,7 @@ export default () => legacy.fetch;
 - Values beyond JSON (`Date`, `Map`, `BigInt`, …) cross calls tagged - `expressive-rpc/SKILL.md#values`.
 - Process-wide state: a module-level `X.new(Context.root)`, found by `get()` from any call.
 - Fail dev and the build: a route with no verbs and no `default`, or both; a class gate; verbs in a plain module or an `index.ts`; an `export const Params`; `export *` in a route (build only - list verbs by name); a `(name)/` folder, a `[...name]/` folder, a param it can't name, a name starting with `:` or `*`; two of a kind on one path (`api/(dev).ts` + `api/(dev).tsx`); one error class name exported by a gate and a route on one path (build; dev logs on save); `app/api/`, `app/api.tsx`, `public/api/` beside `api/`, any case; a client import - through aliases too - of anything but types from a route, or of a plain module's name that isn't a call or `Error` class, a call under a param, a call named like a route in its folder, or an error class or call another module on its path exports too.
-- Dev loads routes per request on the module runner - edits to routes and their helpers, and added, removed or renamed files, land on the next one. A save logs these errors; a broken route's requests answer a 500 naming it; a helper that doesn't parse fails only the routes importing it. Never prerendered.
+- Dev loads routes per request on the module runner - edits to routes and their helpers, and added, removed or renamed files, land on the next one. A server edit runs that file and its importers again; Models made at a file's top level with `X.new()` keep their state (`expressive-dev/SKILL.md#server-edits-in-dev`). A save logs these errors; a broken route's requests answer a 500 naming it; a helper that doesn't parse fails only the routes importing it. Never prerendered.
 
 ## _ modules
 
@@ -373,23 +379,48 @@ import { rename, Taken } from "./_index";
 
 ## Remote classes
 
-A plain `api/` module, an `index.ts` or a `_` module may export a class extending one a package's `rpc-runtime` exports. The page imports it and gets the package's client class; each use is one call to the server's class. Contract, and what the package ships: `expressive-rpc/SKILL.md#classes-from-a-package`.
+A plain `api/` module, an `index.ts` or a `_` module may export a class extending one a package's `rpc-runtime` exports. The page imports it and gets the package's client class; each use is one call to the server's class. `@expressive/orm`, `sql` and `postgres` entities are such classes:
 
 ```ts
-// api/library.ts
-import { Table } from "some-store";
+// api/notes.ts
+import { SQLiteConnection, Type, str } from "@expressive/sql";
 
-export class Book extends Table {
-  title = "";
+export class Note extends Type {
+  text = str();
+
+  protected static read() { return true; }                          // every row, to anyone
+  protected static write(op: string) { return op == "insert"; }
 }
 
-// app/(library)/index.tsx
-import { Book } from "../../api/library";
-
-class Shelved extends Book {}          // a subclass on the client, where the package's client class allows
-
-await Shelved.add({ title: "Dune" });  // whatever the package's client class offers
+export const db = await SQLiteConnection.new({ Note }, "app.db");   // awaited, creates missing tables
 ```
+
+```tsx
+// app/(notes)/index.tsx
+import { Route } from "@expressive/web";
+import { set } from "@expressive/mvc";
+import { Note } from "../../api/notes";
+
+export default class Notes extends Route {
+  notes = set(() => Note.query({}, 20), true);
+
+  async add() {
+    await Note.insert({ text: "Hello" });
+    this.reset();
+  }
+
+  Index() {
+    return (
+      <>
+        <button onClick={this.add}>Add</button>
+        <ul>{this.notes.map(note => <li key={note.id}>{note.text}</li>)}</ul>
+      </>
+    );
+  }
+}
+```
+
+An entity's `read` and `write` rules are its access control - with neither, nothing is served. A gate covers only requests to the class behind it, and a request to one class can reach the others of its connection, so give every class rules. Read `expressive-orm/SKILL.md#from-a-server-module` first. For a package's own classes: `expressive-rpc/SKILL.md#classes-from-a-package`.
 
 - The package must export `./rpc-runtime`. Without one a class is as before: an `Error` subclass crosses, any other stays on the server.
 - Served as `POST /api/<module>/<class>`, the name in kebab case (`UserProfile` at `user-profile`) - a `_` module's at its own path - under the folder's gates, as a call is: a refusal rejects with the gate's error. Another export, module or folder at that path fails dev and the build.
@@ -513,10 +544,32 @@ export default class Site extends Route {
 - What it makes from the path - a canonical link, JSON-LD - is on each prerendered page and left out of `200.html`. An inline `<script>` or `<style>` and a `<base>` in the head stay as served.
 - Charset, viewport, `#root` and the entry script are added.
 - In the browser, attributes of `<html>` and `<body>` and the head's `<title>`, `<meta>` and `<link>` stay live, and a page's own replace them (`expressive-dom/SKILL.md#head-elements`).
-- `<script src="./file.ts">`, relative to the route file, is bundled on its own: classic, so it runs before the first paint, or after parsing with `type="module"`. It runs once per page load, never on a render. It imports scripts and JSON only; `api/` and `_` modules, styles and `import.meta.url` fail the build, as does a missing file. A `src` starting with `/` or a URL is left as written.
-- A class such a script adds to `<html>` stays beside the `Frame`'s own `className`; any other attribute both write is the `Frame`'s once it renders.
+- `<script src="./theme.ts" />` builds a file - see Scripts.
 - `href` is left as written: serve the file from `public/`.
 - With an `index.html` too, the `Frame` wins where both say something.
+
+## Scripts
+
+Code that must run before the page shows - a stored theme, analytics - is a file beside the root route, named by a relative `src` in the document's `<head>`: `<script src="./theme.ts" />`.
+
+- Bundled on its own with its imports, to a hashed file in `assets/`. An edit reloads the page in dev.
+- Classic: runs before the first paint and blocks it - keep it small. `type="module"` runs after parsing. Once per page load, never on a render.
+- Imports scripts and JSON only: `api/` and `_` modules, styles and `import.meta.url` fail the build, as does a missing file.
+- A class it adds to `<html>` stays beside the `Frame`'s own `className`; any other attribute both write is the `Frame`'s once it renders.
+- A `src` starting with `/` or a URL is left as written. So is any `<script>` outside the document's head - import a page's code instead.
+
+## Images
+
+`<img src="./harbor.jpg" alt="…" />`, or `![…](./harbor.jpg)` in `.mdx`: a literal `src` starting `./` or `../`, relative to the module, builds that file. Prefer it to an import or `public/` for content images.
+
+- With `sharp` installed in the app (`npm install --save-dev sharp`), a build makes WebP copies 480-2700px wide as `srcSet` with `sizes`, and inlines a blurred preview as the element's `background`. Without it, only `width` and `height`.
+- Added everywhere: `width`, `height`, `loading="lazy"`, `decoding="async"`. Write `loading="eager"` on a page's first visible image.
+- The element's own props win. One literal `width` or `height` derives the other. `srcSet` replaces the generated one and drops `sizes`. `style` merges over the preview. A spread after `src` drops everything but the URL - spread first. On an eager image sized by CSS, write `sizes`.
+- Left as written: `/harbor.jpg` (`public/`), URLs, expressions (`src={photo.url}`), `<source>`, modules in `node_modules`, `api/` and `_` modules. To pick between local files at runtime, import them - plain URLs.
+- SVG, GIF and animated files keep their file, with a size. See-through and tiny images get no preview.
+- CSS setting only `width` keeps the shape; only `height` needs `width: auto`. `object-fit: contain` shows the preview around the image - `style={{ background: "none" }}`.
+- Copies lose EXIF, location included; an original published as is keeps it.
+- Dev shows the original. A missing file fails, as does one in `api/` or under a `_` name.
 
 ## Prerendering
 
@@ -525,5 +578,6 @@ export default class Site extends Route {
 - Rendered: every page with no required or rest param above it, plus what `static paths()` lists below one. A listed path no route matches warns and is skipped.
 - Server-bound pages stay in the browser - the build never runs server code. During a page's render, calling an `api/` call (`new()` included) aborts that page alone, counted in the summary. A call from an event handler or effect never runs, so its page still renders. A route class that calls the server while built leaves every page below to the browser. A `static paths()` that calls the server lists nothing.
 - A page that throws `Redirect` or `NotFound` stays client-rendered and is counted once in the summary. Rendering nothing, another throw or taking over 30s warns per page. A default class awaits `new()` before render; its rejection fails the page. A class built during render may reject later and warn.
+- A page's module runs in the build process. A timer it starts at import holds the command open: it exits five seconds after the build settles, with a line on stderr.
 - `new()` runs at build and effects do not - DOM listeners and browser-only reads belong in effects. `typeof window` detects the build (`import.meta.env.SSR` is false); a module reading `window` or `document` at load fails the whole step.
 - The empty shell is kept as `200.html`; the built service serves `<path>/index.html`, then it. A static host should fall back to `200.html`. One that falls back to the root `index.html` (Cloudflare Pages without a `404.html`) still boots the right page, after showing the home page until scripts load.

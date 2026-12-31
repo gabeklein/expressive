@@ -38,7 +38,7 @@ const PAST = new WeakSet<Function>();
 let LIVE: Set<WeakRef<Model>> | undefined;
 
 /** Bootstrapped subclasses of each class, tracked once hot patching is enabled. */
-const SUBCLASSES = new WeakMap<Function, Set<Model.Extends>>();
+const SUBCLASSES = new WeakMap<Function, Set<WeakRef<Model.Extends>>>();
 
 const MODULES = new Map<string, Record<string, Entry>>();
 const LISTENERS = new Set<(event: Replaced) => void>();
@@ -55,7 +55,12 @@ function track() {
       const parent = Object.getPrototypeOf(type);
       let children = SUBCLASSES.get(parent);
       if (!children) SUBCLASSES.set(parent, (children = new Set()));
-      children.add(type);
+      for (const ref of children) {
+        const known = ref.deref();
+        if (known === type) return;
+        if (!known) children.delete(ref);
+      }
+      children.add(new WeakRef(type));
     },
     setup(state) {
       const ref = new WeakRef(state);
@@ -151,7 +156,11 @@ function patch(prev: Model.Extends, next: Model.Extends, own: Handler[]): Model[
 
   const descendants = new Set([prev, ...live.map((state) => state.constructor as Model.Extends)]);
 
-  for (const type of descendants) for (const child of SUBCLASSES.get(type) || []) descendants.add(child);
+  for (const type of descendants)
+    for (const ref of SUBCLASSES.get(type) || []) {
+      const child = ref.deref();
+      if (child) descendants.add(child);
+    }
 
   descendants.delete(prev);
 
@@ -230,15 +239,18 @@ function compatible(prev: Entry, next: Entry) {
  * patched with its replacement and returned in its place, refreshing live
  * instances; one whose shape or parent changed is returned as-is, and
  * reported to `replaced` listeners before `accept` returns.
+ *
+ * Name a class in `replace` to renew it even where a patch would fit - for a
+ * host which knows something its fields read has changed.
  */
-function accept<T extends Record<string, unknown>>(id: string, classes: T): T {
+function accept<T extends Record<string, unknown>>(id: string, classes: T, replace: readonly string[] = []): T {
   let known = MODULES.get(id);
 
   if (!known) MODULES.set(id, (known = {}));
 
   const output: Record<string, unknown> = { ...classes };
   const refresh = new Set<Model>();
-  const replace: Replaced[] = [];
+  const events: Replaced[] = [];
 
   track();
 
@@ -251,8 +263,8 @@ function accept<T extends Record<string, unknown>>(id: string, classes: T): T {
 
     const next = describe(type);
 
-    if (!prev || !compatible(prev, next)) {
-      if (prev) replace.push({ id, name, prev: prev.type as Model.Extends, next: type });
+    if (!prev || replace.includes(name) || !compatible(prev, next)) {
+      if (prev) events.push({ id, name, prev: prev.type as Model.Extends, next: type });
       known[name] = next;
       continue;
     }
@@ -263,14 +275,14 @@ function accept<T extends Record<string, unknown>>(id: string, classes: T): T {
       output[name] = prev.type;
     } catch (error) {
       console.error(error);
-      replace.push({ id, name, prev: prev.type as Model.Extends, next: type });
+      events.push({ id, name, prev: prev.type as Model.Extends, next: type });
       known[name] = next;
     }
   }
 
   for (const state of refresh) event(state, REFRESH);
 
-  for (const event of replace)
+  for (const event of events)
     for (const listener of LISTENERS)
       try {
         listener(event);

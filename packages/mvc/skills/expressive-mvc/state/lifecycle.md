@@ -7,7 +7,7 @@
 | Construction | `new Timer()`       | Listeners registered, nothing activated. Home context claimable.              |      NO      |
 | Activation   | `Model.new()`       | Properties managed, constructor args run, `new()` hook runs                   |     YES      |
 | Operation    | Property assignment | Batched updates via `queueMicrotask()`, effects re-run                        |     YES      |
-| Destruction  | `state.set(null)`   | Children destroyed first, listeners called, dispatch stops                    |  DESTROYED   |
+| Destruction  | `state.set(null)`   | Dispatch stops, cleanups run, children destroyed before `new()` cleanup       |  DESTROYED   |
 
 > Use `Model.new()` for a root instance. Bare `new` constructs without activating: use it for a child instance declared on another instance, which adopts and activates it, or to wrap an instance in `new Context(state)` before activation ([context.md](context.md)). Either way it must activate before the end of the tick - one that does not warns; `set(null)` releases an instance you decide against.
 
@@ -58,9 +58,9 @@ settle     release children → ready handlers → parked effects replay
 
 `new()` is a typed optional member of `Model` (`protected new?(): void | (() => void) | Promise<void>`), not name-based detection - editors autocomplete it, its signature is checked, and `override` catches a misspelling. Same for `catch()` on `Component`.
 
-> **`new()` runs on the server.** It is part of activation, so it fires wherever the instance is constructed - including during `renderToString`. Its teardown waits for the request to end - when the caller pops the root's context, or at garbage collection (`expressive-react/react.md`) - so a resource opened in `new()` - socket, subscription, file handle - outlives the response. Anything touching `window`, timers or subscriptions belongs in an effect declared in `new()` - a host holds it until the owning component commits (`expressive-react/react.md`), so it never runs on the server.
+> **`new()` runs on the server.** It is part of activation, so it fires wherever the instance is constructed - including during `renderToString`. Its teardown waits for the caller to pop the root's context, and is not guaranteed to run otherwise (`expressive-react/react.md`) - so a resource opened in `new()` - socket, subscription, file handle - outlives the response. Anything touching `window`, timers or subscriptions belongs in an effect declared in `new()` - a host holds it until the owning component commits (`expressive-react/react.md`), so it never runs on the server.
 
-> **`new()` is for consumers and own-state.** Avoid it in reusable classes meant to be subclassed: it's a public method, so a subclass defining its own `new()` silently replaces yours. For internal init in a shippable base class, pass a trailing init callback to `super` - same phase as `new()`, but can't be clobbered:
+> **`new()` is for consumers and own-state.** Avoid it in reusable classes meant to be subclassed: it's an ordinary method, so a subclass defining its own `new()` silently replaces yours. For internal init in a shippable base class, pass a trailing init callback to `super` - same phase as `new()`, but can't be clobbered:
 >
 > ```ts
 > class Route extends Component {
@@ -102,13 +102,14 @@ const test = Test.new(
 
 `state.set(null)` triggers, in order:
 
-1. **Children destroyed first** - owned child instances, recursively
-2. **Listeners notified** - destruction event dispatched
-3. **Effect cleanups run** - called with `null`
-4. **`new()` cleanup called**
-5. **Dispatch stops** - no further events or effects
+1. **Dispatch stops** - no further events or effects
+2. **Cleanups of effects created in args and `new()`** - called with `null`
+3. **Field cleanups** - `set` and `ref` callbacks, `def`'s `destroy`
+4. **Children destroyed** - owned child instances, recursively
+5. **Cleanups returned by args and `new()`**
+6. **Effects and listeners added since**
 
-Children always go before parents; nested contexts destroy inner-to-outer. A cleanup returned from `get(Model, callback, true)` runs for each owned child as it goes ([get.md](get.md#owner)).
+Nested contexts destroy inner-to-outer. A cleanup returned from `get(Model, callback, true)` runs for each owned child as it goes ([get.md](get.md#owner)).
 
 Afterward:
 
@@ -218,4 +219,4 @@ Under a dev server with a class HMR plugin (`@expressive/react/vite`, `@expressi
 
 A change a patch cannot carry reloads instead: a field, the constructor or `new()`, a member switching between method and getter, or a parent class that was itself replaced. A class declaring private (`#`) members reloads whenever its module re-runs - new methods cannot reach private slots of live instances; the first such reload per session logs a console warning. Subclasses and bases in other modules without their own `#` members still patch. Keep private state in `_` properties, or give a `#` class its own module.
 
-Build integrations bind a module through `accept(id, classes)` from `@expressive/mvc/hot`, called at the end of each run: `id` is stable per module, `classes` its top-level `class X` / `let X = class` bindings. The Vite plugins pass the module path relative to the project root (`/src/session.ts`) and key each class by its local declaration name, not its export name - one class exported twice keeps one identity. Tooling that needs a class id identical in dev and production (a wire codec) stamps the same pair at build time; an unnamed default export is `default`. It returns the class to use for each - the one first loaded, patched, or a new one when the change is incompatible - and the module reassigns its bindings. A replaced class means the module should reload; `replaced(listener)` reports each one - `{ id, name, prev, next }` - synchronously while the module re-runs, so a server host can retire instances of `prev` before anything resolves the module again, and returns an unsubscribe. The Vite plugins' server (`ssr`) transform only reports - what happens to those instances is the host's decision. A changed non-class export still invalidates the module there, so the runner re-evaluates it on the next import. The registry is keyed by `id`, not the bundler's hot API, so it holds wherever edited modules re-run while mvc stays loaded - the browser, and Vite's server module runner, which patches long-lived server instances the same way. The Vite plugins bind only where `import.meta.hot` exists - a runner with hot updates off (`hmr: false`) loads plain classes: no patching, no `replaced` events. `bun --hot` re-evaluates every module, mvc included, so nothing carries across it.
+Build integrations bind a module through `accept(id, classes)` from `@expressive/mvc/hot`, called at the end of each run: `id` is stable per module, `classes` its top-level `class X` / `let X = class` bindings. The Vite plugins pass the module path relative to the project root (`/src/session.ts`) and key each class by its local declaration name, not its export name - one class exported twice keeps one identity. Tooling that needs a class id identical in dev and production (a wire codec) stamps the same pair at build time; an unnamed default export is `default`. It returns the class to use for each - the one first loaded, patched, or a new one when the change is incompatible - and the module reassigns its bindings. A third argument names classes to replace even where a patch would fit, for a host which knows a value their fields read has changed. A replaced class means the module should reload; `replaced(listener)` reports each one - `{ id, name, prev, next }` - synchronously while the module re-runs, so a server host can retire instances of `prev` before anything resolves the module again, and returns an unsubscribe. The Vite plugins' server (`ssr`) transform only reports - what happens to those instances is the host's decision. A changed non-class export still invalidates the module there, so the runner re-evaluates it on the next import. The registry is keyed by `id`, not the bundler's hot API, so it holds wherever edited modules re-run while mvc stays loaded - the browser, and Vite's server module runner, which patches long-lived server instances the same way. The Vite plugins bind only where `import.meta.hot` exists - a runner with hot updates off (`hmr: false`) loads plain classes: no patching, no `replaced` events. `bun --hot` re-evaluates every module, mvc included, so nothing carries across it.

@@ -15,7 +15,7 @@ import {
   type MockInstance
 } from 'vitest';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
-import { collect, mockPromise, flushMicrotasks, revisions, reactOnly } from '../test.setup';
+import { collect, mockPromise, flushMicrotasks, revisions, reactOnly, reported } from '../test.setup';
 import { observer } from '@expressive/mvc/observable';
 import { Runtime } from './runtime';
 
@@ -45,7 +45,7 @@ describe('Model.get', () => {
 
     error.mockRestore();
 
-    expect(calls).toEqual([]);
+    expect(reported(calls)).toEqual([]);
   });
 
   it('will resolve from context outside render', () => {
@@ -1290,6 +1290,39 @@ reactOnly.describe('abandoned render', () => {
     }
 
     expect(await subscribed(false)).toBe(await subscribed(true));
+  });
+
+  it.fails('will follow fields read after a suspense while a transition is pending', async () => {
+    class Test extends Model {
+      foo = 0;
+      bar = 0;
+    }
+
+    const test = Test.new();
+    const never = new Promise<void>(() => {});
+    let setWait!: (wait: boolean) => void;
+
+    const Reader = ({ wait }: { wait: boolean }) => {
+      const test = Test.get();
+      const { foo } = test;
+      if (wait) throw never;
+      return <>{foo}/{test.bar}</>;
+    };
+
+    const App = () => {
+      const [wait, set] = React.useState(false);
+      setWait = set;
+      return <Suspense><Reader wait={wait} /></Suspense>;
+    };
+
+    const view = render(<Component for={test}><App /></Component>);
+
+    await act(async () => React.startTransition(() => setWait(true)));
+    await act(async () => void pending(() => void test.foo++));
+    await act(async () => void pending(() => void test.foo++));
+    await act(async () => void test.bar++);
+
+    expect(view.container.textContent).toBe('2/1');
   });
 });
 

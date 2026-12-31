@@ -13,7 +13,7 @@ declare namespace Builder {
     fields: Map<string, Field>;
     alias?: string;
     optional?: boolean;
-    joins: Cond[];
+    joins: Expression[];
     type?: Query.Table;
   }
 
@@ -24,7 +24,7 @@ declare namespace Builder {
   interface Statement {
     /** Run, resolving rows keyed by selection alias. */
     all(params?: unknown[]): Promise<any[]>;
-    /** Run, resolving the rows affected - for a query with no selection or write, the count. */
+    /** Run, resolving the rows matched, changed or not - for a query with no selection or write, the count. */
     run(params?: unknown[]): Promise<number>;
     /** The statement as text. */
     toString(): string;
@@ -501,7 +501,7 @@ class Builder {
       }
 
       if (table.joins.length)
-        line += " on " + table.joins.map(condition).join(" and ");
+        line += " on " + table.joins.map(item => item instanceof Cond ? condition(item) : `(${expression(item, true)})`).join(" and ");
 
       lines.push(line);
     });

@@ -203,6 +203,27 @@ it("will export the router's own Route, and change it only once routes are gener
   expect(Object.getOwnPropertyNames(url.Route.prototype)).toEqual([...members, "reset"]);
 });
 
+it("will load beside a copy that has made a Route, and follow a redirect", async () => {
+  vi.resetModules();
+
+  const url = await import("@expressive/url");
+
+  url.Route.new();
+
+  const { Router } = await import("./router");
+  const { renderToString } = await import("@expressive/dom/server");
+  const files = (Router as unknown as Record<symbol, <T>(tree: T) => T>)[Symbol.for("@expressive/dev#files")];
+  const Away = (): never => { throw new url.Redirect("/next"); };
+
+  const { html } = await renderToString(
+    <Router path="/page">
+      {files(<url.Route><url.Route to="page" as={Away} /><url.Route to="next" as={() => <p>next</p>} /></url.Route>)}
+    </Router>
+  );
+
+  expect(html).toContain("<p>next</p>");
+});
+
 it("will serve the pages a Route keeps as it is built, and a 404 for one it withholds", async () => {
   class Docs extends Route {
     pages?: string[] = ["a", "admin"];

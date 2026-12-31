@@ -5,7 +5,11 @@ description: Commands from Model classes (@expressive/cli) - argv onto fields, s
 
 # @expressive/cli
 
-A command is a Model class. Input fields fill from argv before `new()`; `run()` is the command. `command(Root)` returns a `Run` - argv in, exit code out.
+```bash
+npm install @expressive/cli @expressive/mvc
+```
+
+A command is a Model class. Input fields fill from argv before `new()`; `run()` is the command. `command(Root)` returns a `Run` - `await run(argv, out)` resolves the exit code, `out` being `console` or a test's `{ log, error }`.
 
 ```ts
 import { arg, cmd, command, flag, main, opt } from "@expressive/cli";
@@ -26,7 +30,9 @@ class Sql extends Model {
 main(import.meta, Sql);            // runs only when this file is the process entry
 ```
 
-Inputs: `arg` (next operand), `args` (remaining operands), `flag` (boolean, `--no-x` negates), `opt` (one value), `list` (repeated, `split` divides). Each takes `help`; value inputs take `type` (`string`, `number`, `file`, `dir`, `path`), `parse`, `valid`, `default`, `required`. `file`/`dir`/`path` resolve against the working directory; `exists` checks them.
+Inputs: `arg` (next operand), `args` (remaining operands), `flag` (boolean, `--no-x` negates), `opt` (one value), `list` (repeated, `split` divides). Each takes `help`; `flag`, `opt` and `list` take `short`. Value inputs take `type` (`string`, `number`, `file`, `dir`, `path`), `parse`, `valid`, `ext` and `default`; single ones `required`, plural ones `min` and `max`. `file`/`dir`/`path` resolve against the working directory; `exists` checks them.
+
+A `Steps` class (`@expressive/steps`) is a command too, by its `run()`.
 
 ## Subcommands
 
@@ -92,8 +98,8 @@ export default main(import.meta, Db, { as: "acme", name: "db" });
 
 Whichever package the package manager links as `acme` is the root: its own command, called `name`, plus that of every installed package of the same scope whose `bin` has an `acme` entry. `filter: /^.../` replaces that same-scope default. Packages are searched from the working directory upward, then beside the running script - npm, bun and pnpm layouts; not Yarn PnP.
 
-- Every member's bin is imported before anything runs, so a heavy import (Vite, a driver) goes inside `run()`. One that throws prints a warning; the rest work.
-- Two packages may give one name with the same class - each bin can set it up first, such as registering a plugin on a static. Different classes under one name fail when run - two installed copies of the package they share do this too.
+- Every member's bin is imported before anything runs, so a heavy import (Vite, a driver) goes inside `run()`. One that throws prints a warning; the rest work. Its `name` is unknown until it loads, so help lists it by package name, and an unknown command mentions it.
+- Two packages may give one name with the same class - each bin can set it up first, such as registering a plugin on a static. With different classes, the one in the `node_modules` nearest the working directory wins; two in the same `node_modules` fail when run - two installed copies of the package they share do this too.
 - `acme db migrate` hands `migrate` to `@acme/db`'s bin - each package parses with its own copy of `@expressive/cli`, so versions may differ. Only a root made by `main` hands off; a `cmd({ peer })` field routes in its parent's process, under the parent's options.
 - `acme --help` lists each member by its `static help`, else its `package.json` `description`. Order: `priority` from each `main` config, higher first, then alphabetical.
 - Imported, `main` runs nothing - it returns the class with its runner attached, for the root to call. Run as the entry without a third argument, the class alone is the command.

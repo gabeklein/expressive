@@ -26,6 +26,7 @@ import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import hot from "@expressive/dom/vite";
+import { hotRunner, resaved, SERVER_HOT, serverHot, type HotRunner } from "./hot";
 import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
@@ -96,7 +97,7 @@ const COMMAND = Symbol.for("@expressive/dev#command");
 const each = (option: PluginOption, change: (plugin: Plugin) => Plugin): PluginOption =>
   Array.isArray(option) ? option.map(inner => each(inner, change)) : option instanceof Promise ? option.then(inner => each(inner, change)) : option && change(option as Plugin);
 
-const added = (platform?: Platform) => (platform ? platform.plugins?.() ?? [] : [hot()]);
+const added = (platform?: Platform) => [...(platform ? platform.plugins?.() ?? [] : [hot()]), serverHot()];
 
 const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
   const { apply } = plugin;
@@ -162,7 +163,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   let privacy: ReturnType<typeof canonical> | undefined;
   let vite: ViteDevServer | undefined;
   let layout: string | undefined;
-  let runner: ModuleRunner | undefined;
+  let runner: Pick<HotRunner, "import" | "renew"> | undefined;
+  const hotters = new WeakMap<object, HotRunner>();
   let exposure = new Exposure();
   let build: "client" | "server" | undefined;
   let prerendering = false;
@@ -273,19 +275,28 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
   const ownsApi = (file: string) => !!apiRoute(file);
 
-  const scans = new Map<string, { at: number; scan: Promise<RouteScan> }>();
+  const scans = new Map<string, { read: Map<string, number | undefined>; scan: Promise<RouteScan> }>();
+  const bases = new Set<string>();
+  const editedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
-  const cached = (file: string, scan: (source: string) => Promise<RouteScan>) => {
-    const at = statSync(file).mtimeMs;
+  const cached = (file: string, sources: Sources, scan: (source: string, sources: Sources) => Promise<RouteScan>) => {
     let known = scans.get(file);
 
-    if (known?.at !== at) scans.set(file, (known = { at, scan: scan(readFileSync(file, "utf8")) }));
+    if (!known || [...known.read].some(([file, at]) => editedAt(file) !== at)) {
+      const read = new Map([[file, editedAt(file)]]);
+      const watch = (file: string) => {
+        read.set(file, editedAt(file));
+        bases.add(normalizePath(file));
+      };
+
+      scans.set(file, (known = { read, scan: scan(readFileSync(file, "utf8"), { ...sources, watch }) }));
+    }
 
     return known.scan;
   };
 
   const sourcing = (context: Pick<Rollup.PluginContext, "resolve">) => (vite ? serverSources(vite) : resolving(context));
-  const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, source => scanCalls(route, source, sourcing(context), ownsApi));
+  const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, sourcing(context), (source, sources) => scanCalls(route, source, sources, ownsApi));
 
   const standing = (at: string, remotes: RouteScan["remotes"]) => remotes.map(remote => ({ ...remote, address: `${at}/${kebab(remote.name)}` }));
   const apiPath = (route: ApiFile) => [apiPrefix, ...route.path].join("/");
@@ -309,7 +320,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     return exposed;
   };
 
-  const serverScan = (file: string, sources: Sources) => cached(file, source => scanServer(file, source, sources, ownsServer));
+  const serverScan = (file: string, sources: Sources) => cached(file, sources, (source, sources) => scanServer(file, source, sources, ownsServer));
 
   /** Every `_` module with its scan and what is wrong with it - its place and form first, then its exports. */
   const serverChecked = async (sources: Sources) =>
@@ -604,8 +615,10 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           if (mod) graph.invalidateModule(mod);
         }
 
-        if (layout !== undefined) runner.evaluatedModules.clear();
+        const first = layout === undefined;
+
         layout = files;
+        if (!first) await runner.renew([settingsId, indexId, normalizePath(join(root, "index.ts"))]);
       }
 
       const { index, dev } = await runner.import(settingsId);
@@ -664,6 +677,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       return {
         root,
         appType: "custom",
+        ...(user.server?.cors === undefined && { server: { cors: false } }),
         ...(platform && { oxc: { jsx: { runtime: "automatic", importSource: owner } } }),
         optimizeDeps: paged ? { entries, include: depsOf(owner) } : { noDiscovery: true },
         resolve: { alias: hosted(), ...(platform && { dedupe: appOwned(root, owner) }) },
@@ -744,12 +758,20 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       if (closing === generating) generating = undefined;
       await closing?.close();
+      await (this.environment && hotters.get(this.environment))?.close();
     },
 
     hotUpdate: {
       order: "post",
       handler(update) {
         if (this.environment.name === ROUTES_ENV) updated(update);
+
+        const hotter = hotters.get(this.environment);
+
+        if (!hotter) return;
+
+        hotter.reload(update);
+        return [];
       },
     },
 
@@ -838,6 +860,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       if (place) {
         const module = await serverModuleAt(this, file);
         const { problems, calls, signatures, errors, remotes } = await serverScan(file, sourcing(this));
+        for (const decides of scans.get(file)!.read.keys()) this.addWatchFile(decides);
         const at = base + module.path.join("/");
 
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
@@ -849,7 +872,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       }
 
       if (route) {
-        const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(file, "utf8"), sourcing(this), ownsApi);
+        const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(file, "utf8"), { ...sourcing(this), watch: decides => this.addWatchFile(decides) }, ownsApi);
         const at = apiPath(route);
 
         if (problems.length) this.error(`${route.name}: ${problems.join(" ")}`);
@@ -957,9 +980,13 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
               }
         }
 
-        const entry = build === "server" && Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry);
+        if (build !== "server") return;
 
-        if (!entry || entry.fileName === BOOT) return;
+        this.emitFile({ type: "asset", fileName: "package.json", source: `${JSON.stringify({ type: "module" })}\n` });
+
+        const entry = Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry)!;
+
+        if (entry.fileName === BOOT) return;
 
         this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(owner, entry.fileName, dotenv) });
       },
@@ -967,7 +994,21 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
     configureServer(server) {
       vite = server;
-      const host = (runner = createServerModuleRunner(server.environments.ssr));
+      resaved(server);
+      const { ssr } = server.environments;
+      let host: Pick<HotRunner, "import" | "renew">;
+
+      if (ssr.plugins.some(({ name }) => name === SERVER_HOT)) {
+        const hotter = (host = hotRunner(ssr));
+
+        hotters.set(ssr, hotter);
+      } else {
+        const fixed = createServerModuleRunner(ssr);
+
+        host = { import: url => fixed.import(url), renew: async () => fixed.evaluatedModules.clear() };
+      }
+
+      runner = host;
       const generator = server.environments[ROUTES_ENV];
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 
@@ -1050,7 +1091,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       let table: Promise<ApiRoute[]> | undefined;
 
-      const sources = serverSources(server);
+      const sources: Sources = { ...serverSources(server), watch: file => bases.add(normalizePath(file)) };
 
       const scan = async (route: ApiFile, into: Exposure) => {
         try {
@@ -1191,6 +1232,10 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         serverTable = serverListing = undefined;
       };
 
+      const rebased = (file: string) => {
+        if (bases.has(normalizePath(file))) table = serverTable = undefined;
+      };
+
       const reported = async (file: string) => {
         if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
 
@@ -1235,6 +1280,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       };
 
       for (const event of ["add", "unlink", "addDir", "unlinkDir", "change"]) server.watcher.on(event, shifted);
+      for (const event of ["add", "unlink", "change"]) server.watcher.on(event, rebased);
       server.watcher.on("add", reported);
       server.watcher.on("change", reported);
       server.watcher.on("add", moved);

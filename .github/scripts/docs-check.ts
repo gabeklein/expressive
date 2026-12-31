@@ -10,7 +10,13 @@ import { withWorkspaceLinks } from './workspace-links';
  * in SKILL.md after #289 deleted it), and a link to an anchor that was removed
  * with it.
  */
-const SCOPES = ['@expressive/mvc', '@expressive/react', '@expressive/url', '@expressive/steps', '@expressive/dom', '@expressive/jsx', '@expressive/inspect', '@expressive/rpc', '@expressive/env', '@expressive/dev', '@expressive/web', '@expressive/mdx', '@expressive/email', '@expressive/orm', '@expressive/sql', '@expressive/postgres'];
+const SCOPES: string[] = [];
+
+for await (const path of new Glob('packages/*/package.json').scan('.')) {
+  const { name, private: hidden } = await Bun.file(path).json();
+
+  if (!hidden) SCOPES.push(name);
+}
 
 /** Written at build time by the serve-llm plugin, so it has no source file. */
 const GENERATED_LLM = 'examples/index.md';
@@ -87,7 +93,7 @@ const toSkills = (path: string) => path.replace(/^(packages\/[^/]+\/)?skills\//,
 
 const docs: Doc[] = [];
 
-for (const pattern of ['packages/*/skills/**/*.md', 'skills/**/*.md', 'website/content/**/*.{md,mdx}', 'website/public/llms.txt'])
+for (const pattern of ['packages/*/skills/**/*.md', 'skills/**/*.md', 'website/app/**/*.mdx', 'website/content/**/*.md', 'website/public/llms.txt', 'README.md', 'packages/*/README.md'])
   for await (const path of new Glob(pattern).scan('.'))
     docs.push({ path, text: await Bun.file(path).text() });
 
@@ -103,20 +109,22 @@ const headings = (text: string) =>
 const routes = new Map<string, Set<string>>();
 
 for (const { path, text } of docs) {
-  const route = path
-    .replace(/^website\/content/, '')
-    .replace(/\.mdx?$/, '')
-    .replace(/\/index$/, '');
+  if (!path.startsWith('website/app')) continue;
 
-  if (!path.startsWith('website/content')) continue;
+  // A page is served at its place in `app/`, where `(name)` stands for `name`.
+  const route = path
+    .replace(/^website\/app/, '')
+    .replace(/[()]/g, '')
+    .replace(/\.mdx$/, '')
+    .replace(/\/index$/, '');
 
   const anchors = new Set<string>();
 
-  for (const [, heading] of text.matchAll(/^#{2,6}\s+(.+?)\s*$/gm)) {
-    // `## Heading [#custom]` pins the id, as fumadocs' remark-heading does.
-    const custom = heading.match(/\s*\[#([^\]]+)\]$/);
-    anchors.add(custom ? custom[1] : slugify(heading));
-  }
+  for (const [, heading] of text.matchAll(/^#{2,6}\s+(.+?)\s*$/gm))
+    anchors.add(slugify(heading));
+
+  for (const [, id] of text.matchAll(/<a id="([^"]+)"/g))
+    anchors.add(id);
 
   routes.set(route, anchors);
 }
@@ -151,13 +159,14 @@ for (const { path, text } of docs) {
   }
 
   // --- /llm/ links must resolve to a file the build actually publishes ---
-  for (const match of text.matchAll(/\]\((\/llm\/[^)#\s]+)\)/g)) {
+  for (const match of text.matchAll(/\]\((?:https:\/\/expressive\.dev)?(\/llm\/[^)#\s]+)\)/g)) {
     const target = match[1].slice(5);
 
     if (target === GENERATED_LLM)
       continue;
 
-    const source = fromSkills(target);
+    // the root `expressive` skill is installed, not served
+    const source = !target.startsWith('expressive/') && fromSkills(target);
     const found = await Promise.all(
       [source, `website/content/llm/${target}`].map((file) => !!file && Bun.file(file).exists())
     );
@@ -165,6 +174,12 @@ for (const { path, text } of docs) {
     if (!found.includes(true))
       problems.push(`${at(path, text, match.index)}  links /llm/${target}, but no such document exists`);
   }
+
+  // --- a positioning page is served from /llm/, where a skill's file is not beside it ---
+  if (path.startsWith('website/content/llm/'))
+    for (const match of text.matchAll(/\]\((?!\/|[a-z]+:)([^)\s#]+\.md)(?:#[^)\s]+)?\)/g))
+      if (!(await Bun.file(join(dirname(path), match[1])).exists()))
+        problems.push(`${at(path, text, match.index)}  links ${match[1]}, which is not served there - link it as /llm/<skill>/...`);
 
   // --- a skill links only its own files; other skills are named in plain text, and those names must resolve ---
   if (toSkills(path) !== path) {

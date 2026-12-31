@@ -3,10 +3,10 @@ import { listener, observer } from '@expressive/mvc/observable';
 import { jsx, onElement } from '@expressive/jsx/jsx-runtime';
 
 import { journal, note, noteCall, noteCaught, noteDestroy, notePatch, type Frame, type Query } from './journal';
-import { entries, parsePath, project, serialize, walk, type Select } from './serialize';
+import { entries, known, member, parsePath, project, serialize, walk, type Select } from './serialize';
 import { bracket } from './bracket';
 import { tick, unreached, unsettled, type Act } from './settle';
-import { forget, seen, type TypeInfo } from './types';
+import { forget, register, seen, type TypeInfo } from './types';
 
 export interface ModelInfo extends TypeInfo {
   id: string;
@@ -214,7 +214,7 @@ export class Instance {
     return live.has(this.id);
   }
 
-  /** Reached by a host commit (`mount`), a claimed owner, or the root context. Always true without a host. */
+  /** Placed by a host, held by a claimed owner, or held in the root context. Always true without a host. */
   get claimed() {
     return !orphaned(this.state, reach());
   }
@@ -253,7 +253,7 @@ export class Instance {
   }
 
   get(path?: string, select?: Select): unknown {
-    const value = walk(this.state, path);
+    const value = walk(this.state, path, true);
     return select ? project(value, select) : serialize(value);
   }
 
@@ -465,6 +465,7 @@ export async function act(work: () => unknown, options: Act = {}): Promise<Frame
  * Stored value at an address - `Type.path` or `id.path` - serialized, with no accessor fired.
  *
  * No address returns `models()`. An address naming no instance returns `undefined`.
+ * Throws `No … on …` for a key an instance on the path does not have. A selection leaves such a key out.
  */
 export function get(address?: string, select?: Select): unknown {
   if (!address) return models();
@@ -475,42 +476,62 @@ export function get(address?: string, select?: Select): unknown {
 /**
  * Assign at an address - a Model field, a `Map` key or an object property.
  *
- * Throws `No model at …` when the address resolves to nothing.
+ * Throws `No model at …` when the address resolves to nothing, `No … on …` when the instance has no such key.
  */
 export function set(address: string, value: unknown): void {
-  const { target, path } = parsePath(address);
-  const instance = find(target);
-  if (!instance || !path) throw new Error(`No model at ${address}.`);
+  const found = locate(address);
 
-  const dot = path.lastIndexOf('.');
-  const key = path.slice(dot + 1);
-  const owner = dot < 0 ? instance.state : walk(instance.state, path.slice(0, dot));
+  if (!found) throw new Error(`No model at ${address}.`);
 
-  if (owner == null || typeof owner !== 'object') throw new Error(`No model at ${address}.`);
+  const { owner, key } = found;
 
   if (owner instanceof Map) owner.set(key, value);
-  else (owner as Record<string, unknown>)[key] = value;
+  else {
+    if (owner instanceof Model) known(owner, key);
+    owner[key] = value;
+  }
 }
 
 /**
- * Call a method by address; resolves to its result, serialized.
+ * Call an instance's method by address - label, id, or owner path; resolves to its result, serialized.
  *
- * Throws `No method at …` when the key is not a function.
+ * Throws `No method at …` for anything else, running no getter to find out.
  */
 export async function call(address: string, ...args: unknown[]): Promise<unknown> {
-  const { target, path } = parsePath(address);
-  const state = find(target)?.state;
-  const method = state && path && (state as unknown as Record<string, unknown>)[path];
+  const { owner, key = '' } = locate(address) || {};
+  const method = owner instanceof Model && methodOf(owner, key);
 
   if (typeof method !== 'function') throw new Error(`No method at ${address}.`);
 
-  return serialize(await method.apply(state, args));
+  return serialize(await method.apply(owner, args));
+}
+
+function methodOf(state: Model, key: string): unknown {
+  const { get, value } = member(state, key) || {};
+  const binds = get && unbind(get) !== get;
+
+  return binds ? (state as unknown as Record<string, unknown>)[key] : value || entries(state).get(key);
+}
+
+/** The object holding the last key of an address, and that key. */
+function locate(address: string) {
+  const { target, path } = parsePath(address);
+  const state = find(target)?.state;
+
+  if (!state || !path) return;
+
+  const dot = path.lastIndexOf('.');
+  const owner = dot < 0 ? state : walk(state, path.slice(0, dot));
+
+  if (owner && typeof owner == 'object') return { owner: owner as Record<string, unknown>, key: path.slice(dot + 1) };
 }
 
 const TRACED = new WeakSet<Function>();
 
-/** Wrap a class's own methods before they bind, so each call is recorded. */
+/** Note where a class is first constructed, and wrap its own methods before they bind, so each call is recorded. */
 function trace(type: typeof Model) {
+  register(type);
+
   const proto = type.prototype as unknown as Record<string, Function>;
 
   for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(proto)))

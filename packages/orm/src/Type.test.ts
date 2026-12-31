@@ -1151,6 +1151,20 @@ describe("one method", () => {
 
     expect(await User.one(false)).toBe(await User.one());
   });
+
+  it.each([
+    [{ name: undefined }],
+    [{ name: undefined, id: 1 }],
+    [{ name: equal(undefined) }],
+    [{ id: [greaterThan(0), lessThan(undefined)], name: "Gabe" }],
+    [{ name: [] }]
+  ])("will throw given a condition without its value, which would match another row: %o", async (where: any) => {
+    await ready;
+
+    await expect(User.one(where)).rejects.toThrow(/User\.one\(\) was given no value for (name|id)/);
+    await expect(User.one(where, false)).rejects.toThrow("no value for");
+    await expect(User.query(where)).resolves.not.toHaveLength(0);
+  });
 });
 
 describe("query rows", () => {
@@ -1289,9 +1303,7 @@ describe("recency", () => {
 
     expect((await Post.query({})).map(x => x.title)).toEqual(["c", "b", "a"]);
     expect((await Post.one({})).title).toBe("c");
-    expect((await Post.one({ title: undefined })).title).toBe("c");
     await expect(Tag.one({})).rejects.toThrow("Tag.one() needs a filter");
-    await expect(Tag.one({ id: undefined })).rejects.toThrow("Tag.one() needs a filter");
   })
 
   it("will keep the default order under a filter", async () => {

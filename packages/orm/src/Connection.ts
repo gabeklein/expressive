@@ -75,6 +75,15 @@ type Codecs = ReadonlyMap<Function, Connection.Codec>;
 type Registered = { type: Type.Class; handler: Type.On<any> };
 type Hook = "insert" | "update" | "delete";
 
+/** What `hook` keeps of a connection - its hooks around any write, and the driver's own insert. */
+interface Hooked {
+  around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>): Promise<R>;
+  insert: Connection["insert"];
+}
+
+const HOOKED = new WeakMap<object, Hooked>();
+const REFERENCED = new WeakSet<Error>();
+
 const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
@@ -83,8 +92,10 @@ const PLACE = new WeakMap<Connection, string>();
 const PLACES = new Set<string>();
 const VIEW = {} as { of(type: Query.Table): boolean };
 const COLLECT = Symbol.for("@expressive/orm.collect");
+const RETIRE = Symbol.for("@expressive/mvc.retire");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
+const REPLACED = new WeakMap<Connection.Journal, Error>();
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
@@ -116,6 +127,9 @@ function resolve(codecs: Codecs, name: string, field: Field): [Connection.Codec,
 }
 
 let latest: Connection | undefined;
+
+/** Settles once every connection retired so far has let go of its handle. */
+let retiring: Promise<unknown> | undefined;
 
 function check(target: Function, type: Query.Table){
   const codecs = Reflect.get(target.prototype, "codecs") as Codecs | undefined;
@@ -198,8 +212,28 @@ function hooked(connection: Connection, table: string, key: Hook){
   return found;
 }
 
+function removal(connection: Connection, { deletes }: Builder, statement: Builder.Statement): Builder.Statement {
+  const refuse = (error: unknown) => {
+    if (!connection._referenced(error))
+      throw error;
+
+    const [{ type }] = deletes;
+    const refused = Object.assign(new Error(`${type!.name} is still referenced by other rows.`, { cause: error }), {
+      code: "referenced"
+    });
+
+    REFERENCED.add(refused);
+    throw refused;
+  };
+
+  return Object.assign(Object.create(statement), {
+    all: (params?: unknown[]) => statement.all(params).catch(refuse),
+    run: (params?: unknown[]) => statement.run(params).catch(refuse)
+  });
+}
+
 function hook(connection: Connection){
-  const { insert, update, remove } = connection;
+  const { insert, update, remove, prepare } = connection;
 
   function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
     const found = hooked(connection, table, key);
@@ -218,7 +252,10 @@ function hook(connection: Connection){
         if (id !== undefined && data)
           args.push(await row(fields, { ...raw, ...data }));
 
-        const done = await (handler[key] as Function)(...args);
+        const done = await Promise.resolve((handler[key] as Function)(...args)).catch(error => {
+          REFERENCED.delete(error);
+          throw error;
+        });
 
         if (typeof done == "function")
           after.push(done);
@@ -245,6 +282,19 @@ function hook(connection: Connection){
 
     return result;
   }
+
+  if (prepare)
+    Object.defineProperty(connection, "prepare", {
+      configurable: true,
+      writable: true,
+      value: (from: Builder) => {
+        const statement = prepare.call(connection, from);
+
+        return typeof from == "object" && from.deletes.size ? removal(connection, from, statement) : statement;
+      }
+    });
+
+  HOOKED.set(connection, { around, insert: (...args) => insert.apply(connection, args) });
 
   Object.defineProperties(connection, {
     insert: {
@@ -291,6 +341,9 @@ abstract class Connection extends Model {
   _active?: Promise<void>;
   _client?: object;
   _loaded = new Map<Type.Class, Map<unknown, Type>>();
+  _after = retiring;
+  _retired?: Error;
+  _transactions = new Map<(error: Error) => void, Promise<void>>();
 
   /**
    * Binds each class to this connection.
@@ -402,7 +455,38 @@ abstract class Connection extends Model {
     this.set(null);
   }
 
-  /** Rows of `table` matching every constraint, keyed by column. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
+  /**
+   * A dev server's call when an edit replaces this connection - unbinds its classes now, and closes the handle after.
+   *
+   * An open transaction fails and rolls back; what its function goes on to run, on any connection, throws.
+   * Returns what gives this one's data to the connection taking its place, if the driver can.
+   */
+  [RETIRE](): ((next: any) => void) | undefined {
+    const give = this._hand();
+    const error = this._retired = new Error(`${this.constructor.name} was replaced by an edit while this ran.`);
+    const open = Array.from(this._transactions, ([abort, ended]) => {
+      abort(error);
+      return ended;
+    });
+
+    const closing = retiring = Promise
+      .all([retiring, Promise.all(open).then(() => this.close())])
+      .catch(error => console.error(error))
+      .then(() => {
+        if (retiring === closing)
+          retiring = undefined;
+      });
+
+    this.set(null);
+
+    return give;
+  }
+
+  _hand(): ((next: any) => void) | undefined {
+    return undefined;
+  }
+
+  /** Rows of `table` matching every constraint, keyed by column - `["", "OR", lists]` by all of any one list. Throw for an op it doesn't know. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
   abstract select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number): Promise<any[]>;
 
   /**
@@ -442,6 +526,10 @@ abstract class Connection extends Model {
     return false;
   }
 
+  _referenced(_error: unknown): _error is Error {
+    return false;
+  }
+
   _foreign(){
     const client = this._session()?.client;
 
@@ -473,14 +561,7 @@ abstract class Connection extends Model {
    * Throws where the runtime has no `AsyncLocalStorage`, for a `client` that isn't an object, or for one the driver can't run statements on - before `fn` runs.
    *
    * @example
-   * const client = await open();
-   *
-   * try {
-   *   return await db.session(() => handle(request), client);
-   * }
-   * finally {
-   *   await client.end();
-   * }
+   * const response = await db.session(() => handle(request), client);
    */
   async session<T>(fn: () => T | Promise<T>, client?: unknown): Promise<T> {
     if (client != null && typeof client != "object" && typeof client != "function")
@@ -554,11 +635,30 @@ abstract class Connection extends Model {
 
     const release = await this.lock();
     const journal: Connection.Journal = { undo: [], done: [] };
+    let abort!: (error: Error) => void;
+    let end!: () => void;
+
+    const replaced = new Promise<never>((_, reject) => {
+      abort = error => {
+        REPLACED.set(journal, error);
+        setTimeout(() => reject(error));
+      };
+    });
+
+    replaced.catch(() => {});
+    this._transactions.set(abort, new Promise(resolve => end = resolve));
+
     let result: T;
     let effects: unknown[];
 
     try {
-      result = await storage.run(new Map(outer).set(this._holder(), journal), () => this.transact!(async () => fn()));
+      this._check();
+      result = await storage.run(new Map(outer).set(this._holder(), journal), () => this.transact!(() => Promise.race([replaced, (async () => {
+        const result = await fn();
+
+        this._check();
+        return result;
+      })()])));
       effects = journal.done.map(apply => apply());
     }
     catch (error) {
@@ -567,7 +667,9 @@ abstract class Connection extends Model {
     }
     finally {
       CLOSED.add(journal);
+      this._transactions.delete(abort);
       release();
+      end();
     }
 
     await Promise.all(effects);
@@ -613,6 +715,17 @@ abstract class Connection extends Model {
 
     while (holder._active && !this._journal())
       await holder._active;
+
+    this._check();
+  }
+
+  /** Throws where an edit replaced this connection, or one whose transaction this runs in. */
+  _check(){
+    const journals = Array.from(context?.getStore()?.values() || []);
+    const error = this._retired || journals.map(journal => REPLACED.get(journal)).find(Boolean);
+
+    if (error)
+      throw error;
   }
 
   /**
@@ -637,4 +750,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, LISTED, NAMED, PLACE, REGISTERED, VIEW };
+export { ambient, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, VIEW };

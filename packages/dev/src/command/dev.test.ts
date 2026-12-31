@@ -7,7 +7,7 @@ const runDev = vi.hoisted(() => vi.fn(async () => {}));
 const runBuild = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("../vite/dev", () => ({ runDev }));
-vi.mock("../vite/build", () => ({ runBuild }));
+vi.mock("../vite/build", () => ({ build: runBuild }));
 
 const out = { log: vi.fn(), error: vi.fn() };
 const dev = command(Dev);

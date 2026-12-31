@@ -47,7 +47,7 @@ function UserSettings() {
       await api.updateUser({ name, email });
       setDirty(false);
     } catch (e) {
-      setError(e.message);
+      setError((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -63,20 +63,26 @@ class UserSettings extends Component {
   name = '';
   email = '';
   saving = false;
-  error = set<string | null>(null);
+  error: string | null = null;
+
+  saved = { name: '', email: '' };
 
   get dirty() {
-    return this.name !== original.name || this.email !== original.email;
+    const { name, email, saved } = this;
+
+    return name !== saved.name || email !== saved.email;
   }
 
   async save() {
+    const { name, email } = this;
+
     this.saving = true;
     this.error = null;
     try {
-      await api.updateUser({ name: this.name, email: this.email });
-      // dirty recomputes automatically
+      await api.updateUser({ name, email });
+      this.saved = { name, email };     // dirty recomputes
     } catch (e) {
-      this.error = e.message;
+      this.error = (e as Error).message;
     } finally {
       this.saving = false;
     }
@@ -108,7 +114,7 @@ const AppContext = createContext<{
 class AppState extends Model {
   user = set<User>();
   theme: 'light' | 'dark' = 'light';
-  notifications = set<Notification[]>([]);
+  notifications: Notification[] = [];
 }
 
 // This component only re-renders when theme changes
@@ -129,7 +135,7 @@ function ThemeToggle() {
 
 1. **Start small** - one complex component; decide whether its behavior belongs in a `Component` or a display-agnostic `Model`.
 2. **Coexist** - works alongside existing hooks; no need to migrate everything.
-3. **Bottom-up when coexisting** - leaf components first, then shared state. A one-shot conversion inverts this: route/page controls, then domain pools, then mature leaf widgets (see the refactor guide).
+3. **Order by intent** - on trial, one troubled component at a time, wherever it sits. Converting an area, top-down: route/page controls, then domain pools, then mature leaf widgets (see the refactor guide).
 4. **Test independently** - `Model` classes test without React; use this to raise coverage.
 
 ## After Selection

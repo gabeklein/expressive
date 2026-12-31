@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Component } from '@expressive/mvc';
 
@@ -16,6 +16,60 @@ describe('applyDeclarations', () => {
     expect(declarations.getPropertyValue('--count')).toBe('2');
     expect(declarations.getPropertyValue('--empty')).toBe('');
     expect(declarations.color).toBe('');
+  });
+});
+
+describe('blocked', () => {
+  it('will say why, over server styles too, leaving one element however often it is tried', () => {
+    const page = document.implementation.createHTMLDocument();
+
+    function Blocked() {
+      return createElement('i', { _tone: true });
+    }
+
+    style(Blocked, { _tone: { color: 'red' } });
+
+    page.head.innerHTML = '<style>/*0,1*/.tone-a{color: red;}</style>';
+
+    const sheet = vi.spyOn(HTMLStyleElement.prototype, 'sheet', 'get').mockReturnValue(null as any);
+
+    try {
+      for (let i = 0; i < 3; i++)
+        expect(() => render(createElement(Blocked, {}), page.createElement('div'))).toThrow('Content-Security-Policy');
+    } finally {
+      sheet.mockRestore();
+    }
+
+    expect(page.querySelectorAll('style[data-expressive]')).toHaveLength(1);
+  });
+});
+
+describe('important', () => {
+  const important = { marginTop: '2px !important', '--gap': '1px!IMPORTANT' };
+
+  it('will set, replace and clear a value marked important', () => {
+    const { style } = document.createElement('div');
+
+    applyDeclarations(style, important);
+    expect(style.getPropertyValue('margin-top')).toBe('2px');
+    expect(style.getPropertyPriority('margin-top')).toBe('important');
+    expect(style.getPropertyValue('--gap')).toBe('1px');
+    expect(style.getPropertyPriority('--gap')).toBe('important');
+
+    applyDeclarations(style, { marginTop: '3px' }, important);
+    expect(style.cssText).toBe('margin-top: 3px;');
+  });
+
+  it('will name a property as the server does', () => {
+    const { style } = document.createElement('div');
+    const set = vi.spyOn(style, 'setProperty');
+
+    applyDeclarations(style, { cssFloat: 'left ! important', webkitLineClamp: '3 !important', WebkitTextStroke: '1px !important' });
+    expect(set.mock.calls.map(([name]) => name)).toEqual(['float', '-webkit-line-clamp', '-webkit-text-stroke']);
+  });
+
+  it('will keep it in a rule', () => {
+    expect(serialize(document, { marginTop: '2px !important' })).toBe('margin-top: 2px !important;');
   });
 });
 
@@ -275,7 +329,7 @@ describe('prerendered sheet', () => {
   it('will hydrate over it without rewriting classes or rules', async () => {
     const Card = () => createElement('div', { children: createElement('span', {}) });
 
-    style(Card, { color: 'blue', _span: { color: 'red' }, '@media (min-width: 1px)': { padding: '1px' } });
+    style(Card, { color: 'blue', _span: { color: 'red' }, '@media (min-width: 1px)': { padding: '1px' }, ':not(.off)': { _div: { margin: '1px' } } });
 
     const { page, root, sheet } = await prerender(createElement(Card, {}));
     const before = sheet.sheet!.cssRules.length;

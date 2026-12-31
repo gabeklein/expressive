@@ -1,5 +1,5 @@
 import { Component, Context, set, Model } from '@expressive/mvc';
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { fails, flushMicrotasks, ids, Journal, mockPromise, mockUncaught, ran, record, start } from '../test.setup';
 import { accept } from '@expressive/mvc/hot';
@@ -1648,6 +1648,104 @@ describe('stop', () => {
     await expect(result).rejects.toMatchObject({ name: 'Stopped' });
     expect(undo).not.toHaveBeenCalled();
     expect(test.value).toBe(1);
+  });
+
+  describe('halted again while a step settles', () => {
+    const undo = vi.fn();
+
+    class Test extends Steps {
+      value = 0;
+      work = mockPromise();
+
+      async run() {
+        this.first();
+      }
+
+      protected first() {
+        this.value = 1;
+        this.then.on({ reset: undo });
+        this.second();
+      }
+
+      protected async second() {
+        await this.work;
+      }
+    }
+
+    afterEach(() => undo.mockClear());
+
+    it('will unwind on abort after stop', async () => {
+      const [test, result] = await start(Test);
+
+      test.then.stop();
+      test.then.abort('cancelled');
+      expect(test.then.status).toBe('aborted');
+      test.work.resolve();
+
+      await expect(result).rejects.toMatchObject({ name: 'Aborted', message: 'cancelled' });
+      expect(undo).toHaveBeenCalledTimes(1);
+      expect(test.value).toBe(0);
+      expect(test.then.status).toBe('aborted');
+    });
+
+    it('will stay aborted on stop after abort', async () => {
+      const [test, result] = await start(Test);
+
+      test.then.abort('cancelled');
+      test.then.stop();
+      test.work.resolve();
+
+      await expect(result).rejects.toMatchObject({ name: 'Aborted', message: 'cancelled' });
+      expect(undo).toHaveBeenCalledTimes(1);
+      expect(test.then.status).toBe('aborted');
+    });
+
+    it('will unwind on abort from a cleanup once destroyed', async () => {
+      class Own extends Test {
+        protected new() {
+          return () => this.then.abort();
+        }
+      }
+
+      const [test, result] = await start(Own);
+
+      test.set(null);
+      test.work.resolve();
+
+      await expect(result).rejects.toMatchObject({ name: 'Aborted' });
+      expect(undo).toHaveBeenCalledTimes(1);
+      expect(test.value).toBe(0);
+    });
+  });
+
+  it('will stay stopped when aborted once its handlers run', async () => {
+    const closed = mockPromise();
+    const undo = vi.fn();
+    const close = vi.fn(() => closed);
+
+    class Test extends Steps {
+      async run() {
+        this.first();
+      }
+
+      protected first() {
+        this.then.on({ reset: undo, close });
+        this.then(this.approve);
+      }
+
+      async approve() {}
+    }
+
+    const [test, result] = await start(Test);
+
+    test.then.stop();
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    test.then.abort();
+    expect(test.then.status).toBe('stopped');
+    closed.resolve();
+
+    await expect(result).rejects.toMatchObject({ name: 'Stopped' });
+    expect(undo).not.toHaveBeenCalled();
   });
 
   it('will fail an abort whose undo throws, given the abort as cause', async () => {

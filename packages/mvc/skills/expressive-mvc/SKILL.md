@@ -1,26 +1,35 @@
 ---
 name: expressive-mvc
-description: Class-based state backbone for UI apps (Expressive MVC) - reactive MVC in plain classes that React or @expressive/dom renders. Use when writing or refactoring React state - converting useState/useEffect/useMemo hooks, fixing prop drilling, choosing state ownership (Model vs Component, has-pool domain rows, region controls), dependency snapshots, presence boundaries, providing context, async suspense, router, multi-step processes with resets and waits (steps) - and when auditing a codebase for fit.
+description: Class-based state backbone for UI apps (Expressive MVC) - reactive MVC in plain classes that React or @expressive/dom renders. Use when writing or refactoring React state - converting useState/useEffect/useMemo hooks, fixing prop drilling, choosing state ownership (Model vs Component, has-pool domain rows, region controls), dependency snapshots, presence boundaries, providing context, async suspense, router, multi-step processes with resets and waits (steps) - when choosing which @expressive package a task needs, and when auditing a codebase for fit.
 ---
 
 # Expressive MVC
 
-A class-based state backbone - reactive MVC in plain classes, rendered by React or `@expressive/dom`. Model classes define reactive properties, computed values, async data, and context - all as plain class fields using instruction helpers.
+A class-based state backbone - reactive MVC in plain classes, rendered by React or `@expressive/dom`. Model classes define reactive properties, computed values, async data, and context - all as plain class fields using instruction helpers. Instances run and test without a renderer.
 
 ## Packages
 
-| Package              | Status    | Description                                                       |
-| -------------------- | --------- | ----------------------------------------------------------------- |
-| `@expressive/mvc`    | Published | Framework-agnostic core. Primary import for Model, Component, instructions. |
-| `@expressive/react`  | Published | React adapter. Supplies the host; `/compat` for preact/compat.     |
-| `@expressive/dom`    | Preview   | MVC-native client DOM renderer without a framework dependency.     |
-| `@expressive/url`    | Published | Host-agnostic, class-based router built on MVC.                   |
-| `@expressive/inspect` | Published | In-process inspector: registry, ownership tree, path queries, journal. |
-| `@expressive/rpc`    | Preview   | Typed server calls for a Vite client build - one folder of modules, stubs on the client. |
-| `@expressive/web`    | Preview   | Web apps: `expressive dev`/`dev build`, file routes, `api/` routes and calls, gates. |
-| `@expressive/dev`    | Preview   | The base below it, installed alone to serve `api/` without pages.                    |
-| `@expressive/mdx`    | Preview   | `.mdx` pages for a `/dev` app, unstyled or on `Prose` and `Docs`: sidebar, contents, search, theme switch. |
-| `@expressive/steps`  | Preview   | Multi-step processes as Models: steps, resets, waits, retries, concurrency gates. In-process. |
+Pre-1.0, breaking changes only in minors. Each has a skill, `expressive-<pkg>`.
+
+| `@expressive/` | Pick it for |
+| --- | --- |
+| `mvc` | The core - `Model`, `Component`, instructions, context. Every install needs it |
+| `react` | Rendering in React 16.14-19, React Native, or Preact (`/compat`); `style()` maps on React 19, hot reload under Vite |
+| `dom` | Rendering in the browser without React - styles, server render, hydration |
+| `web` | A whole web app on `dom`, one install: pages from files, server calls, `api/` routes, prerendering. Brings `dom`, `url`, `rpc`, `dev`, `env`, `cli`, `inspect` |
+| `mdx` | `.mdx` pages in a `web` app - docs site, blog, changelog |
+| `dev` | An `api/` server with no pages |
+| `rpc` | Typed server calls in any Vite client build, outside `web` |
+| `url` | Routing under `react` or `dom` |
+| `sql` | Entities as live Models on SQLite - relations, `Query`, schema sync |
+| `postgres` | The same on Postgres or PGlite, rows live over `LISTEN`/`NOTIFY` |
+| `orm` | Their base, re-exported by both - install directly only for the in-memory driver or to write one |
+| `steps` | Multi-step processes - each method a step, with rollback, waits, retries. In-process, not durable |
+| `email` | Emails as `dom` JSX, to inlined HTML and plain text |
+| `cli` | Commands from Models, argv onto fields |
+| `env` | Typed `.env` access |
+| `inspect` | Reading and driving live instances from an agent, test or devtool |
+| `jsx` | Writing a host, or a library for any host. Apps never import it |
 
 ### Installing
 
@@ -28,11 +37,11 @@ A class-based state backbone - reactive MVC in plain classes, rendered by React 
 npm install @expressive/mvc @expressive/react    # + @expressive/url for routing
 ```
 
-`@expressive/mvc` is a peer dependency - add it to `package.json` and import `Model`, `Component` and every instruction from it, whatever the host. `@expressive/react` supplies the host: import it once from your entry module so it registers. It exports nothing for app code - import `{ Model }` by name from the core; adapter-augmented `Model.*` types are invisible through the core's deprecated default export.
+`@expressive/mvc` is a peer dependency - add it to `package.json` and import `Model`, `Component` and every instruction from it, whatever the host. `@expressive/react` supplies the host: import it once from your entry module so it registers. Its exports are for styling - `style`, `Css`, `Style`. Import `{ Model }` by name; adapter-augmented `Model.*` types are invisible through the core's deprecated default export. Under Vite add `@expressive/react/vite` to patch edited classes in place, state kept.
 
 React Native / Expo need no setup beyond three boundaries (`expressive-react/react.md`): add `@expressive` to `jest-expo`'s `transformIgnorePatterns`; use `Router`, not `BrowserRouter`; `Link`/`NavLinks` render DOM, so navigate through `Router`.
 
-For a client-only DOM app without React, install `@expressive/mvc` and `@expressive/dom`. `@expressive/dom` is a sidecar and re-exports nothing - `Model`, `Component` and instructions come from `@expressive/mvc`, while `render`, `Portal`, `style` and `Style` come from `@expressive/dom`. Its FC semantics, renderer API, portals, code splitting, and transition constraints are in `expressive-dom`.
+Without React, install `@expressive/mvc` and `@expressive/dom`; for a whole app - pages, server calls, dev server and build - `@expressive/mvc` and `@expressive/web`. Neither re-exports the core.
 
 ## Start With Ownership, Not APIs
 
@@ -49,7 +58,7 @@ Concerns include the rows: UI state describing an entry in a collection - select
 Counter-rules:
 
 - Do not create `FooState` plus `FooView` just because hooks were present. If the behavior and rendering are one unit, `class Foo extends Component` is the refactor.
-- Avoid `Component` where a provided `Model` suffices - Components carry React instance surface (`props`, `state`, `setState`, `forceUpdate`) that makes `.get()` IntelliSense noisier.
+- Avoid `Component` where a provided `Model` suffices - Components carry React instance surface (`props`, `state`, `context`) that makes `.get()` IntelliSense noisier.
 - Prefer an FC over `Component` when state is zero or reducible and no boundary is wanted - a class holding only `get(...)` fields plus `render()` is an FC snapshotting `.get()`.
 - A render-less `Component` (children pass through while providing context and boundary placement) is only for cases where React tree placement is the feature: route controls, progressive boundaries.
 - A provided instance implicitly provides its child instances - prefer `theme = new Theme()` on an existing owner over stacking `<Component for>` elements for every small control.
@@ -335,34 +344,12 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 
 ### React
 
-- `expressive-react/react.md` - Model.get() (optional lookup, presence boundaries, custom lookup), effects at commit, providing state, transparent writes, SSR, Vite hot reload
+- `expressive-react/react.md` - Model.get() (optional lookup, presence boundaries, custom lookup), effects at commit, providing state, transparent writes, SSR, React Native, Preact, Vite hot reload, styles
 - `expressive-react/patterns.md` - Recipes: forms, async, domain-row and form-chip pools, region controls, router bridge, host-agnostic domain model + view adapter, presence boundary, contextual children, debounce, async effects, awaiting a pending value, effects
 
-### JSX
+### Other packages
 
-- `expressive-jsx` - writing a host on the shared reconciler and style engine: the `Host` contract, `plain`, styles, hydration, host typing, portable components
-- `expressive-dom` - client DOM render/unmount, stateless FC scopes, MVC snapshots, native events, portals, lazy boundaries, transitions, Vite hot reload, exclusions
-
-### Router
-
-- `expressive-url` - route declarations, lexical matching, guards, Suspense, navigation state, and UI
-- `expressive-url/production.md` - choose `Router` vs `BrowserRouter`, page-data ownership, navigation settlement, testing, host boundaries, and unsupported browser behavior
-
-### Inspect
-
-- `expressive-inspect` - `@expressive/inspect`: install entry, instances in process vs addresses across a boundary, ownership, stored-value reads with `absent`, labels under minification, frame journal with `cause`, `act`, orphans and `health()`, bridge and Vite relay
-
-### Server
-
-- `expressive-rpc` - `@expressive/rpc`: the api folder, module rules, http errors, gates and `Current`, client `configure`, Worker/Node deploy, limits
-- `expressive-web` - `@expressive/web`: app layout, route module exports, `api/` routes, calls and gates, commands
-- `expressive-dev` - `@expressive/dev`: `api/` served alone, and `Platform` for a package that shows pages its own way
-- `expressive-mdx` - `@expressive/mdx`: `.mdx` pages in `app/`, components without imports, `Prose` and `Docs`, code blocks, callouts, search, theming
-- `expressive-email` - `@expressive/email`: templates in JSX and `style()`, `render` to HTML and text, what it turns into tables or refuses, preview on a page
-
-### Steps
-
-- `expressive-steps` - `@expressive/steps`: `run` as entry and result, `await this`, a step body as a plan, groups, waits and racers, durations, `then.on` outcome handlers (reset/catch/abort/close; functions, or step methods for durable runs), `.catch` handlers, `then.retry()`, `then.only` gates, stop/abort/end, hooks, coordination-first conventions
+By the [table](#packages). `expressive-url/production.md` covers `Router` vs `BrowserRouter`, page-data ownership, navigation settlement, testing and unsupported browser behavior.
 
 ### Examples
 

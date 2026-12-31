@@ -1,6 +1,6 @@
 import './App.css';
 
-import { Component, get } from '@expressive/mvc';
+import type { Component } from '@expressive/mvc';
 import { Link, NavLinks, Route, Router } from '@expressive/url';
 
 export default () => (
@@ -61,12 +61,12 @@ class Menu extends NavLinks {
 
 class Tab extends Link {
   render() {
-    const { href, active, match } = this;
+    const { href, active, match, go } = this;
 
     return (
       <a
         href={href}
-        onClick={this.go}
+        onClick={go}
         className={match ? 'tab here' : active ? 'tab near' : 'tab'}>
         {this.props.children}
       </a>
@@ -76,17 +76,13 @@ class Tab extends Link {
 
 const Home = () => <p>Pick anything in the menu.</p>;
 
-class Page extends Component {
-  route = get(Route);
+const Page = () => {
+  const { label, path } = Route.get();
 
-  render() {
-    const { label, path } = this.route;
-
-    return (
-      <p className="page">
-        <b>{label}</b>
-        <code>{path}</code>
-      </p>
-    );
-  }
-}
+  return (
+    <p className="page">
+      <b>{label}</b>
+      <code>{path}</code>
+    </p>
+  );
+};

@@ -13,5 +13,5 @@ it("will add the host and this package's plugins to NativeScript's config", asyn
   expect(registerFrameworkFlavor).toHaveBeenCalledWith({ flavor: 'expressive' });
   expect(base).toHaveBeenCalledWith({ mode: 'development', flavor: 'expressive' });
   expect(rest).toEqual({ base: true });
-  expect(plugins.flat(Infinity).map(({ name }: { name: string }) => name)).toEqual(['nativescript', '@expressive/app:bundle', 'expressive', '@expressive/app:native', '@expressive/app:hot']);
+  expect(plugins.flat(Infinity).map(({ name }: { name: string }) => name)).toEqual(['nativescript', '@expressive/app:bundle', 'expressive', '@expressive/app:native', '@expressive/app:hot', 'expressive:server-hot']);
 });

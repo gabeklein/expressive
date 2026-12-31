@@ -32,7 +32,7 @@ export const GET = () => ({ hello: Current.get().url.searchParams.get("name") ??
 ```
 
 ```bash
-npx expressive dev          # an edit reloads the modules it reaches, and state they hold starts over
+npx expressive dev          # an edit runs that file and its importers again, keeping Models
 npx expressive dev build    # dist/server/index.js
 node dist/server/index.js
 ```
@@ -43,6 +43,8 @@ them - need pages, so only `@expressive/web` has them.
 Routes, gates, settings, `server.ts` and hosts work as in
 [`@expressive/web`'s guide](https://github.com/gabeklein/expressive/tree/main/packages/web#server), with
 imports from this package.
+
+Agents: the condensed guide is `skills/expressive-dev/SKILL.md` in this package.
 
 ## Another platform
 

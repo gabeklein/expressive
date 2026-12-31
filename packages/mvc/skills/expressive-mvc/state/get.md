@@ -34,7 +34,7 @@ Runs `effect` immediately, then again whenever accessed properties change. Retur
 const stop = state.get((current, update) => {
   // `this` = `current`, the tracking proxy
   // `current` = tracking proxy - reads create subscriptions
-  // `update` = readonly array of changed keys (empty on first run, undefined before ready)
+  // `update` = readonly array of changed keys (empty on first run)
   console.log(current.count);
 });
 ```
@@ -107,8 +107,6 @@ const parent = child.get(Parent);
 const maybe = child.get(Parent, false);
 const user = session.get(User, 5); // User.get(5) from session's context
 ```
-
-### Watch context
 
 ### Owner
 

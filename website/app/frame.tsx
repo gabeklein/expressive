@@ -1,14 +1,62 @@
-import '@examples/global.css';
-import '@expressive/react';
+import { Component, ref } from '@expressive/mvc';
 
-import { loadFrame } from '@examples/pages';
-import { createRoot } from 'react-dom/client';
+import { Scheme } from './scheme';
+import { style } from './style';
 
-const load = loadFrame();
+/** An example, running in a document of its own that follows the page's color scheme. */
+export class Frame extends Component {
+  of = '';
+  label = '';
+  ready = false;
+  scheme = new Scheme();
+  frame = ref<HTMLIFrameElement>();
 
-// Routing examples expect to start at `/`, as they would in an app of their own.
-history.replaceState(null, '', '/');
+  get src() {
+    return `/frame/?page=${this.of}`;
+  }
 
-const { default: Example } = await load();
+  protected new() {
+    this.get(({ ready, scheme: { dark } }) => {
+      if (ready)
+        this.document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    });
+  }
 
-createRoot(document.getElementById('root')!).render(<Example />);
+  get document() {
+    return this.frame.current!.contentDocument!;
+  }
+
+  /** One sits at `/` while it runs, so reloading it lands on the site itself. */
+  load() {
+    this.ready = this.document.body.classList.contains('example');
+
+    if (!this.ready)
+      this.frame.current!.contentWindow!.location.replace(this.src);
+  }
+
+  render() {
+    const { frame, label, load, ready, src } = this;
+
+    return (
+      <iframe
+        _ready={ready}
+        ref={frame}
+        title={`${label} example`}
+        src={src}
+        loading="lazy"
+        onLoad={load}
+      />
+    );
+  }
+}
+
+style(Frame, {
+  display: 'block',
+  width: '100%',
+  height: '100%',
+  border: 0,
+  opacity: 0,
+  transition: { opacity: 150 },
+  _ready: { opacity: 1 },
+  $still: { transition: 'none' }
+});

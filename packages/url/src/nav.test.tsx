@@ -61,6 +61,25 @@ it('will skip param and catch-all routes with their children', async () => {
   expect(links(view)).toEqual(['/blog']);
 });
 
+it('will nest no empty list under a section with nothing to list, and name an unlabelled page at /', async () => {
+  const view = await renderAct(
+    <Route as={Page}>
+      <Route as={() => <p>home</p>} />
+      <Route to="blog" as={Page}>
+        <Route to=":slug" />
+        <Route to="tags">
+          <Route to=":tag" />
+        </Route>
+      </Route>
+    </Route>
+  );
+
+  const nav = view.container.querySelector('ul')!;
+
+  expect(nav.querySelector('ul')).toBeNull();
+  expect(Array.from(nav.querySelectorAll('a')).map((a: any) => a.textContent)).toEqual(['/', '/blog']);
+});
+
 it('will list a route guarded after mount as it rendered on the server', async () => {
   class Guarded extends Route {
     new() {

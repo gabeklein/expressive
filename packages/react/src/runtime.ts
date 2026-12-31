@@ -2,6 +2,7 @@ import type { Component } from '@expressive/mvc';
 import { watch } from '@expressive/mvc/observable';
 import { pending } from '@expressive/mvc';
 import type { Context } from './context';
+import { refresh, writer, type Caused } from './writer';
 
 interface Settle {
   waiting?: (() => void)[];
@@ -9,7 +10,7 @@ interface Settle {
   release(): void;
 }
 
-interface Setup {
+interface Setup extends Caused {
   rendered: number;
   revision: number;
   mounted?: boolean;
@@ -100,11 +101,11 @@ export function useSettle(tick: number) {
 
 /**
  * Run `init` once for the life of a hook and clean up when it unmounts, safe
- * under React StrictMode - a remount shares the render counter, so neither the
- * setup nor its cleanup repeats. A cleanup following a render not yet committed
- * - Fast Refresh re-running effects - defers a microtask, and is dropped if the
- * effect runs again. `reset` invalidates the rendered value so in-flight render
- * attempts revalidate.
+ * under React StrictMode, which repeats the state initializer and replays effects
+ * on mount and on each Suspense reveal. There, and after a render not yet
+ * committed - Fast Refresh re-running effects - cleanup defers a microtask, and
+ * is dropped if the effect runs again. `reset` invalidates the rendered value so
+ * in-flight render attempts revalidate.
  *
  * @returns The hook's own record, plus the render counter and its setter.
  */
@@ -118,6 +119,7 @@ export function useSetup<T extends Setup>(
     if (!current.rendered)
       current.commit = init(current, () => {
         current.revision++;
+        current.cause = writer();
       });
 
     return current.rendered++;
@@ -145,15 +147,14 @@ export function useSetup<T extends Setup>(
     }
 
     return () => {
-      if (!current.fresh) {
-        if (--current.rendered <= 0) release(current);
-        return;
-      }
+      if (!current.fresh && current.rendered < 2) return release(current);
 
       current.lapsed = true;
 
       queueMicrotask(() => {
-        if (current.lapsed) release(current);
+        if (!current.lapsed) return;
+        current.lapsed = false;
+        release(current);
       });
     }
   }, []);
@@ -166,7 +167,17 @@ function release(setup: Setup) {
   setup.teardown?.();
 }
 
-let reaper: FinalizationRegistry<Setup> | null | undefined;
+let reaper: FinalizationRegistry<() => void> | null | undefined;
+
+/** Run `callback` once `token` is garbage collected - never, if `callback` leads to it. */
+export function onDrop(token: object, callback: () => void) {
+  if (reaper === undefined)
+    reaper = typeof FinalizationRegistry == 'function'
+      ? new FinalizationRegistry((callback) => callback())
+      : null;
+
+  reaper?.register(token, callback);
+}
 
 function useReap(setup: Setup, teardown?: () => void) {
   const token = Runtime.useRef<object | null>(null);
@@ -175,12 +186,7 @@ function useReap(setup: Setup, teardown?: () => void) {
 
   setup.teardown = teardown;
 
-  if (reaper === undefined)
-    reaper = typeof FinalizationRegistry == 'function'
-      ? new FinalizationRegistry((setup) => setup.mounted || setup.teardown!())
-      : null;
-
-  reaper?.register((token.current = {}), setup);
+  onDrop((token.current = {}), () => setup.mounted || setup.teardown!());
 }
 
 export function weak<T extends object>(value: T): Weak<T> {
@@ -207,12 +213,13 @@ export function useHook<T = void>(
   teardown?: () => void
 ) {
   const [current, tick, update] = useSetup<Hook<T>>((self, reset) => {
+    const update = () => self.update!.deref()!((x) => x + 1);
     const mount = callback((next) => {
       self.output = next;
 
       if (self.mounted) {
         claim();
-        self.update?.deref()!((x) => x + 1);
+        refresh(self, update);
       }
       else if (self.update) self.queued = true;
     }, reset);
@@ -222,7 +229,7 @@ export function useHook<T = void>(
 
       if (self.queued) {
         self.queued = false;
-        self.update!.deref()!((x) => x + 1);
+        update();
       }
 
       return cleanup;
@@ -250,7 +257,7 @@ export function useWatch<T extends object>(
       return (update) => {
         if (update === true) reset();
       };
-    }, undefined, Runtime.startTransition));
+    }, false, Runtime.startTransition));
 
     return () => {
       const cleanup = mount?.();

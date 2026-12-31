@@ -42,7 +42,10 @@ function render(text: string) {
 
 function collected() {
   vi.stubGlobal('WeakRef', class {
-    deref() {}
+    constructor(readonly value: unknown) {}
+    deref() {
+      return typeof this.value == 'function' ? this.value : undefined;
+    }
   });
 }
 
@@ -470,6 +473,57 @@ describe('accept', () => {
     expect(test.value).toBe(10);
   });
 
+  it('will track a class once however often it is patched', () => {
+    let refs = 0;
+
+    vi.stubGlobal('WeakRef', class extends WeakRef<object> {
+      constructor(value: object) {
+        super(value);
+        if (typeof value == 'function') refs++;
+      }
+    });
+
+    const next = hmr(counter(1));
+
+    for (let step = 2; step < 6; step++) next(counter(step)).new();
+
+    expect(refs).toBe(1);
+  });
+
+  it('will let go of a class replaced once its instances are', async () => {
+    const { getBuiltinModule } = (globalThis as any).process;
+
+    getBuiltinModule('v8').setFlagsFromString('--expose-gc');
+
+    const gc: () => void = getBuiltinModule('vm').runInNewContext('gc');
+    const id = module();
+    const Base = counter(1);
+    const next = hmr(Base);
+    const run = (value: number) => {
+      const Test = Function('Base', `return class Test extends Base { other = ${value} }`)(Base) as Model.Type;
+
+      accept(id, { Test }).Test.new().set(null);
+      return new WeakRef(Test);
+    };
+
+    const first = run(1);
+
+    run(2);
+    await vi.waitFor(() => {
+      gc();
+      expect(!first.deref()).toBe(true);
+    });
+
+    next(counter(10));
+
+    class Sub extends Base {}
+
+    const sub = Sub.new();
+
+    sub.bump();
+    expect(sub.value).toBe(10);
+  });
+
   it('will not patch a destroyed instance', () => {
     const Test = counter(1);
     const next = hmr(Test);
@@ -872,6 +926,58 @@ describe('replaced', () => {
     expect(listener).toHaveBeenCalledWith({ id, name: 'Test', prev: Test, next: Next });
 
     release();
+  });
+
+  it('will replace a class named, though a patch would fit', () => {
+    const id = module();
+    const listener = vi.fn();
+    const First = counter(1);
+    const Next = counter(10);
+    const Other = counter(1);
+    const done = replaced(listener);
+
+    accept(id, { Test: First, Other });
+
+    const before = First.new();
+
+    expect(accept(id, { Test: Next, Other: counter(1) }, ['Test'])).toEqual({ Test: Next, Other });
+    expect(listener.mock.calls).toEqual([[{ id, name: 'Test', prev: First, next: Next }]]);
+
+    const after = Next.new();
+
+    expect(accept(id, { Test: counter(100) }).Test).toBe(Next);
+    done();
+
+    before.bump();
+    after.bump();
+
+    expect([before.value, after.value]).toEqual([1, 100]);
+  });
+
+  it('will replace a subclass of a class named', () => {
+    const id = module();
+    const extend = (Base: ReturnType<typeof counter>) => class Child extends Base {};
+    const First = counter(1);
+    const Next = counter(1);
+    const Child = extend(First);
+
+    accept(id, { Test: First });
+    accept(id, { Child });
+    accept(id, { Test: Next }, ['Test']);
+
+    const After = extend(Next);
+
+    expect(accept(id, { Child: After }).Child).toBe(After);
+  });
+
+  it('will not report a class named on its first run', () => {
+    const listener = vi.fn();
+    const Test = counter(1);
+    const done = replaced(listener);
+
+    expect(accept(module(), { Test }, ['Test']).Test).toBe(Test);
+    done();
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it('will not report a patched class', () => {

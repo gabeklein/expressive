@@ -4,8 +4,8 @@ import { Component, ref } from '@expressive/mvc';
 export class Form extends Component {
 
   // Use `ref` instruction to map over known keys of `this`,
-  // running a factory per key. Returns goto `this.to[key]`
-  // - for example, a react ref which binds each input.
+  // running a factory once per key. `this.to[key]` holds what it
+  // returned - here, a ref callback which binds an input.
   to = ref(this, (key) => {
     let reset: (() => void) | undefined;
 
@@ -27,9 +27,12 @@ export class Form extends Component {
     const onInput = () => {
       (this as any)[key] = input.value;
     };
-    const unwatch = this.set(key, () => {
+    const show = () => {
       input.value = this[key] as string;
-    });
+    };
+    const unwatch = this.set(key, show);
+
+    show();
 
     input.addEventListener('input', onInput);
 

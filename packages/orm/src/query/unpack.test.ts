@@ -302,6 +302,13 @@ describe("query", () => {
     other = { org: null };
     await expect(editors()).resolves.toEqual({ data: [{ title: "One", editor: "Ben", whole: { id: 2, name: "Ben" } }, { title: "Two" }] });
 
+    other = [{ org: null, name: "Ann" }, { org: null, name: "Ben" }];
+    await expect(editors()).resolves.toEqual({ data: [{ title: "One", editor: "Ben", whole: { id: 2, name: "Ben" } }, { title: "Two" }] });
+
+    rule = [{ title: "Two" }, { tag: null }];
+    await expect(titles()).resolves.toEqual({ data: ["Two"] });
+    rule = true;
+
     other = false;
     await expect(editors()).resolves.toEqual({ error: { code: "denied", message: "Author can't be read." } });
   })

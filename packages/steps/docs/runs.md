@@ -23,7 +23,7 @@ Nothing starts on its own. A class wanting a run on creation writes `new() { thi
 
 ## Runs repeat
 
-A finished run returns status to `idle`; the next `run()` starts a fresh run with its own ids. Instance fields persist across runs. `runs` counts finished runs - ended, failed or stopped. `status` `stopped`/`failed` and `error` hold until the next run starts.
+A finished run returns status to `idle`; the next `run()` starts a fresh run with its own ids. Instance fields persist across runs. `runs` counts finished runs - ended, failed, stopped or aborted. `status` `stopped`/`aborted`/`failed` and `error` hold until the next run starts.
 
 ```ts
 await agent.run('write notes');
@@ -89,7 +89,7 @@ async run(ref: LoraRef) {
 ```
 
 - Before `await this`, `run` is an ordinary step - its writes and calls are its entry, committed there; what it scheduled starts then. Awaiting anything else first fails the run (`run awaited work before its plan - it takes arguments, calls steps and awaits this.`) - work belongs in steps, so the durable tier can re-enter `run` without redoing any. The check is the [lateness guard](steps.md#the-first-step-call-ends-the-steps-work)'s: an await settling within a few microtasks slips through.
-- `await this` resolves once the plan drains or `then.end()` ends it; it rejects with the failure or the `'Stopped'` error, after the unwind.
+- `await this` resolves once the plan drains or `then.end()` ends it; it rejects with the failure, or the `'Stopped'` or `'Aborted'` error, after the unwind.
 - After it, `run` is the tail: it reads fields and returns or throws. Step calls throw, as through any settled step; writes are unmanaged.
 - The run settles with what `run` returns or throws. `then.status` and `then.error` record what the plan did, so the two can disagree: a tail catching a failure resolves the run while status stays `failed` - a handled rejection; one throwing after a clean plan fails it.
 - The tail is where cleanup on every outcome goes - `try`/`catch`/`finally` around `await this` ([hooks.md](hooks.md#cleanup)). A run without `await this`, or failing before `run` reaches it, has no tail.
@@ -120,7 +120,7 @@ Stopped in `run`'s tail - the plan already done - the current run finishes with 
 
 `reason` is that error's `cause`, and its message when a string - else `` `${instance} was stopped.` ``. resets and the tail see the same error; `then.error` stays unset.
 
-`then.abort(reason?)` halts the same way, then unwinds the run as a failure would ([on.md](on.md)) - the counterpart of [`commit`](on.md#commit). Status `aborted`; `abort` handlers get no error; the run and the queue reject with a `Steps.Aborted` (named `'Aborted'`) - `reason` as for `stop`, `` `${instance} was aborted.` `` without one. A reset that throws fails the run: status `failed`, `error` and the rejection are what it threw, given the `'Aborted'` error as `cause` when it is an Error without one. During a [caught branch's](catch.md) unwind, `stop()` stops it between resets. Stopping when idle does nothing. `set(null)` on the instance stops it. Finishing never destroys the instance.
+`then.abort(reason?)` halts the same way, then unwinds the run as a failure would ([on.md](on.md)) - the counterpart of [`commit`](on.md#commit). Status `aborted`; `abort` handlers get no error; the run and the queue reject with a `Steps.Aborted` (named `'Aborted'`) - `reason` as for `stop`, `` `${instance} was aborted.` `` without one. A reset that throws fails the run: status `failed`, `error` and the rejection are what it threw, given the `'Aborted'` error as `cause` when it is an Error without one. During a [caught branch's](catch.md) unwind, `stop()` stops it between resets. Stopping when idle does nothing. While in-flight steps settle, `abort()` after `stop()` still unwinds the run - status and the run's rejection become `aborted`'s, though queued runs have already rejected with the `Stopped` error and `then.signal.reason` stays it; once a stopped run's handlers start, it does nothing, nor does `stop()` after `abort()`. `set(null)` on the instance stops it; a cleanup calling `then.abort()` unwinds it. Finishing never destroys the instance.
 
 A stopped run is not rethrown uncaught.
 

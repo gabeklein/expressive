@@ -1,10 +1,12 @@
 # @expressive/rpc
 
-Typed server calls for any Vite client build. Put `async` functions in one folder; the client imports them like any module and gets stubs that call the server. Types come from the source - no schema, no codegen step.
+Typed server calls for any Vite client build. Put `async` functions in one folder; the client imports them like any module and gets stubs that call the server. Types come from the source - no schema, no codegen step. They are not checked at runtime: validate arguments in the call, as for any endpoint.
 
 ```bash
 npm install @expressive/rpc @expressive/mvc
 ```
+
+The plugin needs Vite 8. An app on [`@expressive/web`](https://github.com/gabeklein/expressive/tree/main/packages/web) has all this built in.
 
 ```ts
 // vite.config.ts
@@ -42,7 +44,7 @@ try {
 
 `vite build` emits the client in `dist/client` and a server bundle in `dist/server/index.js` - `export default { fetch }` - that runs anywhere `fetch(request)` does: a Cloudflare Worker (with `nodejs_compat`), `Bun.serve({ fetch: server.fetch })`, or Node through `toNode(server.fetch)` from `@expressive/rpc/http`.
 
-A package can also give its classes a client half, so `import { Note } from "../api/notes"` works for a class and not only a function. It ships an `rpc-runtime` beside each entry it opts in - see [Classes from a package](skills/expressive-rpc/SKILL.md#classes-from-a-package).
+A package can also give its classes a client half, so `import { Note } from "../api/notes"` works for a class and not only a function. It ships an `rpc-runtime` beside each entry it opts in, as `@expressive/orm` does - see [Classes from a package](https://github.com/gabeklein/expressive/blob/main/packages/rpc/skills/expressive-rpc/SKILL.md#classes-from-a-package).
 
 An app that already runs its own server - say, a long-lived Bun process holding a job queue and a database - skips the plugin: it builds the calls as a tree and serves them from its own `fetch`, and the client calls them typed.
 
@@ -65,9 +67,9 @@ import type { api as Api } from "../server";
 export const { api } = client<typeof Api>({ base: "/api" });
 ```
 
-- **Errors** - `HttpError` and its subclasses (`NotFound`, `Forbidden`, `Conflict`, ...) set the reply's status and are rebuilt on the client, so `instanceof` works. Export your own subclasses from the folder - each crosses by its name (`"error": "Duplicate"`), unique across the app.
+- **Errors** - `HttpError` and its subclasses (`NotFound`, `Forbidden`, `Conflict`, ...) set the reply's status and are rebuilt on the client, so `instanceof` works. Export your own subclasses from the folder - each crosses by its name (`"type": "Duplicate"`), unique across the app.
 - **Groups** - a server module may export objects of calls imported from elsewhere in `dir` (`export const claim = { search, create }`), and re-export them. Each call keeps its defining module's path and gates. `test` (`rpc({ test: /(^|\/)index\.ts$/ })`) narrows which modules are server modules; the rest stay plain, stubbed only for the calls a server module reaches.
-- **Gates** - an `index.ts` default runs before every call in its folder and below: a function, whose activated Models are the call's context and refuse it if their `new()` fails, or a `Model` built for each request. Throw to refuse - returning `false` lets the call through. A function gate may wrap the call with `Current.get().next()`, or answer it with a returned `Response`.
+- **Gates** - an `index.ts` default runs before every call in its folder and below: a function, whose activated Models are the call's context and refuse it if their `new()` fails, or a `Model` built for each request. Throw to refuse, or return nothing to pass - returning anything else, `true` included, refuses with a logged 500. A function gate may wrap the call with `Current.get().next()`, or answer it with a returned `Response`.
 - **Values** - `Date`, `BigInt`, `Map`, `Set`, `Uint8Array` and `undefined` in arrays survive the trip, tagged inside plain JSON.
 - **Cookies** - declare them as fields of a `Cookies` subclass; `AppCookies.get().session` reads this request's, `AppCookies.set({ session: id })` sends `Set-Cookie` with the reply.
 - **Request** - `Current.get().request`, `.url`, `.cookies`, `.env` and `.ctx` (the `env` and `ctx` the server's `fetch` got) inside a call, and `setHeader` for its reply. In a gate or the entry's routes, also `json()`, `text()` and `send()`.

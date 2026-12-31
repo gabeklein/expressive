@@ -82,14 +82,29 @@ function settle() {
       dirty.delete(boundary);
 
       const owner = boundary.owner!;
-      const waiting = boundary.waiting!.size > 0;
+      const waiting = [...boundary.waiting || []].some((fiber) => !covered(fiber, boundary));
 
-      if (!owner.dead && waiting != !!owner.stash)
-        waiting ? hide(owner, boundary) : reveal(owner);
+      if (owner.dead || waiting == !!owner.stash) continue;
+
+      waiting ? hide(owner, boundary) : reveal(owner);
+      recheck(boundary);
     }
   } finally {
     settling = false;
   }
+}
+
+/** Settle the boundaries above again - what one shows decides which waits count for them. */
+function recheck(boundary: Boundary) {
+  for (let above = boundary.parent; above; above = above.parent) dirty.add(above);
+}
+
+/** Whether a boundary below `boundary` shows a fallback in place of suspended content. A caught error is always `boundary`'s to show. */
+function covered(fiber: Fiber, boundary: Boundary) {
+  if (fiber.handled === boundary) return;
+
+  for (let below = fiber.boundary; below && below !== boundary; below = below.parent)
+    if (below.owner!.stash && below.fallback!() !== false) return true;
 }
 
 function hide(owner: Fiber, boundary: Boundary) {
@@ -291,7 +306,10 @@ function recover(fiber: Fiber, thrown: unknown, boundary: Boundary | undefined, 
     caught.then(done, done);
   }
 
-  if (!heldCatch && handler.owner!.placeholder && !handler.owner!.dead) draw(handler.owner!, handler);
+  if (!heldCatch && handler.owner!.placeholder && !handler.owner!.dead) {
+    draw(handler.owner!, handler);
+    recheck(handler);
+  }
 
   const scope = fiber.scope!;
   let held = heldCatch ? scope.holds : undefined;

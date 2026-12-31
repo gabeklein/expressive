@@ -1,5 +1,12 @@
 # @expressive/steps
 
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [[`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d), [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4)]:
+  - @expressive/mvc@0.101.0
+
 ## 0.1.9
 
 ### Patch Changes

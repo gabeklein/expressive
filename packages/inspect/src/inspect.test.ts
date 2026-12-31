@@ -330,6 +330,30 @@ describe('set', () => {
     expect(parent.lookup.get('k')).toBe(parent.child);
   });
 
+  it('will add a property to a plain object', () => {
+    class Form extends Model {
+      values: Record<string, string> = {};
+    }
+
+    const form = Form.new();
+    assign('Form.values.email', 'a@b.c');
+    expect(form.values).toEqual({ email: 'a@b.c' });
+  });
+
+  it('will not create a key the instance lacks', () => {
+    const parent = Parent.new();
+    expect(() => assign('Parent.nope', 1)).toThrow(`No nope on ${parent}.`);
+    expect(() => assign('Parent.child.nope', 1)).toThrow(`No nope on ${parent.child}.`);
+    expect('nope' in parent).toBe(false);
+  });
+
+  it.each(['constructor', 'hasOwnProperty', 'toString'])('will not replace the inherited %s', (key) => {
+    const parent = Parent.new();
+    expect(() => assign(`Parent.${key}`, 'V')).toThrow(`No ${key} on ${parent}.`);
+    expect(() => get(`Parent.${key}`)).toThrow(`No ${key} on ${parent}.`);
+    expect(find('Parent')!.state).toBe(parent);
+  });
+
   it('will throw for unknown targets', () => {
     Parent.new();
     expect(() => assign('Nope.title', 1)).toThrow('No model at Nope.title.');
@@ -346,6 +370,71 @@ describe('call', () => {
     expect(await call('Parent.rename', 'called')).toBe('called');
     expect(parent.title).toBe('called');
     expect(await call('Parent.later')).toBe(42);
+  });
+
+  it('will call through an owner path', async () => {
+    class Row extends Model {
+      count = 0;
+
+      add(by: number) {
+        return (this.count += by);
+      }
+    }
+
+    class Table extends Model {
+      first = new Row();
+      byKey = map<string, Row>();
+    }
+
+    const table = Table.new();
+    const other = Row.new();
+    table.byKey.set('b', other);
+
+    expect(await call('Table.first.add', 2)).toBe(2);
+    expect(await call(`${table}.byKey.b.add`, 3)).toBe(3);
+    expect([table.first.count, other.count]).toEqual([2, 3]);
+    await expect(call('Table.first.nope')).rejects.toThrow('No method at Table.first.nope.');
+    await expect(call('Table.first.count.toFixed')).rejects.toThrow('No method at Table.first.count.toFixed.');
+  });
+
+  it('will call a function in a field, a _ method and one every Model has', async () => {
+    class Form extends Model {
+      onSave = (text: string) => `saved ${text}`;
+
+      _hidden() {
+        return 'hidden';
+      }
+    }
+
+    const form = Form.new();
+
+    expect(await call('Form.onSave', 'x')).toBe('saved x');
+    expect(await call('Form._hidden')).toBe('hidden');
+    await call('Form.set', null);
+    expect(form.get(null)).toBe(true);
+  });
+
+  it('will not run a getter or factory, or change a collection', async () => {
+    const ran = vi.fn(() => () => 1);
+
+    class Thing extends Model {
+      lazy = set(() => ran());
+      rows = map<string, number>([['a', 1]]);
+      list = [1];
+
+      get double() {
+        return ran();
+      }
+    }
+
+    const thing = Thing.new();
+    ran.mockClear();
+
+    for (const path of ['double', 'lazy', 'rows.clear', 'list.push', 'constructor'])
+      await expect(call(`Thing.${path}`, 2)).rejects.toThrow(`No method at Thing.${path}.`);
+
+    expect(ran).not.toBeCalled();
+    expect([thing.rows.size, thing.list.length]).toEqual([1, 1]);
   });
 
   it('will throw for non-methods', async () => {

@@ -1,5 +1,6 @@
 import { def } from '@expressive/mvc';
 
+import { day, midnight } from './day';
 import { Config, configure, Field, Fixed, Nullable, Omissible, Optional, scoped } from './Field';
 import { now } from './query/Value';
 import { type Type } from './Type';
@@ -250,7 +251,7 @@ function uuid<T extends str.Options[]>(...config: T & Exact<T, str.Datatypes>): 
 const RANGE: Record<string, [number, number]> = {
   smallint: [-32768, 32767],
   integer: [-2147483648, 2147483647],
-  bigint: [-Infinity, Infinity]
+  bigint: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
 };
 
 class NumericColumn extends Field<number> {
@@ -299,7 +300,7 @@ declare namespace num {
     datatype: "smallint";
   }
 
-  /** 64-bit integer. A fraction throws on write. */
+  /** 64-bit integer. A fraction, or a value past `Number.MAX_SAFE_INTEGER` either way, throws on write. */
   interface BigInt extends NumericColumn {
     datatype: "bigint";
   }
@@ -412,8 +413,6 @@ function bool<T extends bool.Options[]>(...config: T & Exact<T, bool.Datatypes>)
 
 bool.and = presets(bool) as typeof bool.and;
 
-const DAY = /^(\d{4})-(\d\d)-(\d\d)/;
-
 class TimeColumn extends Field<Date> {
   declare datatype: date.Datatype;
   declare precision?: number;
@@ -437,14 +436,8 @@ class TimeColumn extends Field<Date> {
   }
 
   private parse(value: string | number | Date){
-    const day = this.datatype === "date" && typeof value == "string" && DAY.exec(value);
-    return day ? new Date(+day[1], +day[2] - 1, +day[3]) : new Date(value);
+    return this.datatype === "date" && typeof value == "string" && midnight(value) || new Date(value);
   }
-}
-
-function day(date: Date){
-  const pad = (part: number, size = 2) => String(part).padStart(size, "0");
-  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 type Created = { readonly fallback: typeof now; readonly fixed: true };
@@ -497,7 +490,7 @@ declare namespace date {
    * A Date column set to now on insert and never updated - the class's recency.
    *
    * Upserts leave it. An update giving it fails to compile and throws.
-   * `one()`, `query()` and `load()` without a filter take the newest first by it, then by `id` for rows created the same millisecond. A class declares at most one.
+   * `one()`, `query()` and `load()` given no order take the newest first by it, then by `id` for rows created the same millisecond. A class declares at most one.
    */
   let created: Preset<Options, Datatypes, Date, [Created]>;
 

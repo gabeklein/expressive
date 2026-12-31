@@ -1,17 +1,17 @@
 ---
 name: expressive-steps
-description: Multi-step processes as Expressive Models (@expressive/steps) - class X extends Steps, every method a step, atomic steps that unwind on failure, waits, retries, gates, durations, racers. Use when writing, reviewing or testing a Steps class or modelling a workflow, wizard, saga or job with @expressive/steps.
+description: Multi-step processes as Expressive Models (@expressive/steps) - class X extends Steps, every method a step, atomic steps that unwind on failure, waits answered from outside, retries, concurrency gates, durations, racers, reactive status. Use when writing, reviewing or testing a Steps class or modelling a workflow, wizard, saga, job or agent loop with @expressive/steps.
 ---
 
 # Steps
 
-`@expressive/steps` - multi-step processes as Models. `class X extends Steps`: every method is a step, a step schedules the next by calling it, fields carry data between steps. Each step is atomic and registers its own reset; a failure unwinds what committed. Runs repeat, queue, and park on waits answered from outside. `0.1`, in-process only - nothing persists across a restart.
+`@expressive/steps` - multi-step processes as Models. `class X extends Steps`: every method is a step, a step schedules the next by calling it, fields carry data between steps. Each step is atomic and registers its own reset; a failure unwinds what committed. Runs repeat, queue, and park on waits answered from outside; status, queue and open waits are reactive. `0.1`, in-process only - nothing persists across a restart.
 
 ```bash
 npm install @expressive/steps @expressive/mvc
 ```
 
-Per-member contract - signatures, defaults, edge cases, examples - is JSDoc on hover, or `node_modules/@expressive/steps/dist/index.d.ts`. This skill covers how the pieces compose. A Steps class is a `Model` - fields, `has`, `map`, `set`, `get` and `this.is` are `expressive-mvc`'s.
+Per-member contract - signatures, defaults, edge cases, examples - is JSDoc on hover, or `node_modules/@expressive/steps/dist/index.d.ts`. This skill covers how the pieces compose. Runnable source: [`checkout`](https://expressive.dev/examples/steps/checkout). A Steps class is a `Model` - fields, `has`, `map`, `set`, `get` and `this.is` are `expressive-mvc`'s.
 
 ## Shape
 
@@ -109,7 +109,7 @@ Inputs are fields (`X.new({ cart })`) or `run`'s arguments. Nothing starts on it
 | `this.then.commit()` | point of no return |
 | `this.then.signal` | this step's `AbortSignal` - pass it to the call it awaits |
 
-A plain function fails the run - work is a step. Every token takes `.catch(handler?)`.
+A plain function fails the run - work is a step. Every token takes `.catch(handler?)`, called in the step that issued it - later it throws.
 
 ## Outcomes - `then.on`
 
@@ -138,12 +138,12 @@ this.then.on({
 
 - One step's order: `catch` → `abort` → `reset` → `close`. `abort` skips a clean end, a recovered failure and `then.end()`; it reaches a subtree still unfinished - a step that completed earlier and is taken back gets `reset` only.
 - `reset` takes back the step's effects; `this.then.restore()` puts a caught branch's fields back now.
-- `catch` returning recovers at its step: the failed part of the subtree unwinds, the step's effects stay, its `reset` does not run; steps it schedules replace the rest. It covers from registration on, the rest of the step's own body included (a throw there runs its resets, then `catch` sees the failed values, restored once it returns); one per step; it runs before a `.catch` on the step's call (inner first); `this.then.retry()` replays the step. 
+- `catch` returning recovers at its step: the failed part of the subtree unwinds, the step's effects stay, its `reset` does not run; steps it schedules replace the rest. It covers from registration on, the rest of the step's own body included (a throw there runs its resets, then `catch` sees the failed values, restored once it returns); one per step; it runs before a `.catch` on the step's call (inner first); `this.then.retry()` replays the step.
 - Every step is atomic: one that throws or is aborted has its own writes restored, fields and `has`/`map` changes alike.
-- Unwind order: failure → handlers newest first back to the nearest catch holding it → that catch's handler → no catch, the run fails. Then the fields of every step taken back are restored; `run`'s never are.
+- Unwind order: failure → handlers newest first back to the nearest catch holding it → that catch's handler → no catch, the run fails. Then the fields of every step taken back are restored, a parallel sibling's writes staying; `run`'s never are.
 - Registered before its step fails, handlers run for that failure too and see the step's partial writes. They run before fields are restored; keys they write are kept. An unknown key throws. `run` registers none - clean up in its tail.
 - Durable runs (future): a handler whose external effect must survive a restart is a step: a method uncalled - `{ catch: this.fallback, abort: this.settle }`, run with the error as its only argument (recorded as `{ name, message, cause }`; a cancellation, `reset` and `close` get none) - or one called for it, `{ reset: this.release(hold) }`, an array a group, with args recorded. Claimed, not scheduled; reaching `before`/`after`. `end`, gates and waits throw in handlers.
-- `this.then.commit()` - the step's failure is not caught and the unwind stops at it (`halted`): what came before stands - e.g. a transcript the run is building. A run holds each step's prior values until a step it leads to commits - commit periodically in a long run.
+- `this.then.commit()` - the step's failure is not caught and the unwind stops at it (`halted`): what came before stands - e.g. a transcript the run is building. A run holds each step's prior values until a step it leads to commits - commit periodically in a long run. Steps released so stay applied, even if a caught failure unwinds past the commit.
 - Removing a pool member or destroying a map value the step did not add is irreversible: the unwind stops there and warns.
 - Whole-run undo is `abort()`; partial is a [catch](#catch-and-retry).
 - Plain arrays/objects mutated in place are invisible - assign, or use `has`/`map`.
@@ -202,7 +202,7 @@ protected async scan(site: string) {                     // backoff lives in the
 
 ## Stop and end
 
-`then.stop()` halts keeping what was done; `then.abort()` halts and unwinds - `commit`'s counterpart; `then.end()` ends early, keeping everything. Contracts on each.
+`then.stop()` halts keeping what was done; `then.abort()` halts and unwinds - `commit`'s counterpart - even after `stop()`, while steps in flight settle; `then.end()` ends early, keeping everything. Contracts on each.
 
 A failed run nobody awaited throws uncaught two microtasks later.
 

@@ -99,7 +99,7 @@ export class Field<T = unknown> {
   /**
    * Check and normalise a plain value for this column, throwing when it does not fit the declared type.
    *
-   * Runs before every write, on the client and again at a driver. `compare` is set for a filter.
+   * Runs before every write, on the client and again at a driver, so it takes its own result unchanged. `compare` is set for a filter.
    */
   set(this: Field, value: any, compare?: boolean): Async<unknown> {
     return value;
