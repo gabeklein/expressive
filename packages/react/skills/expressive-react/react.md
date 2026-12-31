@@ -197,6 +197,24 @@ function Profile() {
 }
 ```
 
+### React Compiler
+
+The compiler caches `Cart.get()` in a function component, which then keeps the first value - no error. Call it in a hook of your own marked `'use no memo'`, or read it in a Component class:
+
+```tsx
+function useCart() {
+  'use no memo'; // else the compiler may cache get() here too
+  return Cart.get();
+}
+
+function Total() {
+  const { total } = useCart();
+  return <b>{total}</b>;
+}
+```
+
+Destructure what you render - the compiler also caches a method call on the instance (`cart.label()`). The directive also works at the top of a component, opting out all of it.
+
 ### Optional lookup
 
 ```tsx
