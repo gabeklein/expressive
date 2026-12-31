@@ -92,6 +92,88 @@ describe('suspense and recovery', () => {
     expect(root.textContent).toBe('ready');
   });
 
+  it('will show an error a boundary escalates while content in it is suspended', async () => {
+    const pending = mockPromise<void>();
+    const Wait = () => { throw pending; };
+
+    class Page extends Component {
+      broken = false;
+      fallback: Component.Node = <i>page</i>;
+      catch = () => Promise.reject(new Error('escalated'));
+
+      render() {
+        if (this.broken) throw new Error('refused');
+        return <Wait />;
+      }
+    }
+
+    class Middle extends Component {
+      fallback: Component.Node = <i>middle</i>;
+      page!: Page;
+
+      catch(error: Error) {
+        this.fallback = <b>{error.message}</b>;
+        return new Promise<void>(() => {});
+      }
+
+      render() {
+        return <Page is={(is) => void (this.page = is)} />;
+      }
+    }
+
+    let middle!: Middle;
+    const root = place(<Middle is={(is) => void (middle = is)} />);
+    expect(root.textContent).toBe('page');
+
+    middle.page.broken = true;
+    await flushMicrotasks();
+    expect(root.textContent).toBe('escalated');
+  });
+
+  it('will keep an outer fallback over a catch that draws nothing, until one draws', async () => {
+    const pending = mockPromise<void>();
+    const Wait = () => { throw pending; };
+
+    class Flag extends Model {
+      first = false;
+      second = false;
+    }
+
+    const Fail = ({ on }: { on: 'first' | 'second' }) => {
+      if (Flag.get()[on]) throw new Error(on);
+      return null;
+    };
+
+    class Page extends Component {
+      flag = new Flag();
+      fallback: Component.Node = false;
+
+      catch(error: Error) {
+        if (error.message == 'second') this.fallback = <b>second</b>;
+        return new Promise<void>(() => {});
+      }
+
+      render() {
+        return <><Wait /><Fail on="first" /><Fail on="second" /></>;
+      }
+    }
+
+    let page!: Page;
+    const root = place(
+      <Component fallback={<i>loading</i>}>
+        <Page is={(is) => void (page = is)} />
+      </Component>
+    );
+
+    page.flag.first = true;
+    await flushMicrotasks();
+    expect(root.textContent).toBe('loading');
+
+    page.flag.second = true;
+    await flushMicrotasks();
+    expect(root.textContent).toBe('second');
+  });
+
   it('will load a failed load again when catch resolves', async () => {
     let attempt = 0;
     let retry!: () => void;
