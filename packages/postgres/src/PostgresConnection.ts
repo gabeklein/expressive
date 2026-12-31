@@ -618,6 +618,8 @@ export abstract class PostgresConnection extends Connection {
 
         await this.exec(this.generateTriggers(this.using));
       }
+
+      await this._restore();
     }
     finally {
       release();
@@ -627,6 +629,8 @@ export abstract class PostgresConnection extends Connection {
 
     return this;
   }
+
+  async _restore(): Promise<void> {}
 
   protected fetch<T>(query: string, params: unknown[]) {
     return this.query(query, params).then(x => x.rows) as Promise<T[]>;

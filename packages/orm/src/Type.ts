@@ -441,6 +441,9 @@ VIEW.of = type => view(type as typeof Type);
 
 const HOOKS = ["insert", "update", "delete"];
 
+/** Set by a dev server, which removes what a module registered before the module runs again. */
+const OWN = Symbol.for("@expressive/mvc.own");
+
 function root(type: typeof Type): typeof Type {
   return !LISTED.has(type) && view(type) ? root(Object.getPrototypeOf(type)) : type;
 }
@@ -759,7 +762,11 @@ abstract class Type extends Model {
 
     REGISTERED.add(entry);
 
-    return () => [stop(), REGISTERED.delete(entry)].includes(true);
+    const off = () => [stop(), REGISTERED.delete(entry)].includes(true);
+
+    (globalThis as { [OWN]?: (stop: () => boolean) => void })[OWN]?.(off);
+
+    return off;
   }
 
   static get ref() {

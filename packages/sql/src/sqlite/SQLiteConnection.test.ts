@@ -854,6 +854,160 @@ describe("floor", () => {
   })
 })
 
+describe("retire", () => {
+  it("will close its engine, leaving the file to the next", async () => {
+    class Foo extends Type {
+      name = str();
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), "sqlite-"));
+    const first = await SQLiteConnection.new([Foo], join(dir, "app.db"));
+
+    await Foo.insert({ name: "kept" });
+
+    const engine = await (first as any).engine as Engine;
+    const close = vi.spyOn(engine, "close");
+
+    (first as any)[Symbol.for("@expressive/mvc.retire")]();
+
+    const next = await SQLiteConnection.new([Foo], join(dir, "app.db"));
+
+    await expect(Foo.query()).resolves.toMatchObject([{ name: "kept" }]);
+    await next._after;
+    expect(close).toHaveBeenCalledTimes(1);
+
+    await next.close();
+    rmSync(dir, { recursive: true });
+  })
+})
+
+describe("retire in memory", () => {
+  const RETIRE = Symbol.for("@expressive/mvc.retire");
+  const swap = (from: any, make: () => any) => {
+    const give = from[RETIRE]();
+    const to = make();
+
+    give(to);
+    return to;
+  };
+
+  it("will take the rows of the one before, through one never synced", async () => {
+    const make = (field?: () => any) => {
+      class User extends Type {
+        name = str({ unique: true });
+        born = date();
+        friend: any = one(User as any, null);
+        extra: any = field ? field() : undefined;
+      }
+
+      return User as any;
+    };
+
+    const First = make();
+    const first = await SQLiteConnection.new([First]);
+
+    await First.insert({ name: "A", born: new Date(5) });
+    await First.insert({ name: "B", born: new Date(6) });
+    await First.insert({ name: "gone", born: new Date(7) });
+    await First.delete(3);
+    await First.update(1, { friend: 2 });
+
+    const engine = await (first as any).engine;
+
+    let release!: () => void;
+    const open = first.transaction(async () => {
+      await First.insert({ name: "C", born: new Date() });
+      await new Promise<void>(resolve => release = resolve);
+    });
+
+    await vi.waitFor(() => release());
+
+    const skipped = swap(first, () => SQLiteConnection.new([make()]));
+    const Next = make(() => str(orNull));
+    class Added extends Type {}
+
+    const next = await swap(skipped, () => SQLiteConnection.new([Added, Next]));
+
+    await expect(open).rejects.toThrow("SQLiteConnection was replaced by an edit");
+    await expect(next.prepare("SELECT * FROM user").all()).resolves.toEqual([
+      { id: 1, name: "A", born: 5, friend_id: 2, extra: null },
+      { id: 2, name: "B", born: 6, friend_id: null, extra: null }
+    ]);
+    await expect(Next.insert({ name: "D", born: new Date() })).resolves.toMatchObject({ id: 4 });
+    await expect(async () => engine.all("SELECT 1")).rejects.toThrow(/open|closed/);
+    await next.close();
+  })
+
+  it("will start empty where a row no longer fits, and say so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const make = (field: () => any) => {
+      class User extends Type {
+        name: any = field();
+      }
+
+      return User as any;
+    };
+
+    for (const [field, reason] of [[() => num(), /user\.name was TEXT, and is /], [() => str({ unique: true }), /UNIQUE/]] as [() => any, RegExp][]) {
+      const First = make(() => str());
+      const first = await SQLiteConnection.new([First]);
+
+      await First.insert({ name: "A" });
+      await First.insert({ name: "A" });
+
+      const Next = make(field);
+      const next = await swap(first, () => SQLiteConnection.new([Next]));
+
+      expect(await Next.count()).toBe(0);
+      expect(warn.mock.calls.pop()![0]).toMatch(reason);
+      await next.close();
+    }
+
+    warn.mockRestore();
+  })
+
+  it("will take rows of a table which counts no ids", async () => {
+    const make = () => {
+      class Tag extends Type {
+        static table = "tag";
+        id = str({ primary: true });
+      }
+
+      return Tag;
+    };
+
+    const Tag = make();
+    const first = await SQLiteConnection.new([Tag]);
+
+    await Tag.insert({ id: "a" });
+
+    const Next = make();
+    const next = await swap(first, () => SQLiteConnection.new([Next]));
+
+    await expect(next.prepare("SELECT * FROM tag").all()).resolves.toEqual([{ id: "a" }]);
+    await next.close();
+  })
+
+  it("will take nothing from a file, or for one", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), "sqlite-"));
+    const file = join(dir, "app.db");
+    const first = await SQLiteConnection.new([User]);
+
+    await User.insert({ name: "A" });
+
+    const next = await swap(first, () => SQLiteConnection.new([User], file));
+
+    expect(await User.count()).toBe(0);
+    expect(next[RETIRE]()).toBeUndefined();
+    await (next as any)._after;
+    rmSync(dir, { recursive: true });
+  })
+})
+
 describe("renamed key column", () => {
   it("will round trip a numeric key", async () => {
     class User extends Type {
