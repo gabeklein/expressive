@@ -1,7 +1,8 @@
+import { Model, set } from '@expressive/mvc';
 import { Readable } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { attach, inspect } from './index';
+import { attach, inspect, models } from './index';
 import { answer, body, headers, local, parse } from './protocol';
 
 describe('local', () => {
@@ -54,6 +55,52 @@ describe('answer', () => {
 
   it('will answer 404 for an unknown method', async () => {
     expect(await answer([['nope'], []])).toEqual({ error: 'No inspector method nope.', status: 404 });
+  });
+
+  describe('instances', () => {
+    const total = vi.fn(() => 2);
+
+    class Item extends Model {
+      qty = 1;
+    }
+
+    class Cart extends Model {
+      item = new Item();
+      note = 'x'.repeat(1000);
+      lazy = set(() => total());
+    }
+
+    beforeEach(() => total.mockClear());
+
+    it('will answer rows, reading no values', async () => {
+      Cart.new();
+      const [cart, item] = models();
+
+      expect(await answer([['find'], ['Cart']])).toEqual({ value: cart });
+      expect(await answer([['find'], [' Cart ']])).toEqual({ value: cart });
+      expect(await answer([['roots'], []])).toEqual({ value: [cart] });
+      expect(await answer([['instances'], []])).toEqual({ value: [cart, item] });
+      expect(await answer([['act'], [['find', 'Item']]])).toMatchObject({ value: { value: item } });
+      expect(cart).toMatchObject({ type: 'Cart', absent: ['lazy'] });
+      expect(total).not.toBeCalled();
+    });
+
+    it('will answer an error for an unknown name', async () => {
+      const cart = Cart.new();
+
+      expect(await answer([['get'], ['Nope.qty']])).toEqual({ error: 'No instance matches Nope - models lists them.' });
+      expect(await answer([['find'], ['Nope']])).toEqual({ error: 'No instance matches Nope - models lists them.' });
+      expect(await answer([['act'], [['get', 'Nope.qty']]])).toEqual({ error: 'No instance matches Nope - models lists them.' });
+      expect(await answer([['act'], [['find', 'Nope']]])).toEqual({ error: 'No instance matches Nope - models lists them.' });
+      expect(await answer([['get'], ['Cart.item.nope']])).toEqual({ error: `No nope on ${cart.item}.` });
+    });
+
+    it('will answer null for a value not there yet', async () => {
+      Cart.new();
+
+      expect(await answer([['get'], [' Cart.lazy']])).toEqual({ value: null });
+      expect(total).not.toBeCalled();
+    });
   });
 
   it('will not take a status from the error a call throws', async () => {
