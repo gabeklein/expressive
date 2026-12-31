@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { bool, date, internal, key, num, str, unique } from './fields';
 import { Memory } from './memory';
 import { one } from './one';
+import { Query } from './query/Query';
 import { now } from './query/Value';
 import { Remote } from './remote';
 import { Type } from './Type';
@@ -2138,11 +2139,15 @@ describe("serve", () => {
   })
 
   it("will say when the database refuses a delete others refer to", async () => {
-    class Strict extends Memory {
-      async remove(){
-        throw new Error("in use");
-      }
+    class Broken extends Memory {
+      prepare(){
+        const refuse = () => Promise.reject(new Error("in use"));
 
+        return { all: refuse, run: refuse, toString: () => "" };
+      }
+    }
+
+    class Strict extends Broken {
       _referenced(_error: unknown): _error is Error {
         return true;
       }
@@ -2152,11 +2157,21 @@ describe("serve", () => {
       text = str();
     }
 
+    class Page extends Type {}
+
+    await Broken.new({ Page });
+    await expect(Page.delete({ id: 1 })).rejects.toThrow("in use");
+
     const db = await Strict.new({ Note });
 
-    Note.write = () => true;
+    Note.write = () => ({ text: "a" });
     await db.insert("note", { text: "a" });
 
+    await expect(Query(where => {
+      const note = where(Note);
+      where(note).delete();
+      return note.id;
+    })).rejects.toMatchObject({ code: "referenced" });
     await expect(Note["server"](AT)({ v: 1, op: "remove", id: 1 })).resolves.toEqual({
       error: { code: "referenced", message: "Note is still referenced by other rows." }
     });

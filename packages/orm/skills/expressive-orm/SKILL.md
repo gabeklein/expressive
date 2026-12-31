@@ -224,6 +224,7 @@ await ann.delete();
 - `Type.new(values)` returns the instance at once; columns suspend until the row lands. A failed insert destroys it and rejects awaits.
 - `User.update(id, ...)` / `User.delete(id)` and query writes settle into or destroy loaded instances.
 - `entity.columns` is its row in the shape `insert` takes, never loading; `entity.get()` is the full snapshot.
+- A delete of a row others still refer to through a foreign key rejects with an `Error` whose `code` is `referenced`, driver's error as `cause` - by id, filter, entity or `Query`, on server and page alike.
 - A protected `onDelete()` runs before `entity.delete()` removes the row; a throw cancels it. The static `delete` skips it.
 
 ## References

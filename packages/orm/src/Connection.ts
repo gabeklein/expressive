@@ -207,26 +207,34 @@ function hooked(connection: Connection, table: string, key: Hook){
   return found;
 }
 
-async function removal<R>(connection: Connection, act: () => Promise<R>){
-  try {
-    return await act();
-  }
-  catch (error) {
-    if (connection._referenced(error))
-      REFERENCED.add(error);
+function removal(connection: Connection, { deletes }: Builder, statement: Builder.Statement): Builder.Statement {
+  const refuse = (error: unknown) => {
+    if (!connection._referenced(error))
+      throw error;
 
-    throw error;
-  }
+    const [{ type }] = deletes;
+    const refused = Object.assign(new Error(`${type!.name} is still referenced by other rows.`), {
+      code: "referenced",
+      cause: error
+    });
+
+    REFERENCED.add(refused);
+    throw refused;
+  };
+
+  return Object.assign(Object.create(statement), {
+    all: (params?: unknown[]) => statement.all(params).catch(refuse),
+    run: (params?: unknown[]) => statement.run(params).catch(refuse)
+  });
 }
 
 function hook(connection: Connection){
-  const { insert, update, remove } = connection;
+  const { insert, update, remove, prepare } = connection;
 
   function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
     const found = hooked(connection, table, key);
-    const write = key == "delete" ? () => removal(connection, act) : act;
 
-    return found.length ? run(found, key, table, write, id, data) : write();
+    return found.length ? run(found, key, table, act, id, data) : act();
   }
 
   async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
@@ -270,6 +278,17 @@ function hook(connection: Connection){
 
     return result;
   }
+
+  if (prepare)
+    Object.defineProperty(connection, "prepare", {
+      configurable: true,
+      writable: true,
+      value: (from: Builder) => {
+        const statement = prepare.call(connection, from);
+
+        return typeof from == "object" && from.deletes.size ? removal(connection, from, statement) : statement;
+      }
+    });
 
   HOOKED.set(connection, { around, insert: (...args) => insert.apply(connection, args) });
 

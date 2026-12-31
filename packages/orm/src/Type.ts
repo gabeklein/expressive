@@ -635,6 +635,7 @@ abstract class Type extends Model {
    * Delete this entity's row, then destroy the entity.
    *
    * Calls `onDelete` first. Inside a transaction the entity is destroyed on commit. Rejects when already deleted or still loading.
+   * A row others still refer to rejects with an error whose `code` is `referenced`.
    */
   async delete() {
     exists(this);
@@ -924,6 +925,7 @@ abstract class Type extends Model {
    * Delete one row by id, destroying its loaded entity.
    *
    * A missing row is not an error; `onDelete` does not run.
+   * A row others still refer to rejects with an error whose `code` is `referenced`.
    */
   static async delete<T extends Type>(this: Type.Class<T>, id: Type.Id<T>): Promise<void>;
   /**
