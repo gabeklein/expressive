@@ -15,6 +15,39 @@ import { SQLiteConnection } from './SQLiteConnection';
 import { TestConnection } from './TestConnection';
 
 describe("schema", () => {
+  it("will refuse an exact decimal JavaScript can't hold", async () => {
+    class Big extends Type {
+      n = num({ datatype: "numeric", precision: 20, scale: 0 });
+      m = num(null, { datatype: "double" });
+    }
+
+    const conn = await SQLiteConnection.new([Big]);
+    const reason = "out of range for numeric on SQLite.";
+    const { id } = await Big.insert({ n: Number.MAX_SAFE_INTEGER, m: 2 ** 60 });
+
+    await expect(Big.insert({ n: 2 ** 60 })).rejects.toThrow(reason);
+    await expect(Big.update(id, { n: -(2 ** 60) })).rejects.toThrow(reason);
+    expect(await Big.query()).toEqual([{ id, n: Number.MAX_SAFE_INTEGER, m: 2 ** 60 }]);
+    await conn.close();
+  })
+
+  it("will refuse a bigint JavaScript can't hold", async () => {
+    class Big extends Type {
+      n = num({ datatype: "bigint" });
+    }
+
+    const conn = await SQLiteConnection.new([Big]);
+    const reason = "out of range for bigint.";
+    const { id } = await Big.insert({ n: Number.MAX_SAFE_INTEGER });
+
+    await expect(Big.insert({ n: 2 ** 60 })).rejects.toThrow(reason);
+    await expect(Big.update(id, { n: 2 ** 60 })).rejects.toThrow(reason);
+    expect(() => Query(where => { where(where(Big)).update({ n: 2 ** 60 }) })).toThrow(reason);
+    await expect(Big.query({ n: greaterThan(2 ** 60) })).rejects.toThrow(reason);
+    expect(await Big.query()).toEqual([{ id, n: Number.MAX_SAFE_INTEGER }]);
+    await conn.close();
+  })
+
   it("will create a table", async () => {
     class Users extends Type {
       name = str();
@@ -2571,6 +2604,32 @@ describe("plan", () => {
       time: new Date("1970-01-01T13:45:00Z"),
       at: new Date("2025-01-01T13:45:00Z")
     });
+    await conn.close();
+  })
+
+  it.each([
+    ["REAL", "1e18", "bigint", "INTEGER"],
+    ["TEXT", "'-9007199254740992'", "bigint", "INTEGER"],
+    ["REAL", "1e18", "numeric", "NUMERIC"],
+    ["TEXT", "'9007199254740993'", "numeric", "NUMERIC"]
+  ])("will refuse to rebuild %s %s as %s", async (type, value, datatype, kind) => {
+    class Post extends Type {
+      rank = num(null, { datatype } as { datatype: "bigint" });
+    }
+
+    const { conn, db } = await open([Post],
+      `CREATE TABLE post (id INTEGER NOT NULL PRIMARY KEY, rank ${type});` +
+      `INSERT INTO post (rank) VALUES (${value}), (9007199254740991), (NULL);`
+    );
+
+    expect((await conn.plan(true)).problems).toEqual([
+      `Column rank in table post cannot be rebuilt: 1 row is past what JavaScript can hold as ${kind}.`
+    ]);
+
+    await db.exec("DELETE FROM post WHERE id = 1");
+    await conn.sync(true, true);
+
+    expect(await Post.query({ id: asc() })).toMatchObject([{ rank: Number.MAX_SAFE_INTEGER }, {}]);
     await conn.close();
   })
 

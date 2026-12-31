@@ -28,6 +28,22 @@ class TestConnection extends PGLiteConnection {
 }
 
 describe("remote", () => {
+  it("will refuse a bigint JavaScript can't hold", async () => {
+    class Big extends Type {
+      n = num({ datatype: "bigint" });
+    }
+
+    await TestConnection.new([Big]);
+    const reason = "out of range for bigint.";
+    const { id } = await Big.insert({ n: Number.MAX_SAFE_INTEGER });
+
+    await expect(Big.insert({ n: 2 ** 60 })).rejects.toThrow(reason);
+    await expect(Big.update(id, { n: 2 ** 60 })).rejects.toThrow(reason);
+    expect(() => Query(where => { where(where(Big)).update({ n: 2 ** 60 }) })).toThrow(reason);
+    await expect(Big.query({ n: greaterThan(2 ** 60) })).rejects.toThrow(reason);
+    expect(await Big.query()).toEqual([{ id, n: Number.MAX_SAFE_INTEGER }]);
+  })
+
   it("will write only while a row matches its rule", async () => {
     class Ruled extends Type {
       static read?(): Type.Rule<any>;
@@ -1144,6 +1160,9 @@ describe("plan", () => {
       ["BIGINT", "9007199254740993", () => num(null, { datatype: "double" }), "1 row is not DOUBLE PRECISION."],
       ["INTEGER", "5", () => bool(null), "1 row is not BOOLEAN."],
       ["BIGINT", "1735600000000", () => date(null), "cannot cast type bigint to timestamp without time zone."],
+      ["NUMERIC", "9007199254740993", () => num(null, { datatype: "bigint" }), "1 row is past what JavaScript can hold as BIGINT."],
+      ["TEXT", "'-9007199254740993'", () => num(null, { datatype: "bigint" }), "1 row is past what JavaScript can hold as BIGINT."],
+      ["NUMERIC", "9007199254740993.5", () => num(null, { datatype: "bigint" }), "1 row is not BIGINT."],
       ["NUMERIC", "'NaN'", () => num(null), "cannot convert NaN to integer."],
       ["DOUBLE PRECISION", "34.6", () => num(null), "1 row is not INTEGER."],
       ["DOUBLE PRECISION", "0.123456789012", () => num(null, { datatype: "real" }), "1 row is not REAL."],
@@ -1175,6 +1194,7 @@ describe("plan", () => {
       ["REAL", "0.1", () => num(null, { datatype: "double" }), "0.1"],
       ["REAL", "16777216", () => num(null, { datatype: "numeric" } as {}), "16777216"],
       ["REAL", "16777216", () => num(null), "16777216"],
+      ["NUMERIC", "9007199254740991", () => num(null, { datatype: "bigint" }), "9007199254740991"],
       ["DOUBLE PRECISION", "0.30000000000000004", () => num(null, { datatype: "numeric" } as {}), "0.30000000000000004"],
       ["TEXT", "' 007'", () => num(null), "7"],
       ["TEXT", "'yes'", () => bool(null), "true"],

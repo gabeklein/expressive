@@ -95,6 +95,18 @@ function lossy(field: Field, found: string){
   return `${value} IS NOT NULL AND (${loses} OR ${next} IS NULL)`;
 }
 
+function rows(count: number){
+  return `${count} ${count == 1 ? "row is" : "rows are"}`;
+}
+
+function past(field: Field, found: string){
+  const type = datatype(field);
+
+  return base(type) == "bigint"
+    ? `${convert(`"${field.column}"`, base(found), type)} NOT BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}`
+    : "FALSE";
+}
+
 const CHANNEL = "expressive_orm";
 const RESTRICTED = new Set<unknown>(["23001", "23503"]);
 
@@ -418,13 +430,19 @@ export abstract class PostgresConnection extends Connection {
       const message = `Column "${field.column}" in table ${table} cannot be rebuilt:`;
 
       try {
-        const [{ count }] = await this.fetch<{ count: number }>(`SELECT COUNT(*)::int AS count FROM "${table}" WHERE ${lossy(field, found)}`, []);
+        const [{ count, over }] = await this.fetch<{ count: number, over: number }>(`
+          SELECT COUNT(*) FILTER (WHERE ${lossy(field, found)})::int AS count, COUNT(*) FILTER (WHERE ${past(field, found)})::int AS over
+          FROM "${table}"
+        `, []);
 
         if (count && zoneless(base(found), type))
           return `${message} ${count} ${count == 1 ? "row needs" : "rows need"} a time zone to become ${type}.`;
 
         if (count)
-          return `${message} ${count} ${count == 1 ? "row is" : "rows are"} not ${type}.`;
+          return `${message} ${rows(count)} not ${type}.`;
+
+        if (over)
+          return `${message} ${rows(over)} past what JavaScript can hold as ${type}.`;
       }
       catch (error) {
         const { code, message: reason } = error as Error & { code?: string };
@@ -466,7 +484,7 @@ export abstract class PostgresConnection extends Connection {
           `DO $$ BEGIN
             LOCK TABLE "${table}" IN ACCESS EXCLUSIVE MODE;
 
-            IF EXISTS (SELECT FROM "${table}" WHERE ${lossy(field, current.type)}) THEN
+            IF EXISTS (SELECT FROM "${table}" WHERE ${lossy(field, current.type)} OR ${past(field, current.type)}) THEN
               RAISE EXCEPTION ${text(`Column "${column}" in table ${table} cannot be rebuilt: a row does not fit ${type}.`.replace(/%/g, "%%"))};
             END IF;
           END $$;`,
@@ -481,7 +499,7 @@ export abstract class PostgresConnection extends Connection {
           const [{ count }] = await this.fetch<{ count: number }>(`SELECT COUNT(*)::int AS count FROM "${table}" WHERE "${column}" IS NULL`, []);
 
           if (count) {
-            problems.push(`Column "${column}" in table ${table} cannot be rebuilt: ${count} ${count == 1 ? "row is" : "rows are"} NULL.`);
+            problems.push(`Column "${column}" in table ${table} cannot be rebuilt: ${rows(count)} NULL.`);
             continue;
           }
 

@@ -251,7 +251,7 @@ function uuid<T extends str.Options[]>(...config: T & Exact<T, str.Datatypes>): 
 const RANGE: Record<string, [number, number]> = {
   smallint: [-32768, 32767],
   integer: [-2147483648, 2147483647],
-  bigint: [-Infinity, Infinity]
+  bigint: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
 };
 
 class NumericColumn extends Field<number> {
@@ -300,7 +300,7 @@ declare namespace num {
     datatype: "smallint";
   }
 
-  /** 64-bit integer. A fraction throws on write. */
+  /** 64-bit integer. A fraction, or a value past `Number.MAX_SAFE_INTEGER` either way, throws on write. */
   interface BigInt extends NumericColumn {
     datatype: "bigint";
   }

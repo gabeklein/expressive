@@ -7,9 +7,25 @@ import { Builder } from './query/Builder';
 import { Query } from './query/Query';
 import { now } from './query/Value';
 import { Type } from './Type';
-import { asc } from './where';
+import { asc, greaterThan } from './where';
 
 describe("Memory", () => {
+  it("will refuse a bigint JavaScript can't hold", async () => {
+    class Big extends Type {
+      n = num({ datatype: "bigint" });
+    }
+
+    await Memory.new([Big]);
+    const reason = "out of range for bigint.";
+    const { id } = await Big.insert({ n: Number.MAX_SAFE_INTEGER });
+
+    await expect(Big.insert({ n: 2 ** 60 })).rejects.toThrow(reason);
+    await expect(Big.update(id, { n: 2 ** 60 })).rejects.toThrow(reason);
+    expect(() => Query(where => { where(where(Big)).update({ n: 2 ** 60 }) })).toThrow(reason);
+    await expect(Big.query({ n: greaterThan(2 ** 60) })).rejects.toThrow(reason);
+    expect(await Big.query()).toEqual([{ id, n: Number.MAX_SAFE_INTEGER }]);
+  })
+
   it("will bind types", async () => {
     class User extends Type {
       name = str();
