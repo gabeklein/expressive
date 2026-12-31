@@ -1306,6 +1306,28 @@ describe("session", () => {
     await db.close();
   })
 
+  it("will end an open transaction before resolving, even one never settling", async () => {
+    const db = Clients.new([User]);
+    const undone = vi.fn();
+    let work!: Promise<unknown>;
+
+    await db.session(() => {
+      work = db.transaction(() => {
+        db._journal()!.undo.push(undone);
+        return new Promise(() => {});
+      });
+      work.catch(() => {});
+
+      return vi.waitFor(() => expect(db._transactions.size).toBe(1));
+    }, {});
+
+    expect(undone).toHaveBeenCalled();
+    expect(db._transactions.size).toBe(0);
+    await expect(work).rejects.toThrow("This session has ended");
+
+    await db.close();
+  })
+
   it("will run a job in a session of its own past the end of the request's", async () => {
     const db = Clients.new([User]);
     const [request, own] = [{}, {}];
