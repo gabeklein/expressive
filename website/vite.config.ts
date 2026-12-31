@@ -1,289 +1,60 @@
-import { reactRouter } from '@react-router/dev/vite';
-import tailwindcss from '@tailwindcss/vite';
-import { defineConfig, runnerImport, type Plugin, type PluginOption } from 'vite';
-import tsconfigPaths from 'vite-tsconfig-paths';
-import mdx from 'fumadocs-mdx/vite';
-import * as MdxConfig from './source.config';
-import { resolve, join, dirname, extname } from 'path';
-import { cp, glob, mkdir, readFile, writeFile } from 'fs/promises';
-import { readdirSync, readFileSync } from 'fs';
-import { createGetUrl, getSlugs } from 'fumadocs-core/source';
-import { codeToHtml } from 'shiki';
+import { globSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import mdx from '@expressive/mdx/vite';
+import { defineConfig } from 'vite';
+
+import { files } from './plugins/static';
+import { frame } from './plugins/frame';
+import { highlighted } from '../examples/highlight';
+import { remarkPlayground } from './plugins/playground';
+import { readSizes, remarkSize } from './plugins/size';
+
+const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const PACKAGES = at('../packages');
+
+const manifests = readdirSync(PACKAGES).map((name) =>
+  JSON.parse(readFileSync(join(PACKAGES, name, 'package.json'), 'utf8'))
+);
+const versions = Object.fromEntries(
+  manifests
+    .filter((each) => !each.private)
+    .map((each) => [each.name, each.version])
+);
+
+function countTests(): number {
+  return globSync('*/{src,examples}/**/*.test.{ts,tsx}', { cwd: PACKAGES })
+    .map((path) => readFileSync(join(PACKAGES, path), 'utf8'))
+    .reduce(
+      (sum, code) => sum + (code.match(/^\s*(it|test)\(/gm) ?? []).length,
+      0
+    );
+}
 
 export default defineConfig({
   define: {
-    __LIB_VERSION__: JSON.stringify(
-      JSON.parse(readFileSync(resolve(__dirname, '../packages/react/package.json'), 'utf8')).version
-    ),
-    __LIB_TESTS__: countTests(resolve(__dirname, '../packages')),
-    __LIB_SIZES__: readSizes(resolve(__dirname, '../size-report.json')),
-    __PACKAGES__: JSON.stringify(publishedVersions()),
+    __VERSIONS__: JSON.stringify(versions),
+    __TESTS__: countTests(),
+    __SIZES__: JSON.stringify(readSizes())
   },
-  optimizeDeps: {
-    exclude: ['@expressive/ui'],
-    include: [
-      'lucide-react',
-      'next-themes',
-      'react',
-      'react-dom',
-      'react/jsx-dev-runtime',
-      'react/jsx-runtime',
-    ],
-  },
+  optimizeDeps: { exclude: ['@expressive/ui'] },
   server: {
     port: 8080,
-    headers: {
-      'Cache-Control': 'no-store',
-    },
-    allowedHosts: ['.trycloudflare.com', ...(process.env.STAGING_HOST ? [process.env.STAGING_HOST] : [])],
-  },
-  resolve: {
-    dedupe: ['react', 'react-dom'],
-    alias: {
-      '@examples': resolve(__dirname, '../examples'),
-      '@common': resolve(__dirname, '../examples/common')
-    }
+    allowedHosts: [
+      '.trycloudflare.com',
+      ...(process.env.STAGING_HOST ? [process.env.STAGING_HOST] : [])
+    ]
   },
   plugins: [
-    exampleFrame(),
-    highlightSource(),
-    mdx(MdxConfig),
-    tailwindcss() as PluginOption,
-    reactRouter() as PluginOption,
-    // Examples have their own, mapping packages to source: a second copy of each.
-    tsconfigPaths({ projects: ['./tsconfig.json'] }),
-    serveSkills()
-  ]
+    frame(),
+    files(),
+    highlighted(),
+    mdx({ remarkPlugins: [remarkSize, remarkPlayground] })
+  ],
+  resolve: {
+    alias: {
+      '@examples': at('../examples'),
+      '@common': at('../examples/common')
+    }
+  }
 });
-
-function countTests(dir: string): number {
-  let total = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'dist') continue;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) total += countTests(path);
-    else if (/\.test\.(ts|tsx)$/.test(entry.name))
-      total += (readFileSync(path, 'utf8').match(/^\s*(it|test)\(/gm) ?? []).length;
-  }
-  return total;
-}
-
-function publishedVersions() {
-  const dir = resolve(__dirname, '../packages');
-  const versions: Record<string, string> = {};
-
-  for (const entry of readdirSync(dir)) {
-    const pkg = JSON.parse(readFileSync(join(dir, entry, 'package.json'), 'utf8'));
-
-    if (!pkg.private) versions[pkg.name] = pkg.version;
-  }
-
-  return versions;
-}
-
-const frameHtml = (head: string, entry: string) => `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="robots" content="noindex" />
-<title>Example</title>
-${head}
-</head>
-<body class="example">
-<div id="root"></div>
-<script type="module" src="${entry}"></script>
-</body>
-</html>
-`;
-
-/**
- * Serves `/frame/`, the document an example runs in. A route would render
- * through `root.tsx` and its stylesheet, where an example must see only its own.
- * `pre` puts it ahead of React Router's middleware, which answers everything.
- */
-function exampleFrame(): Plugin {
-  const entry = resolve(__dirname, 'app/frame.tsx');
-  let ref: string | undefined;
-
-  return {
-    name: 'example-frame',
-    enforce: 'pre',
-    configureServer(server) {
-      server.middlewares.use('/frame', async (req, res, next) => {
-        try {
-          const refresh =
-            '<script type="module" src="/@id/__x00__virtual:react-router/inject-hmr-runtime"></script>';
-          const html = await server.transformIndexHtml(
-            '/frame/',
-            frameHtml(refresh, '/app/frame.tsx')
-          );
-
-          res.setHeader('Content-Type', 'text/html');
-          res.end(html);
-        } catch (error) {
-          next(error);
-        }
-      });
-    },
-    buildStart() {
-      if (this.environment.mode === 'build' && this.environment.name === 'client')
-        ref = this.emitFile({ type: 'chunk', id: entry, name: 'frame' });
-    },
-    generateBundle(_options, bundle) {
-      if (!ref || this.environment.name !== 'client') return;
-
-      const file = this.getFileName(ref);
-      const chunk = bundle[file];
-      const css = chunk.type === 'chunk' ? [...chunk.viteMetadata!.importedCss] : [];
-
-      this.emitFile({
-        type: 'asset',
-        fileName: 'frame/index.html',
-        source: frameHtml(
-          css.map((href) => `<link rel="stylesheet" href="/${href}" />`).join('\n'),
-          `/${file}`
-        )
-      });
-    }
-  };
-}
-
-/** Loads `?raw&highlight` as the file's highlighted lines, so no highlighter ships. */
-function highlightSource(): Plugin {
-  return {
-    name: 'highlight-source',
-    enforce: 'pre',
-    async load(id) {
-      const [file, query] = id.split('?');
-
-      if (query !== 'raw&highlight') return;
-
-      const code = (await readFile(file, 'utf8')).trimEnd();
-      const html = await codeToHtml(code, {
-        lang: extname(file).slice(1),
-        themes: { light: 'github-light', dark: 'github-dark' },
-        defaultColor: false
-      });
-      const lines = html.slice(html.indexOf('<code>') + 6, html.lastIndexOf('</code>'));
-
-      return `export default ${JSON.stringify(lines)}`;
-    }
-  };
-}
-
-function readSizes(report: string): string {
-  try {
-    return JSON.stringify(JSON.parse(readFileSync(report, 'utf8')));
-  } catch {
-    return 'null';
-  }
-}
-
-interface ExampleDirectory {
-  label: string;
-  path: string;
-  file?: string;
-  children?: ExampleDirectory[];
-}
-
-const EXAMPLES = resolve(__dirname, '../examples/tree.ts');
-const EXAMPLES_INDEX = 'examples/index.md';
-
-function examplesIndex(tree: ExampleDirectory[]) {
-  const leaves = (dirs: ExampleDirectory[]): ExampleDirectory[] =>
-    dirs.flatMap((d) => (d.children ? leaves(d.children) : d.file ? d : []));
-
-  const sections = tree.map((group) =>
-    [
-      `## ${group.label}`,
-      ...leaves(group.children ?? []).map(
-        (d) => `- [${d.label}](https://expressive.dev/examples/${d.path})`
-      )
-    ].join('\n')
-  );
-
-  return [
-    '# Runnable Examples',
-    'Each page below serves the full source of a working program - every file, ' +
-      'no JavaScript required to read it. Groups appear in site navigation order. ' +
-      'Generated at build from the example manifests.',
-    ...sections
-  ].join('\n\n') + '\n';
-}
-
-function serveSkills(): Plugin {
-  const packages = resolve(__dirname, '../packages');
-  const mounts: [prefix: string, dir: string][] = [
-    ...readdirSync(packages).flatMap((pkg) => {
-      const skills = join(packages, pkg, 'skills');
-
-      try {
-        return readdirSync(skills).map((name): [string, string] => [`/${name}`, join(skills, name)]);
-      } catch {
-        return [];
-      }
-    }),
-    ['', resolve(__dirname, 'content/llm')]
-  ];
-
-  return {
-    name: 'serve-llm',
-    configureServer(server) {
-      server.middlewares.use('/llm', async (req, res) => {
-        if (req.url === `/${EXAMPLES_INDEX}`) {
-          const { tree } = (await server.ssrLoadModule(EXAMPLES)) as {
-            tree: ExampleDirectory[];
-          };
-          res.setHeader('Content-Type', 'text/plain');
-          res.end(examplesIndex(tree));
-          return;
-        }
-
-        const url = req.url || '/';
-
-        for (const [prefix, dir] of mounts)
-          try {
-            if (!url.startsWith(`${prefix}/`)) continue;
-
-            const content = await readFile(join(dir, url.slice(prefix.length)));
-            res.setHeader('Content-Type', 'text/plain');
-            res.end(content);
-            return;
-          } catch {}
-
-        res.statusCode = 404;
-        res.end('Not found');
-      });
-    },
-    async writeBundle({ dir: outDir }) {
-      if (!outDir) return;
-
-      await mkdir(join(outDir, 'llm', dirname(EXAMPLES_INDEX)), { recursive: true });
-
-      for (const [prefix, dir] of mounts)
-        await cp(dir, join(outDir, 'llm', prefix), { recursive: true });
-
-      const { module } = await runnerImport<{ tree: ExampleDirectory[] }>(EXAMPLES);
-
-      await writeFile(join(outDir, 'llm', EXAMPLES_INDEX), examplesIndex(module.tree));
-
-      const getUrl = createGetUrl('/docs');
-      const paths = ['/', '/examples'];
-
-      for await (const entry of glob('**/*.mdx', { cwd: resolve(__dirname, 'content/docs') }))
-        paths.push(getUrl(getSlugs(entry)));
-
-      for await (const entry of glob('**/App.tsx', { cwd: resolve(__dirname, '../examples/pages') }))
-        paths.push(`/examples/${dirname(entry)}`);
-
-      const sitemap =
-        '<?xml version="1.0" encoding="UTF-8"?>\n' +
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-        paths.map((path) => `  <url><loc>https://expressive.dev${path}</loc></url>`).join('\n') +
-        '\n</urlset>';
-
-      await writeFile(join(outDir, 'sitemap.xml'), sitemap);
-    }
-  };
-}

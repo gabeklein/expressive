@@ -1,0 +1,45 @@
+:root {
+  --mdx-accent: light-dark(#6a54e8, #a99cff);
+  --purple: #7864f7;
+  color-scheme: light dark;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  line-height: 1.5;
+  color: var(--mdx-ink);
+  background: var(--mdx-paper);
+}
+
+/* A page's own links are for `/mdx` to style. */
+a:not(article *) {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Highlighted source is markup from the build, out of reach of `style()`. */
+[data-numbered] {
+  counter-reset: line;
+}
+
+[data-numbered] .line::before {
+  counter-increment: line;
+  content: counter(line);
+  display: inline-block;
+  width: 1rem;
+  margin-inline-end: 1rem;
+  text-align: end;
+  color: color-mix(in oklab, var(--mdx-soft) 70%, transparent);
+  user-select: none;
+}

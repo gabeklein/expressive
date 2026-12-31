@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsxImportSource": "@expressive/dom"
+  },
+  "files": [],
+  "include": ["."],
+  "exclude": ["frame.react.ts"]
+}

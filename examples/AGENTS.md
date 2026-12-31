@@ -37,6 +37,10 @@ Every page runs on `@expressive/react` and `@expressive/dom` unchanged. Keep it 
 - No `Suspense`: give the component that owns the pending value a `fallback`.
 - SVG presentation values that differ in attribute casing between hosts (`strokeDasharray`) go in `style`.
 
+## The shell
+
+`bun run dev` serves the playground: `app/` runs on `@expressive/dom`, framing each page on React. `bun run dev:dom` is the same shell with the frames on dom too. Only `app/frame.react.ts` imports `react`, a dev dependency, and `app/` has a tsconfig of its own since a program can hold one host's JSX types. `highlight.ts` marks up the source shown, here and on the website.
+
 ## Specs
 
 Each page has a Playwright spec beside it: `pages/<group>/<page>/App.spec.ts`. `coverage.spec.ts` fails when a page lacks one. Specs are excluded from the published source.
@@ -44,7 +48,7 @@ Each page has a Playwright spec beside it: `pages/<group>/<page>/App.spec.ts`. `
 ```bash
 cd examples && bun run e2e                           # both hosts
 bunx playwright test pages/router/            # one group (trailing slash: exact folder)
-bun run dev:dom                                      # dom frames: /dom.html?page=<group>/<page>
+bun run dev:dom                               # dom frames, or one alone: /dom.html?page=<group>/<page>
 ```
 
 - Import `{ expect, test }` from `e2e.ts`. `open('<group>/<page>')` loads the page standalone on the project's host (React at `/?page=`, dom at `/dom.html?page=`). Any `pageerror` or `console.error` fails the test.
