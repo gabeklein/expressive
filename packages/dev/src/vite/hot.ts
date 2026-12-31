@@ -10,20 +10,27 @@ type Node = { type: string; start: number; end: number; [key: string]: any };
 type Class = Function & { new: (...args: unknown[]) => any };
 type Stop = () => unknown;
 
-/** What a server module's code calls after each class it declares, for the class to go on with. */
+/** What a server module's code calls after each class it declares, for the class to go on with - and through `at`, before each variable whose value it makes. */
 type Take = (name: string, type: Class, text: string, uses: (() => unknown)[], calls: (() => any)[]) => Class;
+
+interface Fact {
+  text: string;
+  uses: unknown[];
+}
 
 interface Made {
   state: any;
   args: unknown[];
 }
 
-/** One run of a module: the Models it made at its top level, by class and order, and what removes its listeners. */
+/** One run of a module: the Models it made at its top level, by variable, class and order, and what removes its listeners. */
 interface Run {
   made: Map<string, Made>;
   /** Those of the last run not made again yet. */
   rest: Map<string, Made>;
   count: Map<string, number>;
+  /** The variable being given its value. */
+  at: string;
   stops: Stop[];
   running: boolean;
   host: Host;
@@ -58,6 +65,9 @@ const runs = new AsyncLocalStorage<Run>();
 const installed = new WeakSet<object>();
 
 let servers = 0;
+
+/** What an import was, of a class just made or replaced. */
+const UNKNOWN = Symbol();
 
 const running = () => {
   const run = runs.getStore();
@@ -150,7 +160,12 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   const live = new Set<WeakRef<any>>();
   /** Marks each class anew as its file runs - for what calls its methods, as an edit to one leaves the class itself the same. */
   const versions = new WeakMap<Function, symbol>();
-  const facts = new Map<string, { text: string; uses: unknown[] }>();
+  const facts = new Map<string, Fact>();
+  /** Classes with imports not there yet as they were declared, as in a cycle - taken to be as before, until all has run. */
+  const late = new Map<string, { id: string; fact: Fact; reads: Map<number, () => unknown> }>();
+  /** Classes to replace as they run again, since such an import turned out to differ. */
+  const forced = new Set<string>();
+  const tried = new Set<string>();
   const over = new Set<string>();
   /** Modules one that ran again used to import. */
   const suspects = new Set<string>();
@@ -180,7 +195,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
     if (value instanceof Map) return [...value].flat().some(item => holds(item, seen));
     if (value instanceof Set) return [...value].some(item => holds(item, seen));
-    if (!(value instanceof Model)) return plain(value) && Object.values(value).some(item => holds(item, seen));
+    if (!(value instanceof Model)) return (plain(value) || versions.has(value.constructor)) && Object.values(value).some(item => holds(item, seen));
     if (stale(value) || value.get(null)) return !!stale(value);
 
     return [...Object.keys(value.get()), ...Object.getOwnPropertyNames(value).filter(key => key[0] == "_")].some(key => holds(value[key], seen));
@@ -190,11 +205,12 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
   const host: Host = {
     made(run, type, args, make) {
-      const nth = run.count.get(type.name) ?? 0;
-      const key = `${type.name} ${nth}`;
+      const place = `${run.at} ${type.name}`;
+      const nth = run.count.get(place) ?? 0;
+      const key = `${place} ${nth}`;
       const prev = run.rest.get(key);
 
-      run.count.set(type.name, nth + 1);
+      run.count.set(place, nth + 1);
       run.rest.delete(key);
 
       if (prev?.state.constructor === type && same(prev.args, args) && kept(prev.state)) {
@@ -224,26 +240,37 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     async runInlinedModule(context: any, code: string, module?: Readonly<EvaluatedModuleNode>) {
       const { id } = module!;
       const before = last.get(id);
-      const run: Run = { made: new Map(), rest: new Map(before?.made), count: new Map(), stops: [], running: true, host };
+      const run: Run = { made: new Map(), rest: new Map(before?.made), count: new Map(), at: "", stops: [], running: true, host };
 
       const take: Take = (name, type, text, uses, calls) => {
         const key = `${id} ${name}`;
         const prior = facts.get(key);
-        const next = {
-          text,
-          uses: [
-            ...uses.map(read => read() ?? Symbol()),
-            ...calls.map(read => {
-              const value = read();
+        const reads = new Map<number, () => unknown>();
+        const known = !forced.delete(key) && prior?.text === text ? prior.uses : undefined;
+        const found = [
+          ...uses,
+          ...calls.map(read => () => {
+            const value = read();
 
-              return versions.get(value) ?? versions.get(value?.constructor);
-            }),
-          ],
-        };
+            return versions.get(value) ?? versions.get(value?.constructor);
+          }),
+        ].map((read, i) => {
+          const value = read();
 
-        facts.set(key, next);
+          if (value !== undefined) return value;
 
-        const kept = accept!(`${server}:${id}`, { [name]: type }, prior && (prior.text !== text || !same(prior.uses, next.uses)) ? [name] : [])[name];
+          reads.set(i, read);
+          return known?.[i];
+        });
+
+        const changed = !!prior && !(known && same(known, found));
+        const fact = { text, uses: changed || !prior ? found.map((value, i) => (reads.has(i) ? UNKNOWN : value)) : found };
+
+        facts.set(key, fact);
+        late.delete(key);
+        if (reads.size) late.set(key, { id, fact, reads });
+
+        const kept = accept!(`${server}:${id}`, { [name]: type }, changed ? [name] : [])[name];
 
         versions.set(kept, Symbol());
         return kept;
@@ -252,7 +279,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       const abandon = () => end({ stops: run.stops, rest: new Map([...run.made].filter(([key, { state }]) => before?.made.get(key)?.state !== state)) });
 
       latest.set(id, run);
-      if (accept) context.__vite_ssr_import_meta__.expressive = take;
+      if (accept) context.__vite_ssr_import_meta__.expressive = Object.assign(take, { at: (name: string) => void (run.at = name) });
 
       try {
         await outside(() => runs.run(run, () => super.runInlinedModule(context, code)));
@@ -369,14 +396,37 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const url of roots) if (!runner.evaluatedModules.getModuleByUrl(url)?.promise) await load(url);
   };
 
+  /** Reads the imports not there as their classes were declared, and gives the modules of those to replace for it - each once. */
+  const resolve = () => {
+    const found = new Set<string>();
+
+    for (const [key, { id, fact, reads }] of late)
+      for (const [i, read] of reads) {
+        const value = read();
+
+        if (fact.uses[i] !== UNKNOWN && !same(fact.uses[i], value) && !tried.has(key)) {
+          tried.add(key);
+          forced.add(key);
+          found.add(id);
+        }
+
+        fact.uses[i] = value;
+      }
+
+    late.clear();
+    return found;
+  };
+
   /** Runs modules again which hold an instance of a class replaced, so its holder starts over, then destroys such instances left. */
   const settle = async () => {
     const again = new Set<string>();
 
     while (true) {
-      const holding = new Set<string>();
+      await loaded();
 
-      for (const [id, { made }] of last)
+      const holding = resolve();
+
+      if (!holding.size) for (const [id, { made }] of last)
         for (const [key, { state }] of made)
           if (!kept(state))
             if (again.has(id) || !ran(id)) {
@@ -398,6 +448,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     }
 
     replaced.clear();
+    tried.clear();
   };
 
   const queued = <T>(step: () => T | Promise<T>): Promise<T> => {
@@ -408,7 +459,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   };
 
   const settled = async () => {
-    if (replaced.size) await queued(() => (replaced.size && !broken.size ? settle() : undefined));
+    if (replaced.size || late.size) await queued(() => (!broken.size ? settle() : undefined));
   };
 
   const release = (id: string) => {
@@ -423,24 +474,37 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const id of last.keys()) if (runner.evaluatedModules.getModuleById(id)!.file === file) release(id);
   };
 
+  /** Every module the roots import, by their code or as they ran. */
+  const reached = () => {
+    const { evaluatedModules: modules } = runner;
+    const found = new Set([...roots].map(url => modules.getModuleByUrl(url)?.id));
+
+    for (const id of found) {
+      environment.moduleGraph.getModuleById(id!)?.importedModules.forEach(({ id }) => found.add(id!));
+      modules.getModuleById(id!)?.imports.forEach(id => found.add(id));
+    }
+
+    return found;
+  };
+
   /** Lets go of modules nothing imports any more. Waits for the last of the files saved together, as one may import what another no longer does. */
   const sweep = async () => {
     if (reloads > 1) return;
 
-    const kept = new Set([...roots].map(url => runner.evaluatedModules.getModuleByUrl(url)?.id));
-    const gone = new Set<string>();
-    const check = [...suspects];
+    const kept = reached();
 
-    for (const id of check) {
-      const node = environment.moduleGraph.getModuleById(id);
+    for (const id of suspects) {
+      if (kept.has(id)) continue;
 
-      if (!node || kept.has(id) || gone.has(id) || !last.has(id) || runner.evaluatedModules.getModuleById(id)!.importers.size || [...node.importers].some(({ id }) => !gone.has(id!))) continue;
-
-      gone.add(id);
       suspects.delete(id);
+
+      if (!last.has(id)) continue;
+
+      const imported = environment.moduleGraph.getModuleById(id)?.importedModules;
+
       await drop([id]);
       release(id);
-      for (const { id } of node.importedModules) check.push(id!);
+      imported?.forEach(({ id }) => suspects.add(id!));
     }
   };
 
@@ -572,6 +636,18 @@ function handed(node: Node) {
   return found;
 }
 
+/** Whether running `node` calls anything, not counting functions it makes. */
+function makesAny(node: Node) {
+  let found = false;
+
+  walk(node, ({ type }) => {
+    found ||= type === "CallExpression" || type === "NewExpression";
+    return found || FUNCTION.test(type) || /^Class/.test(type);
+  });
+
+  return found;
+}
+
 /** Members a patch carries to live instances - a change to any other replaces the class. */
 const carried = (member: Node) => member.type === "MethodDefinition" && member.kind !== "constructor" && !member.computed && !(member.key.name === "new" && !member.static);
 
@@ -595,7 +671,7 @@ export function serverHot(): Plugin {
     resolveId: id => (id === ENTRY || id === FALLBACK ? id : undefined),
     load: id => (id === ENTRY || id === FALLBACK ? `import * as mvc from "@expressive/mvc";import * as hot from "@expressive/mvc/hot";export { mvc, hot };` : undefined),
     transform(code, id) {
-      if (!/\.[cm]?[jt]sx?$/.test(id.split("?")[0]) || id.includes("/node_modules/") || !code.includes("class")) return;
+      if (!/\.[cm]?[jt]sx?$/.test(id.split("?")[0]) || id.includes("/node_modules/")) return;
 
       const { body } = this.parse(code) as unknown as { body: Node[] };
       const parts = new Map<string, Part[]>();
@@ -622,7 +698,18 @@ export function serverHot(): Plugin {
         made.names.forEach(name => made.calls.add(name));
         return made;
       };
+      const plains = new Set<string>();
       const enter = (name: string, type: Node, end?: number) => {
+        const from = type.superClass?.name;
+
+        if (end) classes.push({ name, type, end });
+
+        if (!type.superClass || (from && (plains.has(from) || !(imports.has(from) || supers.has(from) || parts.has(from))))) {
+          plains.add(name);
+          supers.set(name, new Set());
+          return add(parts, name, plainly(type));
+        }
+
         const fields = part(makes(type));
 
         for (const member of type.body.body) {
@@ -634,7 +721,6 @@ export function serverHot(): Plugin {
         members(type.superClass, fields);
         supers.set(name, named(type.superClass));
         add(parts, name, fields);
-        if (end) classes.push({ name, type, end });
       };
 
       for (const top of body) {
@@ -664,12 +750,12 @@ export function serverHot(): Plugin {
         if (!TOP.test(top.type)) for (const name of handed(node)) add(hands, name, made);
       }
 
-      if (!classes.length) return;
+      const edits: { start: number; end: number; text: string }[] = [];
 
       const about = (name: string) => (parts.has(name) || imports.has(name) ? [parts, writes, ...(supers.has(name) ? [] : [hands])].flatMap(each => each.get(name) ?? []) : []);
 
       const first = /^(#!.*\n)?/.exec(code)![0].length;
-      const edits: { start: number; end: number; text: string }[] = [{ start: first, end: first, text: `let ${classes.map(({ name }) => `__kept_${name}`)};` }];
+      if (classes.length) edits.push({ start: first, end: first, text: `let ${classes.map(({ name }) => `__kept_${name}`)};` });
 
       for (const { name, type, end } of classes) {
         const used = new Set([name]);
@@ -706,6 +792,27 @@ export function serverHot(): Plugin {
 
         for (const member of type.body.body) if (carried(member)) own(member.value);
       }
+
+      const insert = (at: number, text: string) => edits.push({ start: at, end: at, text });
+
+      for (const top of body) {
+        const node: Node = top.declaration ?? top;
+        const values: [string, Node][] =
+          node.type === "VariableDeclaration" ? node.declarations.map(({ id, init }: Node) => [[...named(id)].join(), init]) :
+          top.type === "ExportDefaultDeclaration" ? [["default", node]] :
+          [];
+
+        const made = values.filter(([, value]) => value && makesAny(value));
+
+        if (made.length) insert(top.end, ";import.meta.expressive?.at(\"\");");
+
+        for (const [name, { start, end }] of made) {
+          insert(end, ")");
+          insert(start, `(import.meta.expressive?.at("${name}"), `);
+        }
+      }
+
+      if (!edits.length) return;
 
       let out = code;
 

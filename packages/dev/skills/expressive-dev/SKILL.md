@@ -98,18 +98,18 @@ A save runs that file again and the files importing it. Variables and static fie
 A Model starts over - destroyed, then made again - when:
 
 - its fields, constructor or `new()` changed, or what a field reads did - a value, a method it names even in a callback, a statement changing that value. Methods match by name, and any edit to the file of an imported class counts where a field calls one of its methods. A function or `import *` from a file that ran again counts as changed;
-- it holds an instance of a class that started over, in a field or an array, plain object, `Map` or `Set` there. Its file runs again for it. A holder keeping it in anything else goes on with a destroyed one;
+- it holds an instance of a class that started over, in a field or an array, plain object, `Map`, `Set` or class of the app's own there. Its file runs again for it. A holder keeping it in a `#private` field, a closure or a package's object goes on with a destroyed one;
 - its arguments changed, or include a function;
-- its file runs again and its class has `#private` members, is a `const X = class` or an unnamed default export, or imports in a cycle with another file.
+- its file runs again and its class has `#private` members, or is a `const X = class` or an unnamed default export.
 
 The terminal names what started over. An edit to a method `new()` calls starts nothing over. Nor does one to a statement changing data another file declares - restart the dev server after that.
 
-Several Models of one class in a file are told apart by order. Adding one above the others shifts their state by one.
+Models of one class in a file are told apart by the variable each is made for - a renamed one starts over - and by order within one variable, or without any.
 
 - Keep state in a Model - a `Map` or variable at a file's top level starts over with it, and so does `new X()`.
 - Return cleanup from `new()`. A timer or socket outside a Model stops with `import.meta.hot?.dispose(() => clearInterval(timer))`.
-- An edit to a table's fields makes its connection again. Rows stay in `Memory`, SQLite files and database servers; in-memory SQLite and PGlite start empty. A transaction open at that moment fails and rolls back; what its function writes after that runs on its own.
-- A file renamed, deleted or no longer imported ends its Models - unless it imports in a cycle, where they stay until a restart.
+- An edit to a table's fields makes its connection again. Rows stay. An in-memory SQLite or PGlite copies them as the new connection is awaited, and starts empty, saying why, where one no longer fits - as with a new column which is neither nullable nor has a default. A transaction open at that moment fails and rolls back, and its function's later statements throw.
+- A file renamed, deleted or no longer imported ends its Models.
 - A file first imported during a request runs outside it: `Current` and any `AsyncLocalStorage` read in its functions, not at its top level.
 - While a file fails to run, routes using it fail and all state stays.
 - A change to `.env` or the Vite config restarts the server, state included; an installed package needs that done by hand. `server.hmr: false` in a Vite config turns all of this off.

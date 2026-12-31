@@ -1575,33 +1575,48 @@ export const GET = () => label + suffix + ' old';
 
 async function tables() {
   const dir = join(ROOT, 'tables');
-  const packages = ['jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web', 'orm'];
+  const packages = ['jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web', 'orm', 'sql', 'cli'];
   let ok = false;
 
   write(dir, {
-    'api/tables.ts': `import { one, str, Type } from '@expressive/orm';
+    'api/tables.ts': `import { many, str, Type } from '@expressive/orm';
+import { Post } from './post';
 
 export class User extends Type {
   name = str();
+  posts = many(Post);
 
   greet() {
     return 'old';
   }
 }
+`,
+    'api/post.ts': `import { one, Type } from '@expressive/orm';
+import { User } from './tables';
 
 export class Post extends Type {
   author = one(User);
 }
+`,
+    'api/notes.ts': `import { SQLiteConnection, str, Type } from '@expressive/sql';
+
+export class Note extends Type {
+  text = str();
+}
+
+await SQLiteConnection.new([Note]);
+`,
+    'api/db.ts': `import { Memory } from '@expressive/orm';
+import { Post } from './post';
+import { User } from './tables';
+
+Memory.new({ User, Post });
 
 export const inserted: unknown[] = [];
 
 Post.on({ insert: () => void inserted.push(1) });
-`,
-    'api/db.ts': `import { Memory } from '@expressive/orm';
-import { Post, User } from './tables';
 
-Memory.new({ User, Post });
-
+export * from './post';
 export * from './tables';
 `,
     'api/visits.ts': `import { Model } from '@expressive/mvc';
@@ -1621,18 +1636,21 @@ export const visits = Visits.new();
     'api/(posts).ts': `import { Query } from '@expressive/orm';
 import { inserted, Post, User } from './db';
 import { label } from './label';
+import { Note } from './notes';
 import { visits } from './visits';
 
 export const GET = async () => {
   inserted.length = 0;
   await Post.insert({ author: await User.insert({ name: 'ada' }) });
 
+  await Note.insert({ text: 'hi' });
+
   const [name] = await Query(where => (where(Post).author as any).name);
   const { author } = await Post.get(1);
 
   const answer = [name, author.greet(), author instanceof User, Object.keys(author.columns).join('+'), inserted.length, label, visits.mark()].join();
 
-  return [answer, await Post.count(), ++visits.count].join(' ');
+  return [answer, await Post.count(), await Note.count(), ++visits.count].join(' ');
 };
 `,
     'app/index.tsx': `export const Page = () => <h1>hi</h1>;
@@ -1686,6 +1704,9 @@ export const GET = async () => {
     await edit('another module', 'api/label.ts', 'one', 'two', 'ada,new,true,id+name+bio,1,two,first');
 
     await edit("a Model's method", 'api/visits.ts', 'first', 'second', 'ada,new,true,id+name+bio,1,two,second');
+
+    await edit('an in-memory table', 'api/notes.ts', 'text = str();', 'text = str();\n  more = str(null);', 'ada,new,true,id+name+bio,1,two,second');
+    await edit('the last of it', 'api/label.ts', 'two', 'three', 'ada,new,true,id+name+bio,1,three,second');
 
     if (lost) throw new Error(`rows or a Model started over after ${lost}`);
 

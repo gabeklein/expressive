@@ -208,6 +208,16 @@ describe("reload", () => {
     expect(seen).toMatchObject({ deep: 1, cron: 1, shared: 1 });
   });
 
+  it("will let go of files importing each other, once nothing else does", async () => {
+    const file = (name: string, other: string) => `${MVC}import "./${other}"; class Held extends Model { protected new() { seen.${name} = true; return () => void (seen.${name} = false); } } Held.new();`;
+    const { load, edit } = await app({ "a.ts": `import "./b"; export {};`, "b.ts": file("b", "c"), "c.ts": file("c", "b") });
+
+    await load("a.ts");
+    expect(seen).toEqual({ b: true, c: true });
+    await edit("a.ts", `import "./b";`, "");
+    expect(seen).toEqual({ b: false, c: false });
+  });
+
   it("will keep what a file saved with it imports instead, and what a computed import still reaches", async () => {
     const { load, emit, write, logs } = await app({
       "held.ts": `${MVC}class Held extends Model { protected new() { seen.made = (seen.made || 0) + 1; } } Held.new(); export {};`,
@@ -597,18 +607,74 @@ ${MVC}import { Base, Other, other, data } from "./base";
     expect((await load("holder.ts")).holder).not.toBe(holder);
   });
 
-  it("will start classes over in an import cycle, as one there can't tell what the other became", async () => {
+  it("will keep classes in an import cycle, and start over those there reading what changed", async () => {
     const { load, edit } = await app({
-      "a.ts": `${MVC}import { B } from "./b"; export class A extends Model { of = () => B; hi() { return "old"; } } export const a = A.new();`,
-      "b.ts": `${MVC}import { A } from "./a"; export class B extends Model { of = () => A; }`,
+      "a.ts": `${MVC}import { B, size } from "./b"; export class A extends Model { of = () => B; hi() { return "old"; } } export const limit = 1; export const a = A.new();`,
+      "b.ts": `${MVC}import { A, limit } from "./a"; export class B extends Model { of = () => A; } export class C extends Model { n = limit; } export const size = 1; export const make = () => C.new();`,
+      "c.ts": `import "./a"; import { B, C } from "./b"; export const b = B.new(); export const c = C.new();`,
     });
-    const { a, A } = await load("a.ts");
+    const [{ a, A }, { b, c }] = [await load("a.ts"), await load("c.ts")];
 
-    await edit("a.ts", "old", "new");
+    expect(await edit("a.ts", "old", "new")).toBe("ran again a.ts with 2 importing it in 0ms");
+    expect([(await load("a.ts")).A === A, (await load("c.ts")).b === b, a.hi()]).toEqual([true, true, "new"]);
+
+    expect(await edit("a.ts", "limit = 1", "limit = 2")).toBe("ran again a.ts with 2 importing it in 0ms - started over: C");
+
+    const next = await load("c.ts");
+
+    expect([next.c.n, c.get(null), next.b === b, (await load("a.ts")).a === a]).toEqual([2, true, true, true]);
+
+    expect(await edit("a.ts", "of = () => B;", "of = () => B; more = 1;")).toMatch(/started over: (A, B|B, A)$/);
+
+    const [last, both] = [await load("a.ts"), await load("c.ts")];
+
+    expect([last.a.more, a.get(null), b.get(null), both.b.of() === last.A, last.a.of() === both.b.constructor, both.c === next.c]).toEqual([1, true, true, true, true, true]);
+  });
+
+  it("will tell Models of one class apart by the variable each is made for", async () => {
+    const { load, edit } = await app({
+      "a.ts": `${MVC}class A extends Model { n = 0; }
+        const make = () => A.new();
+        export const first = A.new(), second = make()
+        export const list = [A.new(), A.new()]
+        A.new({ n: -1 })
+        export default A.new();`,
+    });
+    const { first, second, list, default: last } = await load("a.ts");
+
+    await edit("a.ts", "export const first", "export const zero = A.new();\n        const [one, { two }] = [A.new(), { two: A.new() }];\n        export const first");
 
     const next = await load("a.ts");
 
-    expect([a.get(null), next.a.hi(), next.A === A, next.a.of().new().of() === next.A]).toEqual([true, "new", false, true]);
+    expect([next.first === first, next.second === second, next.list[0] === list[0], next.list[1] === list[1], next.default === last]).toEqual([true, true, true, true, true]);
+    expect(next.zero).not.toBe(first);
+
+    await edit("a.ts", "const zero", "const renamed");
+    expect((await load("a.ts")).renamed).not.toBe(next.zero);
+    expect(next.zero.get(null)).toBe(true);
+  });
+
+  it("will start over what holds one in a class of its own, or one of a class with no Model above it", async () => {
+    const { load, edit } = await app({
+      "part.ts": `${MVC}export class Part extends Model { n = 1; } export class Plain { hi() { return "old"; } } export class Plainer extends Plain { yo() { return "yo"; } } export class Rows extends Array { sum() { return 1; } }`,
+      "a.ts": `${MVC}import { Part } from "./part"; class Bag { part = Part.new(); more = [1]; }
+        class Local { hi() { return "old"; } } class Sub extends Local { yo() { return "yo"; } } class Rows extends Array { sum() { return 1; } }
+        class Holder extends Model { bag = new Bag(); } class Other extends Model { of = [new Sub(), new Rows()]; }
+        export const holder = Holder.new(); export const other = Other.new();`,
+    });
+    const { holder, other } = await load("a.ts");
+
+    expect(await edit("part.ts", "n = 1", "n = 2")).toMatch(/started over: Part, Holder$/);
+    expect((await load("a.ts")).holder.bag.part.n).toBe(2);
+    expect(holder.get(null)).toBe(true);
+    expect((await load("a.ts")).other).toBe(other);
+
+    for (const from of ['"old"', '"yo"', "return 1"]) {
+      const { other } = await load("a.ts");
+
+      expect(await edit("a.ts", from, from.replace("1", "2").replace(/"(\w+)"/, '"$1$1"'))).toContain("Other");
+      expect(other.get(null)).toBe(true);
+    }
   });
 
   it("will destroy all it holds as the server closes, and match none with the next server's", async () => {

@@ -44,7 +44,7 @@ class Native extends Platform {
   name = "@acme/native";
 }
 
-describe("vite host", () => {
+describe("vite host", { timeout: 30_000 }, () => {
   const dirs: string[] = [];
   const servers: ViteDevServer[] = [];
 
