@@ -50,7 +50,7 @@ class FormState extends Model {
 }
 ```
 
-Callback runs on every assignment until the instance is destroyed:
+Callback runs on every assignment:
 
 | Callback does       | Effect                                     |
 | ------------------- | ------------------------------------------ |

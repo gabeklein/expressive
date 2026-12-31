@@ -241,8 +241,12 @@ describe('callback', () => {
     expect(cleanup.mock.calls).toEqual([[null]]);
   });
 
-  it('will not invoke callback once destroyed', () => {
-    const callback = vi.fn();
+  it('will reject a write once destroyed, ignoring a return-callback', () => {
+    const cleanup = vi.fn();
+    const callback = vi.fn((value: string) => {
+      if (value == 'bad') throw false;
+      return cleanup;
+    });
 
     class Subject extends Model {
       value = set('', callback);
@@ -252,9 +256,11 @@ describe('callback', () => {
 
     state.set(null);
     state.value = 'foo';
+    state.value = 'bad';
 
     expect(state.value).toBe('foo');
-    expect(callback).not.toBeCalled();
+    expect(callback).toBeCalledTimes(2);
+    expect(cleanup).not.toBeCalled();
   });
 
   it('will invoke return-callback once if it writes its own field', () => {

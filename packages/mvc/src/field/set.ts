@@ -11,7 +11,8 @@ declare namespace set {
    * Any other throw propagates to the assigner, value unchanged. A returned function runs on the next
    * assignment, with the new value, or with `null` when the instance is destroyed. Effects created
    * inside are released then too. Other return values, promises and `false` included, are ignored.
-   * `this` is the instance. Not run for a write after destroy.
+   * `this` is the instance. A write after destroy runs it still, ignoring
+   * what it returns.
    */
   type Callback<T, S = any> = (
     this: S,
@@ -230,10 +231,12 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
 
       config.destroy = () => clear(null);
       config.set = (value: any, previous: any) => {
-        if (observer(subject) === null) return;
+        const late = observer(subject) === null;
 
         capture((release) => {
           const returns = argument.call(subject, value, previous);
+
+          if (late) return release();
 
           clear(value);
 
