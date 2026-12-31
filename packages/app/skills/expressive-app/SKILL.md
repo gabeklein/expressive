@@ -31,6 +31,13 @@ export default {
 } as NativeScriptConfig;
 ```
 
+```ts
+// index.ts - settings of the server built for api/: port, target, handle
+import { config } from '@expressive/app';
+
+export default config({ port: 3000 });
+```
+
 ```jsonc
 // package.json
 { "main": ".expressive/main.tsx" }
@@ -42,6 +49,8 @@ export default {
 ```
 
 `main` is generated from `app/`. Keep the Vite config out of the project root - `expressive dev` would read it as its own. An app needs no entry of its own.
+
+`index.ts` may be left out, except in a workspace that also installs `@expressive/web`: `expressive dev` finds both, and runs the one it imports from. Give each app its own folder, `package.json` and `index.ts`.
 
 ## Run and build
 
