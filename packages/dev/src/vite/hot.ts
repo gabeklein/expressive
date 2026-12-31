@@ -247,7 +247,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
         const key = `${id} ${name}`;
         const prior = facts.get(key);
         const reads = new Map<number, () => unknown>();
-        const known = !forced.delete(key) && prior?.text === text ? prior.uses : undefined;
+        const known = !forced.delete(key) && prior?.text === text && !prior.uses.includes(UNKNOWN) ? prior.uses : undefined;
         const found = [
           ...uses,
           ...calls.map(read => () => {
@@ -393,18 +393,31 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
   const ran = (id: string) => !!runner.evaluatedModules.getModuleById(id)?.promise;
 
-  const rerun = async () => {
-    for (const [url, id] of roots) if (!ran(id)) await load(url);
+  /** Imports the host's modules again. Where one fails as a class kept its last run's imports, that class is replaced first. */
+  const rerun = async (): Promise<void> => {
+    try {
+      for (const [url, id] of roots) if (!ran(id)) await load(url);
+    } catch (error) {
+      await loaded();
+
+      const found = overtaken.has(error) ? [] : [...resolve(true)];
+
+      if (!found.length) throw error;
+
+      await drop([...found, ...broken]);
+      await rerun();
+    }
   };
 
-  /** Reads the imports not there as their classes were declared, and gives the modules of those to replace for it - each once. */
-  const resolve = () => {
+  /** Reads the imports not there as their classes were declared, and gives the modules of those to replace for it - each once. After a failed run, leaves those still not there. */
+  const resolve = (failed = false) => {
     const found = new Set<string>();
 
     for (const [key, { id, fact, reads }] of late)
       for (const [i, read] of reads) {
         const value = read();
 
+        if (failed && value === undefined) continue;
         if (fact.uses[i] !== UNKNOWN && !same(fact.uses[i], value) && !tried.has(key)) {
           tried.add(key);
           forced.add(key);
@@ -412,9 +425,10 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
         }
 
         fact.uses[i] = value;
+        reads.delete(i);
+        if (!reads.size) late.delete(key);
       }
 
-    late.clear();
     return found;
   };
 
@@ -495,11 +509,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     const kept = reached();
 
     for (const id of suspects) {
-      if (kept.has(id)) continue;
-
       suspects.delete(id);
 
-      if (!last.has(id)) continue;
+      if (kept.has(id) || !last.has(id)) continue;
 
       const imported = environment.moduleGraph.getModuleById(id)?.importedModules;
 
@@ -525,6 +537,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       await settled();
       await queued(sweep);
     } catch (error) {
+      tried.clear();
       if (overtaken.delete(error)) return;
 
       return logger.error(`${at} changed, and the server's code no longer runs. What it held stays. ${(error as Error).stack}`, { timestamp: true });
@@ -540,10 +553,10 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   return {
     async import(url) {
       await (ready ??= prepare());
-      await queue;
 
       const found = await environment.pluginContainer.resolveId(url);
 
+      await queue;
       if (found) roots.set(url, found.id);
 
       const module = await load(url);

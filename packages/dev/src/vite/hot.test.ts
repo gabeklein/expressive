@@ -639,6 +639,41 @@ ${MVC}import { Base, Other, other, data } from "./base";
     expect([last.a.more, a.get(null), b.get(null), both.b.of() === last.A, last.a.of() === both.b.constructor, both.c === next.c]).toEqual([1, true, true, true, true, true]);
   });
 
+  it("will replace a class in an import cycle whose last run's imports would fail the next", async () => {
+    const { load, edit } = await app({
+      "a.ts": `${MVC}import { fb } from "./b"; class A extends Model { v = fb(); hi() { return "old"; } } export const n = 1; export const ai = A.new();`,
+      "b.ts": `${MVC}import { ai, n } from "./a"; export const fb = () => 1; class B extends Model { peer = ai; n = n; } export const mk = () => B.new();`,
+      "inst.ts": `import "./a"; import { mk } from "./b"; export const bi = mk();`,
+    });
+    const { bi } = await load("inst.ts");
+
+    expect(await edit("a.ts", "old", "new")).toMatch(/^ran again a.ts with 2 importing it/);
+
+    const { bi: next } = await load("inst.ts");
+
+    expect([bi.get(null), next.get(null), next.peer.hi(), next.peer === (await load("a.ts")).ai]).toEqual([true, false, "new", true]);
+
+    expect(await edit("a.ts", "n = 1;", "n = (() => { throw new Error('bad') })();")).toContain("no longer runs");
+    expect(await edit("a.ts", "n = (() => { throw new Error('bad') })();", "n = 2;")).toMatch(/^ran again a.ts/);
+    expect((await load("inst.ts")).bi.n).toBe(2);
+  });
+
+  it("will keep a file a computed import reaches, through an edit to that and what else imported it", async () => {
+    const { load, edit } = await app({
+      "a.ts": `import "./count"; export const name = "./count.ts"; export const get = () => import(/* @vite-ignore */ name); export const n = 1;`,
+      "b.ts": `import "./count"; export {};`, "count.ts": COUNT, "data.ts": DATA,
+    });
+
+    await load("b.ts");
+    const { count } = await (await load("a.ts")).get();
+
+    await edit("a.ts", `import "./count"; `, "");
+    await (await load("a.ts")).get();
+    await edit("b.ts", `import "./count"; `, "");
+    await edit("a.ts", "n = 1", "n = 2");
+    expect((await (await load("a.ts")).get()).count).toBe(count);
+  });
+
   it("will tell Models of one class apart by the variable each is made for", async () => {
     const { load, edit } = await app({
       "a.ts": `${MVC}class A extends Model { n = 0; }
