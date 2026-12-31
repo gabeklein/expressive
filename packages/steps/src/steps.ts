@@ -257,8 +257,8 @@ declare namespace Steps {
      * Halt and unwind, as a failure would - status `aborted`.
      *
      * The run's resets run, newest first, and fields are restored. The run and queue reject with a
-     * `Steps.Aborted`, `reason` as for `stop`. A reset which throws fails the run: its error, given the
-     * `Steps.Aborted` as `cause`.
+     * `Steps.Aborted`, `reason` as for `stop`. After `stop()` it still unwinds, while in-flight steps settle.
+     * A reset which throws fails the run: its error, given the `Steps.Aborted` as `cause`.
      */
     abort(reason?: unknown): void;
 
@@ -640,9 +640,8 @@ class Control extends Model {
 
     queue.clear();
 
-    current._stopped = stopped;
     current.release();
-    current.halt(undo ? 'aborted' : 'stopped');
+    current.halt(undo ? 'aborted' : 'stopped', stopped);
   }
 }
 

@@ -210,6 +210,22 @@ describe("api routes", () => {
       expect((await fetch("/api/account/me")).status).toBe(403);
     });
 
+    it("will refuse a request and a call when a gate returns anything unexpected, naming its module", async () => {
+      const ran = vi.fn();
+      const fetch = serve([
+        route(["shop"], { default: () => false }, "gate"),
+        route(["shop", "list"], { GET: ran }),
+        { ...route(["shop", "cart"], { add: ran }, "call"), calls: { add: [] } },
+      ]);
+      const message = "The gate api/shop.ts returned false. Throw to refuse, or return nothing to pass.";
+      const read = await fetch("/api/shop/list");
+      const called = await fetch("/api/shop/cart/add", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
+
+      expect([read.status, await read.json()]).toEqual([500, { message }]);
+      expect([called.status, (await called.json()).detail]).toEqual([500, message]);
+      expect(ran).not.toHaveBeenCalled();
+    });
+
     it("will let a gate wrap what is below it with next", async () => {
       const fetch = serve([
         route([], { async default() {
@@ -474,7 +490,7 @@ describe("api calls", () => {
 
     const shut = { shut: false };
     const fetch = serve([
-      route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); return true; } }, "gate"),
+      route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); } }, "gate"),
       callable(["shop", "books"], { Book, Bare, Broken, async count() { return Book.rows.length; } }, { count: [] }, {}, { book: "Book", bare: "Bare", broken: "Broken" }),
       callable(["shop", ":id", "bare"], { Bare }, {}, {}, { bare: "Bare" }),
     ]);

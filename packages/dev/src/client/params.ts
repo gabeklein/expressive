@@ -40,19 +40,19 @@ const decode = (segment: string) => {
 /** Whether a match's segment converts - a number key holds a number, and no static name beside it is taken. */
 export function valid(match: Route["match"], { level: { key }, taken }: Bound): boolean {
   const raw = match && key && rawOf(match, key);
-  const value = raw === undefined ? undefined : decode(raw);
+  const value = key?.kind === "rest" && raw ? decode(raw) : raw;
 
   return value === undefined || (!taken?.includes(value.toLowerCase()) && (key!.kind !== "number" || NUMBER.test(value)));
 }
 
-/** A matching route's params, decoded and converted. */
+/** A matching route's params, converted - the router decodes all but a rest. */
 export function values(route: Route, bound: Bound, match = route.match!): Record<string, unknown> {
   const keys = [...(bound.above ?? []), bound.level.key].filter(key => key !== undefined);
 
   return Object.fromEntries(keys.map(key => {
     const raw = rawOf(match, key);
 
-    return [key.name, key.kind === "rest" ? (raw ? raw.split("/").map(decode) : []) : raw === undefined ? key.value : key.kind === "number" ? Number(decode(raw)) : decode(raw)];
+    return [key.name, key.kind === "rest" ? (raw ? raw.split("/").map(decode) : []) : raw === undefined ? key.value : key.kind === "number" ? Number(raw) : raw];
   }));
 }
 

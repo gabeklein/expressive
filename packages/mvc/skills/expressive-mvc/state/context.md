@@ -124,6 +124,10 @@ child.pop(); // runs cleanup, destroys PageControl
 
 `get(Type)` walks parents toward root. A tracked lookup - `state.get(Type)` in an effect or render, a host's `Model.get()` - refreshes when a closer provider arrives or the found one leaves; providers above the one found, other types and siblings do not trigger it. It follows the context it ran in - an instance placed into a context later does not re-run it.
 
+### Destroyed instances
+
+An instance given to a context with `new Context`, `push` or `add` stays there once destroyed, and lookups return it with its last values. Check `instance.get(null)`, true once destroyed, where it can go first. One placed by `.new(context)` is removed.
+
 ### Ambiguity at Non-Root
 
 When two implicit children share an ancestor type, both stay registered and `ctx.get(SharedAncestor)` returns `null` (ambiguous). Removing one heals it:
@@ -149,7 +153,7 @@ Bare `Component` (not a subclass) given `for` provides one instance to its child
 <Component for={session} name="Ada">…</Component>                      // provided as-is
 ```
 
-- A class is constructed, owned and destroyed with the element; `is` receives it; its effects wait for the element's commit, and a replacement class while committed is released at once.
+- A class is constructed, owned and destroyed with the element; `is` receives it before its `new()`; its effects wait for the element's commit, and a replacement class while committed is released at once.
 - An active instance is provided, never destroyed; `is` is rejected. An unactivated one is adopted like a field - `for={new X()}` in render gives an instance that lives for one render.
 - Children are required and render as-is, also for a Component instance - self-closing is a type error. Render an instance as `{panel}` or place it as `<Panel>`.
 - Other attributes are typed from the provided instance and assign to it on every render.
@@ -202,6 +206,8 @@ A host installs `resolver((Type, compute) => ...)` from `@expressive/mvc/host`, 
 A host rendering a capitalized method as a component (`<this.Header />`) finds the instance it was read from with `methodOf(fn)` from `@expressive/mvc/host`, and tracks that instance for the render.
 
 A host building an instance ahead of render - a route guard - activates a bare `new` instance with `hold(state)` from `@expressive/mvc/host`: it resolves once setup settles, effects and `ready` parked until the resolved function is called, so server render can skip them. Rendering in that instance's own context is `<Component for={context}>`.
+
+A host writing props while it renders runs the write in `cause(by, work)` from `@expressive/mvc/host`. In each update that follows, computed values and effects included, `cause()` gives `by` - so a hook can wait for the render that caused it to commit. An update queued by several names the first; one also queued outside any `cause` names none.
 
 ## API Surface
 

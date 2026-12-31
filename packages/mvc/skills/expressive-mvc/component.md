@@ -47,7 +47,7 @@ class Stick extends Component {
 
 The fused class demotes because scroll-sync was incidental to its paint. `Stick` earns the instance as a feature: unplug is deleting one wrap, and `stick.on` reads off the tree.
 
-Use `Model` for headless domain models/controls, even ones meaningful only in context. A `Component` carries host instance properties (`props`; under React also `state`, `context`, `setState`, `forceUpdate`), making `.get()` noisier where `Model` would suffice.
+Use `Model` for headless domain models/controls, even ones meaningful only in context. A `Component` carries host instance properties (`props`; under React also `state` and `context`, with `setState` and `forceUpdate` in types only), making `.get()` noisier where `Model` would suffice.
 
 Prefer an FC when state is reducible or zero and neither boundary nor suspense is wanted. A class of only `inbox = get(Inbox)` and `render()` is a pass-through - an FC snapshotting `Inbox.get()` is the same subscription without an instance. Component earns the class when the instance owns fields, a pool, or its boundary; lifecycle earns it only when managing owned state - a ref plus a reaction mirroring context to the DOM is still an FC (effect over its `.get()` snapshot). Inverse: a leaf widget still on `useState`/`useEffect` whose inputs are its identity - `<Thumbnail src={…} size={…} />` writes class fields; reactions to them live in effects declared in `new()` or `set` callbacks.
 

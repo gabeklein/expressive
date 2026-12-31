@@ -79,7 +79,7 @@ inspect.health() // { orphans, collected, copies, caught: { dead, unused, getter
 
 ## Addresses (across a boundary)
 
-`Type.path` or `Type-id.path`. `Type` is the label (first live instance); the path steps through child instances, `Map`s, arrays, objects.
+`Type.path` or `Type-id.path`. `Type` is the label (first live instance); the path steps through child instances, `Map`s, arrays, objects - not a `has` list, whose entries need their id. `call` runs methods of instances only.
 
 ```ts
 inspect.models()                 // flat list with parent ids
@@ -88,15 +88,16 @@ inspect.get('Composer.draft')
 inspect.get('Sidebar', { status: true, control: { value: true }, rows: { id: true } })
 inspect.set('Composer.draft', 'x')
 await inspect.call('Composer.submit', 'x')
+await inspect.call('Sidebar.control.reset')
 ```
 
-Reads come from stored values, never accessors - no getter, factory, or suspense fires. An unmanaged `_` key reads only when addressed by name; whole-instance views omit it. `absent` lists declared keys with no stored value: lazy `set(factory)`, pending async, uncomputed getters. Nested instances serialize to `{ $ref, $type }` - follow one with `get(`${$ref}.key`)`; caps: strings 240 chars, arrays 24, keys 40, depth 2. Query, do not dump.
+Reads come from stored values, never accessors - no getter, factory, or suspense fires. An unmanaged `_` key reads only when addressed by name; whole-instance views omit it. `absent` lists declared keys with no stored value: lazy `set(factory)`, pending async, uncomputed getters - `get` of one is `undefined`. A key the instance does not have throws, in `get` and `set`; a selection leaves it out. An address naming no instance is `undefined` in process and on the bridge, an error on the relay. Nested instances serialize to `{ $ref, $type }` - follow one with `get(`${$ref}.key`)`; caps: strings 240 chars, arrays 24, keys 40, depth 2. Query, do not dump.
 
 A selection reads several keys as one snapshot - one synchronous pass, so no write lands between them, unlike separate `get`s over the bridge or relay. `true` takes a value as `get` would; an object picks keys and descends through instances (keeping `$ref`), `Map`s and objects, applying to each element of a list (capped at 24). Relay: `["get", "Sidebar", { "status": true }]`.
 
 ## Labels and minified builds
 
-Minifiers keep property names and mangle class names - keys survive production, `constructor.name` does not. Each class gets an opaque `typeId` at first sight and a `site` (construction stack) for a resolver. Label resolution order:
+Minifiers keep property names and mangle class names - keys survive production, `constructor.name` does not. Each class gets an opaque `typeId` at first sight and a `site` for a resolver - the stack of its first construction, from its own constructor, `node_modules` frames dropped. A class first constructed before attach has only library frames. Label resolution order:
 
 1. `label(Type, name)` or `static displayName`
 2. a table from `resolve({ [typeId | site]: name })`
@@ -267,10 +268,10 @@ curl localhost:5173/__inspect/4rrsel -d '["get", "Counter.current"]'
 curl localhost:5173/__inspect -d '["journal.frames", { "since": 3 }]'   # the only connected page
 ```
 
-- Body `[method, ...args]`, method dotted from the console API (`get`, `set`, `call`, `models`, `tree`, `journal.record`, ...). Response is the JSON result.
+- Body `[method, ...args]`, method dotted from the console API (`get`, `set`, `call`, `models`, `tree`, `journal.record`, ...). Response is the JSON result; `find`, `roots`, `instances` and `orphans` answer `models()` rows.
 - No id with several pages connected: 409 plus the page list - never guesses.
 - Ids are per page load; a reload issues new ones, closed pages drop out.
-- 404 unknown page or method, 500 the page threw (`{ error }`), 504 no answer within 10s.
+- 404 unknown page or method, 500 the page threw or the name is unknown (`{ error }`), 504 no answer within 10s.
 - Local callers only: 403 for a request carrying `Origin`/`Sec-Fetch-Site` (a web page) or a proxy header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`). Behind a tunnel, pages still connect; only `curl` on the dev machine reaches the relay. A proxy that strips these headers bypasses the guard - securing an exposed dev server is on its owner.
 - Dev server in a container or VM: the host's request arrives from a gateway address and gets 403. Run the request inside it (`docker exec <container> curl localhost:5173/__inspect`), or forward the port over SSH (`ssh -L`) or a devcontainer - those arrive as loopback.
 - No HTML (`appType: 'custom'`): `import 'virtual:expressive-inspect'` first in the entry.

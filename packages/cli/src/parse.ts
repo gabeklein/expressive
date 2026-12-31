@@ -107,7 +107,7 @@ class Reader {
     private cwd: string
   ) {}
 
-  enter(specs: Spec[], name = '', groups: Group[] = [{ owner: name, specs, values: {} }]): Spec | undefined {
+  enter(specs: Spec[], name = '', groups: Group[] = [{ owner: name, specs, values: {} }], note = ''): Spec | undefined {
     check(specs);
 
     this.levels.push({ name, specs, operands: [], groups });
@@ -115,7 +115,7 @@ class Reader {
     for (const { owner, specs, values } of groups)
       for (const spec of specs) if (isNamed(spec)) this.declare(spec, values, owner);
 
-    return this.scan(true);
+    return this.scan(true, note);
   }
 
   rest() {
@@ -130,7 +130,7 @@ class Reader {
     this.scan(false);
   }
 
-  private scan(routing: boolean): Spec | undefined {
+  private scan(routing: boolean, note = ''): Spec | undefined {
     const level = this.levels.at(-1)!;
     const subs = new Map(level.specs.filter((spec) => spec.kind == 'cmd').map((spec) => [kebab(spec.key), spec]));
     const positional = level.specs.some(isPositional);
@@ -150,7 +150,7 @@ class Reader {
             this.help = true;
             continue;
           }
-          if (!positional) throw new Usage(`Unknown command "${token}".`);
+          if (!positional) throw new Usage(`Unknown command "${token}".${note}`);
         }
 
         routing = false;

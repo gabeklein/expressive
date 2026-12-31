@@ -40,6 +40,24 @@ export function parse(text: string): Call | undefined {
 
 export const journalCall = (method: string, ...args: unknown[]) => dispatch([['journal', method], args]) as any;
 
+/** Instances as their `models()` rows - raw, one would serialize by running getters. */
+const rows = (value: any): unknown =>
+  Array.isArray(value) ? value.map(rows) : typeof value?.model == 'function' ? value.model() : value;
+
+async function ask([path, [first, ...rest]]: Call) {
+  const method = path.join('.');
+  const address = typeof first == 'string' ? first.trim() : first;
+  const value = await dispatch([path, [address, ...rest]]);
+
+  if (value === undefined && (method == 'get' || method == 'find')) {
+    const target = method == 'get' ? String(address).split('.')[0] : address;
+
+    if (!dispatch([['find'], [target]])) throw new Error(`No instance matches ${target} - models lists them.`);
+  }
+
+  return value;
+}
+
 async function act(step: unknown, options?: Act) {
   if (!Array.isArray(step) || typeof step[0] != 'string')
     throw new Error('act takes one call: ["act", [method, ...args], options?].');
@@ -51,14 +69,14 @@ async function act(step: unknown, options?: Act) {
     get: (address: string) => dispatch([['get'], [address]])
   };
 
-  const { value, frames, settled, pending, missing } = await bracket(remote, () => dispatch([step[0].split('.'), step.slice(1)]), tick, options, true);
+  const { value, frames, settled, pending, missing } = await bracket(remote, () => ask([step[0].split('.'), step.slice(1)]), tick, options, true);
 
-  return { value: value ?? null, frames, settled, pending, missing };
+  return { value: rows(value) ?? null, frames, settled, pending, missing };
 }
 
 export async function answer(call: Call): Promise<Answer> {
   try {
-    const value = call[0].join('.') == 'act' ? await act(call[1][0], call[1][1] as Act) : await dispatch(call);
+    const value = call[0].join('.') == 'act' ? await act(call[1][0], call[1][1] as Act) : rows(await ask(call));
 
     return { value: JSON.parse(JSON.stringify(value) ?? 'null') };
   } catch (error) {

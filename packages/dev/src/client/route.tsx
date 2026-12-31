@@ -477,7 +477,7 @@ export function report(route: Route, error: Error) {
   };
 }
 
-const follow = Route.prototype.catch as (this: Route, error: Error) => Promise<void>;
+const follow = (route: Route, error: Error): Promise<void> => method(Route.prototype, "catch")!.call(route, error);
 
 function guarded(this: Route, error: Error): Promise<void> {
   if (!(error instanceof RouterRedirect || (error instanceof Redirect && error.location))) return caught(this, error);
@@ -489,7 +489,7 @@ function guarded(this: Route, error: Error): Promise<void> {
   const to = error instanceof RouterRedirect ? error.to : error.location;
 
   if (typeof window === "undefined")
-    return EXTERNAL.test(to) ? Promise.reject(error) : follow.call(this, error instanceof RouterRedirect ? error : new RouterRedirect(to));
+    return EXTERNAL.test(to) ? Promise.reject(error) : follow(this, error instanceof RouterRedirect ? error : new RouterRedirect(to));
 
   let url: URL;
 
@@ -508,7 +508,7 @@ function guarded(this: Route, error: Error): Promise<void> {
 
   REDIRECTING.add(router);
 
-  return follow.call(this, error instanceof RouterRedirect ? error : new RouterRedirect(to)).finally(() => setTimeout(() => REDIRECTING.delete(router)));
+  return follow(this, error instanceof RouterRedirect ? error : new RouterRedirect(to)).finally(() => setTimeout(() => REDIRECTING.delete(router)));
 }
 
 /** Run a route's own `catch()` - its `fallback` shows until what it returns settles, the path changes or, but for `Default`, a hot update lands. */

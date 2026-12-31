@@ -32,6 +32,9 @@ describe('matchPattern', () => {
     ['will capture * after prefix', '/blog/*', '/blog/hello-world', { '*': 'hello-world' }],
     ['will capture deep * after prefix', '/blog/*', '/blog/a/b/c', { '*': 'a/b/c' }],
     ['will not match * with wrong prefix', '/blog/*', '/posts/foo', undefined],
+    ['will decode a :param', '/posts/:id', '/posts/a%20b%2Fc%2541', { id: 'a b/c%41' }],
+    ['will keep a :param that does not decode', '/posts/:id', '/posts/%ZZ', { id: '%ZZ' }],
+    ['will keep * as written', '/files/*', '/files/a%20b/c%2Fd', { '*': 'a%20b/c%2Fd' }],
     ['will capture * beside :param', '/users/:id/*', '/users/alice/posts/42', { id: 'alice', '*': 'posts/42' }]
   ])('%s', (_, pattern, path, params) => {
     expect(matchPattern(pattern, path)?.params).toEqual(params);

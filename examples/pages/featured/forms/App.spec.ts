@@ -1,6 +1,6 @@
 import { expect, test } from '../../../e2e';
 
-test('will bind inputs, preview values and submit', async ({ page, open }) => {
+test('will show starting values, bind inputs, preview values and submit', async ({ page, open }) => {
   const alerts: string[] = [];
   page.on('dialog', (dialog) => {
     alerts.push(dialog.message());
@@ -18,7 +18,9 @@ test('will bind inputs, preview values and submit', async ({ page, open }) => {
   await expect(first).toHaveAttribute('name', 'firstname');
   await expect(last).toHaveAttribute('name', 'lastname');
   await expect(email).toHaveAttribute('name', 'email');
-  expect(await preview()).toMatchObject({ firstname: '', lastname: '', email: '' });
+  await expect(first).toHaveValue('Grace');
+  await expect(last).toHaveValue('');
+  expect(await preview()).toMatchObject({ firstname: 'Grace', lastname: '', email: '' });
 
   await submit.click();
   await expect.poll(() => alerts).toEqual(['Please fill out all fields']);

@@ -39,7 +39,7 @@ type ForProps<T extends Model> = {
        * Other props assign to it on every update. Changing `for` releases the previous one first.
        */
       for: Model.Extends<T>;
-      /** Receives the constructed Model once; a returned plain object is assigned to it. */
+      /** Receives the constructed Model once, before its `new()`; a returned plain object is assigned to it. */
       is?: (instance: T) => Model.Assign<T> | void;
     }
   | {
@@ -288,7 +288,6 @@ Component.on({
 function provide(self: Component<any>) {
   let input: unknown;
   let target: Model | undefined;
-  let owned: Model | undefined;
   let provided: (() => void) | undefined;
 
   function remove() {
@@ -302,26 +301,31 @@ function provide(self: Component<any>) {
     if (fallback === undefined) self.fallback = false;
 
     if (next !== input) {
-      input = next;
+      input = target = undefined;
       remove();
 
-      if (Model.is(next)) {
-        owned = target = new (next as Model.Type)(rest);
-      } else {
-        owned = undefined;
-        target = next instanceof Model ? next : undefined;
+      const owned = Model.is(next) ? new (next as Model.Type)(rest) : undefined;
+
+      const given = owned || (next instanceof Model ? next : undefined);
+
+      if (given) provided = join(self, given, true);
+
+      try {
+        adopt(self, 'for', given, owned && (() => {
+          const out = is?.(owned);
+
+          if (plain(out)) owned.set(out);
+        }));
+      } catch (error) {
+        remove();
+        adopt(self, 'for', undefined);
+        throw error;
       }
 
-      if (target) provided = join(self, target, true);
-      adopt(self, 'for', target);
+      input = next;
+      target = given;
 
-      if (owned) {
-        const out = is?.(owned);
-
-        if (plain(out)) owned.set(out);
-
-        return;
-      }
+      if (owned) return;
     }
 
     target?.set(rest);

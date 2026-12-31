@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { PluginOption } from "vite";
 
-const build = vi.hoisted(() => vi.fn(async () => {}));
+const build = vi.hoisted(() => vi.fn(async (): Promise<object> => ({ output: [] })));
 
 const prerender = vi.hoisted(() => vi.fn(async function* (): AsyncGenerator<object> {}));
 
@@ -21,7 +21,7 @@ const registered = vi.hoisted(() => vi.fn());
 
 vi.mock("@expressive/env", () => ({ register: registered }));
 
-import { clientBuild, runBuild, serverBuild } from "./build";
+import { build as finish, clientBuild, runBuild, serverBuild } from "./build";
 import { command } from "./plugin";
 import { Platform, type Built, type Page } from "../platform";
 
@@ -52,6 +52,18 @@ it("will build the client, the server, then the platform's pages", async () => {
   expect(vi.mocked(command).mock.calls.map(([, given]) => given === kept)).toEqual([true, true]);
 });
 
+it("will resolve whether both builds are done, not watching", async () => {
+  const watcher = { close() {} };
+
+  expect(await finish("/app", {}, Native.new())).toBe(true);
+  expect(await finish("/api", {})).toBe(true);
+
+  build.mockResolvedValueOnce(watcher);
+  expect(await finish("/api", {})).toBe(false);
+  build.mockResolvedValueOnce({ output: [] }).mockResolvedValueOnce(watcher);
+  expect(await finish("/api", {})).toBe(false);
+});
+
 it("will register .env before building", async () => {
   expect(registered).toHaveBeenCalledBefore(build);
 });
@@ -79,7 +91,7 @@ it("will not read pages in memory, without any, or for a platform with nothing t
 it("will bundle the prerender entry as one module", () => {
   expect(prerenderBuild("/app", "/app/dist/.prerender")).toMatchObject({
     root: "/app",
-    build: { outDir: "/app/dist/.prerender", rollupOptions: { input: "/.expressive/prerender.tsx", output: { entryFileNames: "prerender.js", codeSplitting: false } } },
+    build: { outDir: "/app/dist/.prerender", rollupOptions: { input: "/.expressive/prerender.tsx", output: { entryFileNames: "prerender.mjs", codeSplitting: false } } },
   });
   expect((prerenderBuild("/app", "/out").build!.rollupOptions!.output as any).assetFileNames).toBeUndefined();
   expect(prerenderBuild("/app", "/out", { pretty: true }).build!.rollupOptions!.output).toMatchObject({ assetFileNames: "[name].[ext]" });

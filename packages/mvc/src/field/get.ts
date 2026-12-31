@@ -57,8 +57,8 @@ function get<T extends Model>(
  *
  * Subclasses match; superclasses do not. Starts empty. Repeat registrations are ignored.
  * `get(Model, true)` lists instances this one owns directly - not grandchildren or context.
- * Callback runs per arrival with a ready instance - return `false` to skip it, or a function run
- * as it leaves, before either side is destroyed. Effects created in the callback stop then too.
+ * Callback runs per arrival with a ready instance - return `false` to skip it, or a function run once,
+ * as it leaves or this instance is destroyed. Effects created in the callback stop then too.
  * Non-enumerable.
  *
  * @param downstream - Collect below instead of looking up.
@@ -180,7 +180,7 @@ function above<T extends Model>(
 
     if (hasParent && hasParent instanceof Type && !nearer(subject, hasParent, Type)) {
       assign(hasParent as T);
-      return {};
+      return { enumerable: false };
     }
 
     if (Type === Model) {
@@ -271,17 +271,24 @@ function below<T extends Model>(
   return def<T[]>((key, subject) => {
     const context = Context.get(subject);
     const watch = (callback: (state: T) => (() => void) | void) =>
-      Type === Model
+      subject.set(null, Type === Model
         ? owned(subject, callback as (state: Model) => (() => void) | void)
-        : context.get(Type, callback, true);
+        : context.get(Type, callback, true));
 
     if (typeof arg == 'boolean') {
       watch(
         (state) => {
           update(subject, key, state);
-          return state.set(null, () => {
+
+          const leave = state.set(null, () => {
             update(subject, key, undefined);
           });
+          const ignore = subject.set(null, leave);
+
+          return () => {
+            leave();
+            ignore();
+          };
         }
       );
 
@@ -316,20 +323,24 @@ function below<T extends Model>(
           if (rejected) return;
         }
 
+        const watching: (() => void)[] = [];
+
         applied.add(state);
+
+        if (observer(subject) === null) return done();
+
         update(subject, key, [...applied]);
+        watching.push(state.set(null, done), subject.set(null, done));
 
         function done() {
+          if (!applied.delete(state)) return;
           if (release) release();
-          ignore();
+          watching.forEach((ignore) => ignore());
 
-          applied.delete(state);
-          update(subject, key, [...applied]);
+          if (observer(subject) !== null) update(subject, key, [...applied]);
 
           if (typeof remove == 'function') remove();
         }
-
-        const ignore = state.set(null, done);
 
         return done;
       }
