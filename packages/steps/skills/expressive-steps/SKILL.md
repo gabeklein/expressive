@@ -202,7 +202,7 @@ protected async scan(site: string) {                     // backoff lives in the
 
 ## Stop and end
 
-`then.stop()` halts keeping what was done; `then.abort()` halts and unwinds - `commit`'s counterpart; `then.end()` ends early, keeping everything. Contracts on each.
+`then.stop()` halts keeping what was done; `then.abort()` halts and unwinds - `commit`'s counterpart - even after `stop()`, while steps in flight settle; `then.end()` ends early, keeping everything. Contracts on each.
 
 A failed run nobody awaited throws uncaught two microtasks later.
 
