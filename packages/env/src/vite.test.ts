@@ -96,7 +96,7 @@ describe("build, shared", () => {
 
 describe("plugin", () => {
   it("will leave server imports alone", () => {
-    const plugin = env() as { resolveId(id: string, importer?: string, options?: { ssr?: boolean }): unknown; load(id: string): unknown };
+    const plugin = env() as unknown as { resolveId(id: string, importer?: string, options?: { ssr?: boolean }): unknown; load(id: string): unknown };
 
     expect(plugin.resolveId("@expressive/env", undefined, { ssr: true })).toBeUndefined();
     expect(plugin.resolveId("@expressive/env", undefined, {})).toEqual({ id: "\0@expressive/env", moduleSideEffects: false });
