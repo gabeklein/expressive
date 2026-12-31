@@ -66,7 +66,7 @@ declare namespace Connection {
 
 type Scope = Map<object, Connection.Journal>;
 
-type Session = { loaded: Map<Type.Class, Map<unknown, Type>>; client?: unknown; ended?: boolean };
+type Session = { loaded: Map<Type.Class, Map<unknown, Type>>; client?: unknown; lease?: { ended?: boolean } };
 type Sessions = Map<Connection, Session>;
 type Holder = { _active?: Promise<void> };
 
@@ -96,7 +96,6 @@ const RETIRE = Symbol.for("@expressive/mvc.retire");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
-const STALE: Session = { loaded: new Map() };
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
@@ -121,23 +120,14 @@ function scope(){
  * Runs `run` in the transaction and session it was made in, where it is called in none.
  *
  * A query returned from an async function runs as that settles, which Bun does outside both.
- * A session with a client, over since, is `STALE` to it - others may be using that client by now.
  */
 export function kept<T>(run: () => Promise<T>): () => Promise<T> {
-  const journals = context?.getStore();
-  const held = sessions?.getStore();
-  const live = Array.from(held || []).filter(([, { client, ended }]) => client && !ended);
-
-  const inSession = async () => {
-    if (!held || sessions!.getStore())
-      return run();
-
-    const over = live.filter(([, { ended }]) => ended).map(([db]) => [db, STALE] as const);
-
-    return sessions!.run(new Map([...held, ...over]), run);
+  const hold = <S>(storage: Storage<S> | undefined, run: () => Promise<T>) => {
+    const made = storage?.getStore();
+    return made ? () => storage!.getStore() ? run() : storage!.run(made, run) : run;
   };
 
-  return () => journals && !context!.getStore() ? context!.run(journals, inSession) : inSession();
+  return hold(context, hold(sessions, run));
 }
 
 function resolve(codecs: Codecs, name: string, field: Field): [Connection.Codec, Field] {
@@ -535,8 +525,8 @@ abstract class Connection extends Model {
   _session(){
     const session = sessions?.getStore()?.get(this);
 
-    if (session === STALE)
-      throw new Error("This query was made in a session which has ended. Await it inside.");
+    if (session?.lease?.ended)
+      throw new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own.");
 
     return session;
   }
@@ -585,8 +575,8 @@ abstract class Connection extends Model {
    * `client` is the driver's own handle, as the driver documents it; a driver that takes none ignores it, and its transactions run one at a time.
    * On a driver that takes one, every statement inside runs on `client`, a transaction included; statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside. The handle a connection was built on counts as a client. The connection never closes it.
    * A nested call starts a fresh identity map and keeps the outer client unless given one - an entity the inner call deletes or changes stays as it was in the outer map.
-   * Work started inside that outlives `fn` - a promise not awaited, a `waitUntil` - keeps the session's map and client; end a client only once that work settles.
-   * A query made inside and first awaited outside any session, once this one ended, throws if it had a client.
+   * Once `fn` settles a session given a client has ended, and a statement begun in it after that throws - the client may be serving someone else. Run work that outlives it, as in a `waitUntil`, in a session of its own.
+   * Without a client, that work keeps the session's map.
    * Outside any session the connection keeps one identity map for the process. `close()` destroys only the entities in that map.
    * Throws where the runtime has no `AsyncLocalStorage`, for a `client` that isn't an object, or for one the driver can't run statements on - before `fn` runs.
    *
@@ -602,13 +592,16 @@ abstract class Connection extends Model {
 
     const storage = sessions ??= local<Sessions>("Sessions");
     const outer = storage.getStore();
-    const session: Session = { loaded: new Map(), client: client ?? outer?.get(this)?.client };
+    const given = outer?.get(this);
+    const lease = client == null ? given?.lease : {};
+    const session: Session = { loaded: new Map(), client: client ?? given?.client, lease };
 
     try {
       return await storage.run(new Map(outer).set(this, session), async () => await fn());
     }
     finally {
-      session.ended = true;
+      if (lease && lease !== given?.lease)
+        lease.ended = true;
     }
   }
 

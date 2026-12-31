@@ -847,7 +847,7 @@ A connection keeps one identity map for the process: `get(id)` returns an entity
 `db.session(fn, client)` also runs every statement inside on `client`, the driver's own handle, a transaction included: statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside, and the handle a connection was built on counts as one. A driver that takes no client, like `Memory`, ignores it and runs transactions one at a time. The connection never closes a session's client. Like transactions, sessions need `AsyncLocalStorage` from `process.getBuiltinModule`.
 
 - A nested session starts a fresh identity map and keeps the outer client unless given one. Its writes don't reach the outer map: an entity it deletes or changes stays as the outer session loaded it, until the outer one reads it again with `where` or `query`.
-- Work started inside that outlives `fn` - a promise not awaited, `ctx.waitUntil` - still runs in the session, on its map and client. End the client only once that work settles.
+- A session given a client ends as `fn` settles. A statement begun in it after that throws, since the client may be serving someone else by then - await everything inside `fn`, or run work that outlives it, as in `ctx.waitUntil`, in a session of its own. Without a client, that work keeps the session's map.
 - A transaction belongs to the client it opened on. A nested session with another client, inside it, runs on that client and outside the transaction.
 - Awaiting the connection inside a session on a client other than its own rejects rather than run `sync`, which belongs to the connection's own handle - await it outside any session, or sync the schema from a deploy step. Awaiting it unsynced inside a transaction on its handle rejects too, from any session - a rollback would undo the schema, and a sync already running waits for that transaction. A promise of the connection taken outside the transaction and awaited inside it can't be caught, and hangs: await the connection before opening a transaction on its handle.
 - `close()` destroys the entities of the process-wide map only; those loaded in a session stay, unbound.
@@ -862,10 +862,11 @@ const db = PGConnection.new(types, "postgres://localhost/app");
 async function respond(request: Request, defer: (task: Promise<unknown>) => void){
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
   const background: Promise<unknown>[] = [];
+  const later = (task: () => Promise<unknown>) => background.push(db.session(task, client));
 
   await client.connect();
 
-  const response = db.session(() => handle(request, task => background.push(task)), client);
+  const response = db.session(() => handle(request, later), client);
 
   defer(
     response
@@ -878,7 +879,7 @@ async function respond(request: Request, defer: (task: Promise<unknown>) => void
 }
 ```
 
-Work the request starts in the background still runs in the session, on its client - so end the client only once that work settles. Here `handle` hands it over, and `defer` is however the runtime keeps work alive past the response; anything started after the response, and not handed over, may find the client ended. Statements on one `Client` queue, one at a time, as `pg` requires; a `Pool` - `pg`'s or any with its `totalCount` and `idleCount` - runs them side by side.
+The session ends with the response, so work outliving it takes one of its own. Here `handle` gives `later` a function, which runs in a second session on the same client, and `defer` is however the runtime keeps work alive past the response. End the client only once that work settles. Anything else the request left running, a response body still streaming included, throws at its next statement. Statements on one `Client` queue, one at a time, as `pg` requires; a `Pool` - `pg`'s or any with its `totalCount` and `idleCount` - runs them side by side.
 
 Statements outside a session use the connection's own pool, which opens a socket only when one runs - awaiting the connection runs `sync` there, so where each request brings its own client, leave it unawaited and sync the schema from a deploy step. Inside a session with a client, `sync` and awaiting the connection reject. A `PGlite` given to `PGLiteConnection` counts as a client, so statements outside a session wait out a session's transaction on it.
 
