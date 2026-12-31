@@ -270,7 +270,9 @@ export class SQLiteConnection extends Connection {
    */
   async plan(force = false): Promise<Connection.Plan> {
     const steps: Connection.Step[] = [];
+    const added: Connection.Step[] = [];
     const indexes: Connection.Step[] = [];
+    const rebuilt = new Set<string>();
     const problems: string[] = [];
 
     for (const type of this.using) {
@@ -290,6 +292,7 @@ export class SQLiteConnection extends Connection {
 
       const { columns, absent, drift, issues } = found;
       const rebuild = force && drift.length > 0;
+      const adding: Field[] = [];
 
       problems.push(...issues);
 
@@ -297,15 +300,18 @@ export class SQLiteConnection extends Connection {
         problems.push(...drift.map(({ message }) => message));
 
       for (const field of absent) {
+        const action = `add column ${field.column} to ${table}`;
         const reason = moved(field, columns.map(col => col.name)) || unfit(field);
 
         if (reason)
           problems.push(`Column ${field.column} in table ${table} ${reason}`);
-        else if (!rebuild)
-          steps.push({
+        else if (rebuild)
+          rebuilt.add(action);
+        else if (adding.push(field) && !added.some(step => step.action == action))
+          added.push({
             table,
             column: field.column,
-            action: `add column ${field.column} to ${table}`,
+            action,
             reason: `Column ${field.column} does not exist in table ${table}`,
             sql: [`ALTER TABLE \`${table}\` ADD COLUMN ${definition(field, true)};`]
           });
@@ -326,14 +332,14 @@ export class SQLiteConnection extends Connection {
           });
       }
 
-      for (const field of rebuild ? [] : await this.#unenforced(type, columns)) {
+      for (const field of rebuild ? [] : [...adding.filter(field => field.unique), ...await this.#unenforced(type, columns)]) {
         const { column } = field;
         const action = `add unique to ${column} on ${table}`;
 
         if (indexes.some(step => step.action == action))
           continue;
 
-        const problem = await this.#partial(field) || await this.#blocked(field) || await this.#repeated(field, `\`${column}\``);
+        const problem = await this.#partial(field) || await this.#blocked(field) || !adding.includes(field) && await this.#repeated(field, `\`${column}\``);
 
         if (problem)
           problems.push(problem);
@@ -357,7 +363,7 @@ export class SQLiteConnection extends Connection {
         });
     }
 
-    return { steps: [...steps, ...indexes], problems: [...new Set(problems)] };
+    return { steps: [...steps, ...added.filter(step => !rebuilt.has(step.action)), ...indexes], problems: [...new Set(problems)] };
   }
 
   protected async apply(steps: Connection.Step[]){
@@ -563,7 +569,7 @@ export class SQLiteConnection extends Connection {
     const unenforced = await this.#unenforced(type, columns);
 
     for (const field of type.fields.values()) {
-      const info = field.unique && columns.find(col => col.name === field.column);
+      const info = (field.unique || field.primary) && columns.find(col => col.name === field.column);
 
       if (!info)
         continue;
@@ -765,7 +771,7 @@ function definition(field: Field, adding?: boolean){
   if (!nullable) parts += ' NOT NULL';
   if (primary)   parts += ' PRIMARY KEY';
   if (increment) parts += ' AUTOINCREMENT';
-  if (unique)    parts += ' UNIQUE';
+  if (unique && !adding) parts += ' UNIQUE';
 
   if (fallback !== undefined && !(adding && clock(fallback)))
     parts += ' DEFAULT ' + literal(field, fallback);
@@ -796,11 +802,11 @@ function unfit({ primary, unique, nullable, fallback }: Field){
   if (primary)
     return "is a primary key and cannot be added to an existing table.";
 
-  if (unique)
-    return "is UNIQUE and cannot be added by SQLite.";
-
   if (!nullable && fallback === undefined)
     return "is NOT NULL without a default and cannot be added to existing rows.";
+
+  if (unique && fallback != null)
+    return "is UNIQUE with a default and cannot be added to existing rows.";
 
   if (!nullable && clock(fallback))
     return "defaults to the current time and cannot be added by SQLite.";
