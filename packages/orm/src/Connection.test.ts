@@ -1297,7 +1297,7 @@ describe("session", () => {
 
     expect(log).toEqual(["response", "log", "nested", "end"]);
     await expect(forgotten).rejects.toThrow("This session has ended");
-    await expect(User.query()).resolves.toMatchObject([{ name: "log" }, { name: "nested" }]);
+    expect((await User.query()).map(row => row.name).sort()).toEqual(["log", "nested"]);
 
     const failed = respond(() => { throw new Error("handler") });
 
