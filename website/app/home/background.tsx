@@ -1,6 +1,7 @@
 import { Component, ref } from '@expressive/mvc';
 
 import { Scheme } from '../scheme';
+import { rest } from './rest';
 import { style } from './style';
 
 const COLOR = '#7864f7';
@@ -26,7 +27,7 @@ const [NEAR, FAR] = [140, 150];
 /** Seconds until it winds down, so an idle tab stops drawing. */
 const TIRED = 5 * 60;
 
-/** Particles drifting behind the page. */
+/** Particles drifting behind the page, held still while it scrolls. */
 export class Background extends Component {
   scheme = new Scheme();
   canvas = ref<HTMLCanvasElement>((canvas) => {
@@ -80,7 +81,12 @@ class Field {
     addEventListener('resize', () => this.fit(), options);
     addEventListener('blur', () => this.run(), options);
     addEventListener('focus', () => this.run(), options);
-    addEventListener('scroll', wake, options);
+    addEventListener(
+      'scroll',
+      () => cancelAnimationFrame(this.frame),
+      options
+    );
+    signal.addEventListener('abort', rest(wake));
     addEventListener('pointerdown', wake, options);
     addEventListener('keydown', wake, options);
     document.addEventListener('visibilitychange', () => this.run(), options);
