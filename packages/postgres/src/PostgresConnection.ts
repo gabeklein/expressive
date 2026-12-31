@@ -38,13 +38,27 @@ function base(type: string){
 
 const ZONED = "timestamp with time zone";
 const UNZONED = "timestamp without time zone";
+const FLOAT = /^(real|double)/;
+const TIMED = /^(time|date)/;
 
 function convert(value: string, from: string, type: string){
-  const pair = [from, base(type)];
+  const to = base(type);
+  const pair = [from, to];
 
-  return pair.includes(ZONED) && pair.includes(UNZONED)
-    ? `(${value} AT TIME ZONE 'UTC')::${type}`
-    : `${value}::${type}`;
+  if (pair.includes(ZONED) && pair.includes(UNZONED))
+    return `(${value} AT TIME ZONE 'UTC')::${type}`;
+
+  if (FLOAT.test(from) && (FLOAT.test(to) || to == "numeric"))
+    return `${value}::text::${type}`;
+
+  return `${value}::${type}`;
+}
+
+function zoneless(from: string, type: string){
+  const pair = [from, base(type)];
+  const zoned = pair.filter(name => name.endsWith("with time zone"));
+
+  return pair.every(name => TIMED.test(name)) && zoned.length == 1 && !pair.includes(UNZONED);
 }
 
 function shape(to: string, precision = 6){
@@ -67,15 +81,15 @@ function lossy(field: Field, found: string){
 
   const written = /^(text|character|json|array|user)/.test(from);
   const worded = /^(text|character)/.test(to);
-  const timed = /^(time|date)/.test(to);
-  const zoneless = to.startsWith("time ") || [from, to].includes(ZONED) && [from, to].includes("date");
+  const timed = TIMED.test(to);
+  const partial = to.startsWith("time ") || zoneless(from, type);
 
   const loses =
     worded ? length ? `char_length(${value}::text) > ${length}` : "FALSE" :
     written && timed ? `${value}::text !~ '${shape(to, precision)}'` :
     written && ["boolean", "uuid"].includes(to) ? "FALSE" :
     written ? `${next}::text::numeric <> ${value}::text::numeric` :
-    zoneless ? "TRUE" :
+    partial ? "TRUE" :
     `${convert(next, to, from)} IS DISTINCT FROM ${value}`;
 
   return `${value} IS NOT NULL AND (${loses} OR ${next} IS NULL)`;
@@ -394,18 +408,23 @@ export abstract class PostgresConnection extends Connection {
 
     const misfit = async (field: Field) => {
       const { table } = field.parent!;
+      const { type: found } = info[table][field.column];
+      const type = datatype(field).toUpperCase();
       const message = `Column "${field.column}" in table ${table} cannot be rebuilt:`;
 
       try {
-        const [{ count }] = await this.fetch<{ count: number }>(`SELECT COUNT(*)::int AS count FROM "${table}" WHERE ${lossy(field, info[table][field.column].type)}`, []);
+        const [{ count }] = await this.fetch<{ count: number }>(`SELECT COUNT(*)::int AS count FROM "${table}" WHERE ${lossy(field, found)}`, []);
+
+        if (count && zoneless(base(found), type))
+          return `${message} ${count} ${count == 1 ? "row needs" : "rows need"} a time zone to become ${type}.`;
 
         if (count)
-          return `${message} ${count} ${count == 1 ? "row is" : "rows are"} not ${datatype(field).toUpperCase()}.`;
+          return `${message} ${count} ${count == 1 ? "row is" : "rows are"} not ${type}.`;
       }
       catch (error) {
         const { code, message: reason } = error as Error & { code?: string };
 
-        if (!/^(22|42846)/.test(String(code)))
+        if (!/^(22|42846|0A000)/.test(String(code)))
           throw error;
 
         return `${message} ${reason}.`;
@@ -443,7 +462,7 @@ export abstract class PostgresConnection extends Connection {
             LOCK TABLE "${table}" IN ACCESS EXCLUSIVE MODE;
 
             IF EXISTS (SELECT FROM "${table}" WHERE ${lossy(field, current.type)}) THEN
-              RAISE EXCEPTION ${text(`Column "${column}" in table ${table} cannot be rebuilt: a row is not ${type}.`.replace(/%/g, "%%"))};
+              RAISE EXCEPTION ${text(`Column "${column}" in table ${table} cannot be rebuilt: a row does not fit ${type}.`.replace(/%/g, "%%"))};
             END IF;
           END $$;`,
           `ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE ${type} USING ${convert(`"${column}"`, base(current.type), type)};`

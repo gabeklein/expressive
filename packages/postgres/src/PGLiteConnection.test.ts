@@ -1117,9 +1117,15 @@ describe("plan", () => {
       ["BIGINT", "9007199254740993", () => num(null, { datatype: "double" }), "1 row is not DOUBLE PRECISION."],
       ["INTEGER", "5", () => bool(null), "1 row is not BOOLEAN."],
       ["BIGINT", "1735600000000", () => date(null), "cannot cast type bigint to timestamp without time zone."],
+      ["NUMERIC", "'NaN'", () => num(null), "cannot convert NaN to integer."],
+      ["DOUBLE PRECISION", "34.6", () => num(null), "1 row is not INTEGER."],
+      ["DOUBLE PRECISION", "0.123456789012", () => num(null, { datatype: "real" }), "1 row is not REAL."],
+      ["TIME", "'13:45'", () => date(null, { timezone: true, datatype: "time" }), "1 row needs a time zone to become TIMETZ."],
+      ["TIMETZ", "'13:45+02'", () => date(null, { datatype: "time" }), "1 row needs a time zone to become TIME."],
+      ["DATE", "'2025-01-01'", () => date(null, { timezone: true, datatype: "timestamp" }), "1 row needs a time zone to become TIMESTAMPTZ."],
       ["TEXT", "'1.234'", () => num(null, { datatype: "numeric", precision: 10, scale: 2 }), "1 row is not NUMERIC(10,2)."],
       ["TIMESTAMP", "'2025-01-01 13:45'", () => date(null, { datatype: "date" }), "1 row is not DATE."],
-      ["TIMESTAMPTZ", "'2025-01-01 00:00Z'", () => date(null, { datatype: "date" }), "1 row is not DATE."],
+      ["TIMESTAMPTZ", "'2025-01-01 00:00Z'", () => date(null, { datatype: "date" }), "1 row needs a time zone to become DATE."],
       ["TIMESTAMP", "'2025-01-01 13:45'", () => date(null, { datatype: "time" }), "1 row is not TIME."],
       ["TEXT", "'2025-01-01 13:45'", () => date(null, { datatype: "date" }), "1 row is not DATE."],
       ["TEXT", "'2025-01-01T13:45+02'", () => date(null), "1 row is not TIMESTAMP."],
@@ -1139,7 +1145,10 @@ describe("plan", () => {
       ["INTEGER", "42", () => str(null), "42"],
       ["JSON", `'{"a": 1}'`, () => str(null), `{"a": 1}`],
       ["NUMERIC", "34.0", () => num(null), "34"],
-      ["REAL", "0.5", () => num(null, { datatype: "double" }), "0.5"],
+      ["REAL", "0.1", () => num(null, { datatype: "double" }), "0.1"],
+      ["REAL", "16777216", () => num(null, { datatype: "numeric" } as {}), "16777216"],
+      ["REAL", "16777216", () => num(null), "16777216"],
+      ["DOUBLE PRECISION", "0.30000000000000004", () => num(null, { datatype: "numeric" } as {}), "0.30000000000000004"],
       ["TEXT", "' 007'", () => num(null), "7"],
       ["TEXT", "'yes'", () => bool(null), "true"],
       ["TIMESTAMP", "'2025-01-01'", () => date(null, { datatype: "date" }), "2025-01-01"],
@@ -1188,10 +1197,18 @@ describe("plan", () => {
       await pg.exec(`INSERT INTO "item" ("value") VALUES ('Annabelle'), ('Josephine')`);
 
       await expect(conn.exec(steps.flatMap(step => step.sql).join("\n"))).rejects.toThrow(
-        'Column "value" in table item cannot be rebuilt: a row is not VARCHAR(5).'
+        'Column "value" in table item cannot be rebuilt: a row does not fit VARCHAR(5).'
       );
       expect(await read()).toEqual(["Ann", "Annabelle", "Josephine"]);
       expect((await conn.plan(true)).problems).toEqual(['Column "value" in table item cannot be rebuilt: 2 rows are not VARCHAR(5).']);
+    })
+
+    it("will count rows that need a time zone", async () => {
+      const { conn } = await convert("DATE", ["'2025-01-01'", "'2025-01-02'"], () => date(null, { timezone: true, datatype: "timestamp" }));
+
+      expect((await conn.plan(true)).problems).toEqual([
+        'Column "value" in table item cannot be rebuilt: 2 rows need a time zone to become TIMESTAMPTZ.'
+      ]);
     })
 
     it("will throw a failure other than a value's", async () => {
