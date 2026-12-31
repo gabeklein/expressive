@@ -392,9 +392,10 @@ the dev server and the build by name.
 
 ### Server entry
 
-Without a `server.ts`, the build writes a default `dist/server/index.js`: on Node, a server on
-`port` serving the app; on the fetch target, a module exporting the app and `index.ts`'s named
-exports.
+Without a `server.ts`, the build writes a default `dist/server/index.js`: on Node, a server
+serving the app on the variable `PORT`, else `port`, else 3000; on the fetch target, a module exporting the app and `index.ts`'s named
+exports. On `SIGTERM` or `SIGINT` the Node server takes no more requests, gives those it has up to
+five seconds, and exits. A `server.ts` handles both itself.
 
 A root `server.ts` beside `index.ts` replaces it - the build bundles it as `dist/server/index.js`,
 keeping its exports. It imports the app - `handle`, `api/` calls and routes, pages and the shell,
@@ -1056,7 +1057,7 @@ expressive dev build --no-html  without prerendered pages
 expressive dev build --no-env   the same, for the build and the built server
 expressive env                  write env.d.ts and warn of unset keys (@expressive/env)
 expressive help [command]       commands, or one command's inputs
-node dist/server/index.js       run the built service (default entry: port from index.ts, default 3000; a server.ts: whatever it starts)
+node dist/server/index.js       run the built service (default entry: the variable PORT, else index.ts's port, else 3000; a server.ts: whatever it starts)
 ```
 
 Nothing is written into the project. The shell, the client entry and the generated router module

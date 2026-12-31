@@ -294,7 +294,7 @@ export function nodeModule(runtime: string): string {
   return [`import { listener } from ${JSON.stringify(runtime)};`, `import app from "./app.ts";`, `import options from "./local.ts";`, "", "export default listener(app, options);", ""].join("\n");
 }
 
-/** The server build's entry without a root `server.ts`: node listens on `port`; fetch exports the app and `index.ts`'s named exports. */
+/** The server build's entry without a root `server.ts`: node listens on `PORT` or `port`, and finishes its requests when told to stop; fetch exports the app and `index.ts`'s named exports. */
 export function serverEntry(platform: string, project: Project, from: string, named: string[], target: Settings["target"] = "node"): string {
   if (target === "fetch")
     return [`export { default } from "${platform}/fetch";`, ...(named.length ? [`export { ${named.join(", ")} } from ${JSON.stringify(importRel(from, project.configPath!))};`] : []), ""].join("\n");
@@ -304,9 +304,15 @@ export function serverEntry(platform: string, project: Project, from: string, na
     `import handler from "${platform}/node";`,
     settingsImport(project, from),
     "",
-    "const port = settings.port ?? 3000;",
+    "const port = (process.env.PORT || settings.port) ?? 3000;",
+    "const server = createServer(handler).listen(port, () => console.log(`Expressive running at http://localhost:${port}/`));",
     "",
-    "createServer(handler).listen(port, () => console.log(`Expressive running at http://localhost:${port}/`));",
+    "const stop = () => {",
+    "  server.close(() => process.exit());",
+    "  setTimeout(() => server.closeAllConnections(), 5000).unref();",
+    "};",
+    "",
+    `process.once("SIGTERM", stop).once("SIGINT", stop);`,
     "",
   ].join("\n");
 }
