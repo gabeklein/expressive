@@ -393,7 +393,8 @@ describe("Models", () => {
     expect(await get()).toBe("new3");
   });
 
-  const FIRST = { "a.ts": `${MVC}import { Base, Other, other, data } from "./base";
+  const FIRST = { "a.ts": `#!/usr/bin/env node
+${MVC}import { Base, Other, other, data } from "./base";
     const list: number[] = [];
     const limits = { max: 1 };
     let total = 0;
@@ -408,7 +409,10 @@ describe("Models", () => {
     class Held extends Base {
       own = this.initial(); up = this.inherited(); away = Other.start(); live = other.start(); far = start();
       max = limits.max; list = [...list]; total = total; label = Local.label; data = data.n;
-      save = () => this.write();
+      save = () => this.write(); kind = this["named"]();
+      built: string; constructor(...args: any[]) { super(...args); this.built = this.build(); }
+      named() { return "kind"; }
+      build() { return "build"; }
       protected new() { this.write(); }
       initial() { return this.deep(); }
       deep() { return "deep"; }
@@ -425,6 +429,8 @@ describe("Models", () => {
 
   it.each([
     ["a.ts", `"deep"`, "own"],
+    ["a.ts", `"kind"`, "kind"],
+    ["a.ts", `"build"`, "built"],
     ["a.ts", `"local"`, "far"],
     ["a.ts", "max = 5", "max"],
     ["a.ts", "push(1)", "list"],
@@ -450,6 +456,15 @@ describe("Models", () => {
 
     await edit("a.ts", from, `"changed"`);
     expect((await load("a.ts")).held).toBe(held);
+  });
+
+  it("will keep one of a class held by a let, as a decorated one compiles to", async () => {
+    const { load, edit } = await app({ "a.ts": `${MVC}let A = class A extends Model { says() { return "old"; } }; export const a = A.new();` });
+    const { a } = await load("a.ts");
+
+    await edit("a.ts", "old", "new");
+    expect((await load("a.ts")).a).toBe(a);
+    expect(a.says()).toBe("new");
   });
 
   it("will compare data which holds itself", async () => {

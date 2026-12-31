@@ -538,10 +538,11 @@ function members(node: unknown, { members, own, calls }: Part) {
 
     while (from.object || from.callee) from = from.object || from.callee;
     if (from.name) calls.add(from.name);
-    if (computed) return;
 
-    members.add(property.name);
-    if (object.type === "ThisExpression" || object.type === "Super") own.add(property.name);
+    const name = computed ? property.value : property.name;
+
+    members.add(name);
+    if (object.type === "ThisExpression" || object.type === "Super") own.add(name);
   });
 }
 
@@ -606,7 +607,7 @@ export function serverHot(): Plugin {
       const declared = new Set<string>();
       const supers = new Map<string, Set<string>>();
       const classes: { name: string; type: Node; end: number }[] = [];
-      const add = <K>(to: Map<K, Part[]>, key: K, part: Part) => void to.set(key, [...(to.get(key) ?? []), part]);
+      const add = <K>(to: Map<K, Part[]>, key: K, part: Part) => void (to.get(key)?.push(part) ?? to.set(key, [part]));
       const part = (nodes: Node[]): Part => ({
         text: nodes.map(({ start, end }) => code.slice(start, end)).join("\n"),
         names: named(nodes),
@@ -621,13 +622,13 @@ export function serverHot(): Plugin {
         made.names.forEach(name => made.calls.add(name));
         return made;
       };
-      const declare = (name: string, type: Node, end?: number) => {
+      const enter = (name: string, type: Node, end?: number) => {
         const fields = part(makes(type));
 
         for (const member of type.body.body) {
           if (!member.computed && member.key) declared.add(member.key.name);
           if (carried(member)) add(methods, member.key.name, plainly(member.value));
-          else if (member.key?.name !== "new" && !FUNCTION.test(member.value?.type)) members(member, fields);
+          else if (member.kind === "constructor" || (member.key?.name !== "new" && !FUNCTION.test(member.value?.type))) members(member, fields);
         }
 
         members(type.superClass, fields);
@@ -643,25 +644,32 @@ export function serverHot(): Plugin {
         const node: Node = top.declaration ?? top;
 
         if (node.type === "ClassDeclaration") {
-          if (node.id) declare(node.id.name, node, top.end);
+          if (node.id) enter(node.id.name, node, top.end);
           continue;
         }
 
         if (node.type === "FunctionDeclaration" && node.id) add(parts, node.id.name, plainly(node));
         else if (node.type === "VariableDeclaration")
           for (const one of node.declarations)
-            if (one.init?.type === "ClassExpression" && one.id.type === "Identifier") declare(one.id.name, one.init, node.kind === "const" ? undefined : top.end);
-            else for (const name of named(one.id)) add(parts, name, plainly(one));
+            if (one.init?.type === "ClassExpression" && one.id.type === "Identifier") enter(one.id.name, one.init, node.kind === "const" ? undefined : top.end);
+            else {
+              const made = plainly(one);
 
-        for (const name of assigned(node)) add(writes, name, plainly(node));
-        if (!TOP.test(top.type)) for (const name of handed(node)) add(hands, name, plainly(node));
+              for (const name of named(one.id)) add(parts, name, made);
+            }
+
+        const made = plainly(node);
+
+        for (const name of assigned(node)) add(writes, name, made);
+        if (!TOP.test(top.type)) for (const name of handed(node)) add(hands, name, made);
       }
 
       if (!classes.length) return;
 
       const about = (name: string) => (parts.has(name) || imports.has(name) ? [parts, writes, ...(supers.has(name) ? [] : [hands])].flatMap(each => each.get(name) ?? []) : []);
 
-      const edits: { start: number; end: number; text: string }[] = [{ start: 0, end: 0, text: `let ${classes.map(({ name }) => `__kept_${name}`)};` }];
+      const first = /^(#!.*\n)?/.exec(code)![0].length;
+      const edits: { start: number; end: number; text: string }[] = [{ start: first, end: first, text: `let ${classes.map(({ name }) => `__kept_${name}`)};` }];
 
       for (const { name, type, end } of classes) {
         const used = new Set([name]);

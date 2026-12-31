@@ -97,7 +97,7 @@ A save runs that file again and the files importing it. Variables and static fie
 
 A Model starts over - destroyed, then made again - when:
 
-- its fields, constructor or `new()` changed, or what a field reads did - a value, a method it calls for one, a statement changing that value. A function or `import *` from a file that ran again counts as changed;
+- its fields, constructor or `new()` changed, or what a field reads did - a value, a method it names even in a callback, a statement changing that value. Methods match by name, and any edit to the file of an imported class counts where a field calls one of its methods. A function or `import *` from a file that ran again counts as changed;
 - it holds an instance of a class that started over, in a field or an array, plain object, `Map` or `Set` there. Its file runs again for it. A holder keeping it in anything else goes on with a destroyed one;
 - its arguments changed, or include a function;
 - its file runs again and its class has `#private` members, is a `const X = class` or an unnamed default export, or imports in a cycle with another file.

@@ -1608,6 +1608,10 @@ export * from './tables';
 
 class Visits extends Model {
   count = 0;
+
+  mark() {
+    return 'first';
+  }
 }
 
 export const visits = Visits.new();
@@ -1626,7 +1630,7 @@ export const GET = async () => {
   const [name] = await Query(where => (where(Post).author as any).name);
   const { author } = await Post.get(1);
 
-  const answer = [name, author.greet(), author instanceof User, Object.keys(author.columns).join('+'), inserted.length, label].join();
+  const answer = [name, author.greet(), author instanceof User, Object.keys(author.columns).join('+'), inserted.length, label, visits.mark()].join();
 
   return [answer, await Post.count(), ++visits.count].join(' ');
 };
@@ -1654,13 +1658,14 @@ export const GET = async () => {
   let edited = 'nothing';
   let reply = '';
   let served = 0;
+  let lost = '';
 
   const answers = async (expected: string) => {
     const response = await fetch(`http://127.0.0.1:${port}/api/posts`);
     const [status, answer, ...counts] = (reply = `${response.status} ${await response.text()}`).split(' ');
 
     if (`${status} ${answer}` != `200 ${expected}`) return false;
-    if (counts.some(count => Number(count) <= served)) throw new Error(`rows or a Model started over after ${served} requests`);
+    if (counts.some(count => Number(count) <= served)) lost ||= edited;
 
     served = Math.min(...counts.map(Number));
     return true;
@@ -1674,14 +1679,18 @@ export const GET = async () => {
   };
 
   try {
-    if (!(await answers('ada,old,true,id+name,1,one'))) throw new Error('no answer');
+    if (!(await answers('ada,old,true,id+name,1,one,first'))) throw new Error('no answer');
 
-    await edit('a method', 'api/tables.ts', "'old'", "'new'", 'ada,new,true,id+name,1,one');
-    await edit('a field', 'api/tables.ts', 'name = str();', 'name = str();\n  bio = str(null);', 'ada,new,true,id+name+bio,1,one');
-    await edit('another module', 'api/label.ts', 'one', 'two', 'ada,new,true,id+name+bio,1,two');
+    await edit('a method', 'api/tables.ts', "'old'", "'new'", 'ada,new,true,id+name,1,one,first');
+    await edit('a field', 'api/tables.ts', 'name = str();', 'name = str();\n  bio = str(null);', 'ada,new,true,id+name+bio,1,one,first');
+    await edit('another module', 'api/label.ts', 'one', 'two', 'ada,new,true,id+name+bio,1,two,first');
+
+    await edit("a Model's method", 'api/visits.ts', 'first', 'second', 'ada,new,true,id+name+bio,1,two,second');
+
+    if (lost) throw new Error(`rows or a Model started over after ${lost}`);
 
     ok = true;
-    console.log('PASS [server] api/ tables edited apart from their connection - a method, a field and another module, a relation queried and a hook run once after each, with every row and an unrelated Model kept');
+    console.log('PASS [server] api/ tables edited apart from their connection - a method, a field, another module and a Model, a relation queried and a hook run once after each, with every row and the Model kept');
   } catch (error) {
     console.log(`FAIL [server] api/ tables, ${edited} edited - ${error instanceof Error ? error.message : error}, last reply: ${reply}`);
   } finally {
