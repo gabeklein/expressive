@@ -1,6 +1,7 @@
 /** Parts of the site with a home page and docs of their own - one folder of `app/` each. */
 export const SECTIONS = [
-  { to: '/mvc', label: 'MVC', about: 'State and components as classes' }
+  { to: '/mvc', label: 'MVC', about: 'State and components as classes' },
+  { to: '/react', label: 'React', about: 'The same classes, in a React app' }
 ];
 
 /** Without the slash a static host adds to a folder. */

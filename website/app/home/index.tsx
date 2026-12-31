@@ -92,7 +92,7 @@ export default function Home() {
           note={
             <>
               Already have a React app?{' '}
-              <Link to="/mvc">Bring just the classes.</Link>
+              <Link to="/react">Bring just the classes.</Link>
             </>
           }
           facts={[
@@ -144,7 +144,7 @@ export default function Home() {
               about: 'Pages, server calls and a build, from one install'
             },
             {
-              to: '/mvc',
+              to: '/react',
               label: 'State for React',
               about: 'One feature at a time, in the app you already have'
             },
