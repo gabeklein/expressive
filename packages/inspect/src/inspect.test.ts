@@ -330,6 +330,23 @@ describe('set', () => {
     expect(parent.lookup.get('k')).toBe(parent.child);
   });
 
+  it('will add a property to a plain object', () => {
+    class Form extends Model {
+      values: Record<string, string> = {};
+    }
+
+    const form = Form.new();
+    assign('Form.values.email', 'a@b.c');
+    expect(form.values).toEqual({ email: 'a@b.c' });
+  });
+
+  it('will not create a key the instance lacks', () => {
+    const parent = Parent.new();
+    expect(() => assign('Parent.nope', 1)).toThrow(`No nope on ${parent}.`);
+    expect(() => assign('Parent.child.nope', 1)).toThrow(`No nope on ${parent.child}.`);
+    expect('nope' in parent).toBe(false);
+  });
+
   it('will throw for unknown targets', () => {
     Parent.new();
     expect(() => assign('Nope.title', 1)).toThrow('No model at Nope.title.');
@@ -346,6 +363,31 @@ describe('call', () => {
     expect(await call('Parent.rename', 'called')).toBe('called');
     expect(parent.title).toBe('called');
     expect(await call('Parent.later')).toBe(42);
+  });
+
+  it('will call through an owner path', async () => {
+    class Row extends Model {
+      count = 0;
+
+      add(by: number) {
+        return (this.count += by);
+      }
+    }
+
+    class Table extends Model {
+      first = new Row();
+      byKey = map<string, Row>();
+    }
+
+    const table = Table.new();
+    const other = Row.new();
+    table.byKey.set('b', other);
+
+    expect(await call('Table.first.add', 2)).toBe(2);
+    expect(await call(`${table}.byKey.b.add`, 3)).toBe(3);
+    expect([table.first.count, other.count]).toEqual([2, 3]);
+    await expect(call('Table.first.nope')).rejects.toThrow('No method at Table.first.nope.');
+    await expect(call('Table.first.count.toFixed')).rejects.toThrow('No method at Table.first.count.toFixed.');
   });
 
   it('will throw for non-methods', async () => {

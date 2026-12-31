@@ -18,15 +18,21 @@ export function entries(state: Model): Map<string, unknown> {
   return new Map(state);
 }
 
-/** Walk `path` without triggering getters, factories, or suspense. */
-export function walk(value: unknown, path?: string): unknown {
+/** Throw unless `state` has `key` - stored, uncomputed or a method. */
+export function known(state: Model, key: string) {
+  if (!(key in state)) throw new Error(`No ${key} on ${state}.`);
+}
+
+/** Walk `path` without triggering getters, factories, or suspense; `strict` throws for a key an instance lacks. */
+export function walk(value: unknown, path?: string, strict?: boolean): unknown {
   if (!path) return value;
   let cur: unknown = value;
   for (const part of path.split('.')) {
     if (cur == null || typeof cur !== 'object') return undefined;
-    if (cur instanceof Model)
+    if (cur instanceof Model) {
+      if (strict) known(cur, part);
       cur = part[0] == '_' ? Object.getOwnPropertyDescriptor(cur, part)?.get?.() : entries(cur).get(part);
-    else if (cur instanceof Map) cur = cur.get(part);
+    } else if (cur instanceof Map) cur = cur.get(part);
     else cur = (cur as Record<string, unknown>)[part];
   }
   return cur;

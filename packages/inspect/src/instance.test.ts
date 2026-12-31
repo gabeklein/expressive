@@ -163,6 +163,53 @@ describe('type labels', () => {
     expect(rows[0].site).toContain('at ');
   });
 
+  it('will start a site at the class, without library frames', () => {
+    class Base extends Model {
+      value = 1;
+    }
+
+    class Leaf extends Base {
+      extra = 1;
+    }
+
+    class Owner extends Model {
+      leaf = new Leaf();
+    }
+
+    const owner = Owner.new();
+    const [leaf] = models().filter((row) => row.id === String(owner.leaf));
+    const rows = leaf.site.split('\n');
+
+    expect(rows[0]).toMatch(/new Leaf .*instance\.test\.ts/);
+    expect(rows[1]).toMatch(/Owner.*instance\.test\.ts/);
+    expect(leaf.site).not.toContain('node_modules');
+  });
+
+  it.each([
+    ['only the constructor of a library class', 'Library', '    at new Library (/node_modules/lib/index.js:1:1)'],
+    [
+      'every frame where none names the class',
+      'Other',
+      '    at new Library (/node_modules/lib/index.js:1:1)\n    at render (/node_modules/react/index.js:1:1)'
+    ]
+  ])('will keep %s', (_, name, site) => {
+    const { prepareStackTrace } = Error;
+
+    class Library extends Model {}
+
+    Object.defineProperty(Library, 'name', { value: name });
+    Error.prepareStackTrace = () =>
+      'Error\n    at new Library (/node_modules/lib/index.js:1:1)\n    at render (/node_modules/react/index.js:1:1)';
+
+    try {
+      Library.new();
+    } finally {
+      Error.prepareStackTrace = prepareStackTrace;
+    }
+
+    expect(models()[0].site).toBe(site);
+  });
+
   it('will prefer an explicit label, then a resolved name, then a readable class name', () => {
     const T = anonymous();
     T.new();
