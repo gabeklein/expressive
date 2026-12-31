@@ -174,6 +174,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   const listening: Stop[] = [];
 
   let reloads = 0;
+  let turns = 0;
 
   /** Out of any request, so that what a module loaded during one makes outlives it. */
   const outside = AsyncLocalStorage.snapshot();
@@ -530,6 +531,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     const count = await queued(() => drop([...modules.map(({ id }) => id!), ...broken]));
 
     if (!count) return;
+
+    const turn = ++turns;
+
     if (type === "delete") forget(file);
 
     try {
@@ -539,6 +543,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     } catch (error) {
       tried.clear();
       if (overtaken.delete(error)) return;
+
+      await queue;
+      if (turn !== turns) return;
 
       return logger.error(`${at} changed, and the server's code no longer runs. What it held stays. ${(error as Error).stack}`, { timestamp: true });
     }

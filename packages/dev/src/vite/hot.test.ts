@@ -658,6 +658,26 @@ ${MVC}import { Base, Other, other, data } from "./base";
     expect((await load("inst.ts")).bi.n).toBe(2);
   });
 
+  it("will leave it to the later of two saves to report, where one fails as the other begins", async () => {
+    const { load, write, emit, logs } = await app({ "a.ts": `export const n = 1;`, "b.ts": `import { n } from "./a"; import { hold } from "./hold"; await hold(n); export {};`, "hold.ts": `export const hold = (n: number) => globalThis.hold?.(n);` });
+
+    await load("b.ts");
+    done.push(() => delete (globalThis as any).hold);
+    (globalThis as any).hold = async (n: number) => {
+      if (n !== 2) return;
+
+      write("a.ts", `export const n = 3;`);
+      emit("a.ts");
+      await new Promise(resolve => setTimeout(resolve, 100));
+      throw new Error("bad");
+    };
+
+    write("a.ts", `export const n = 2;`);
+    emit("a.ts");
+    await vi.waitFor(() => expect(logs.length).toBeGreaterThan(0));
+    expect(logs).toEqual([expect.stringMatching(/^ran again a.ts with 1 importing it/)]);
+  });
+
   it("will keep a file a computed import reaches, through an edit to that and what else imported it", async () => {
     const { load, edit } = await app({
       "a.ts": `import "./count"; export const name = "./count.ts"; export const get = () => import(/* @vite-ignore */ name); export const n = 1;`,
