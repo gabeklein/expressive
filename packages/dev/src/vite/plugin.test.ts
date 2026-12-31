@@ -307,7 +307,7 @@ describe("vite host", () => {
     await build(config(clientBuild));
     const out: any = await build(config(serverBuild));
 
-    expect((Array.isArray(out) ? out[0] : out).output.map((o: any) => o.fileName)).toEqual(["index.js"]);
+    expect((Array.isArray(out) ? out[0] : out).output.map((o: any) => o.fileName)).toEqual(["index.js", "package.json"]);
   });
 
   it("will not build the node service before the client", async () => {
@@ -1480,6 +1480,16 @@ describe("vite host", () => {
     expect(await (await app.fetch(new Request("http://localhost/name"))).json()).toBe("node");
     expect(readFileSync(join(root, "dist/server/index.js"), "utf8")).toContain('export default (await import("./app.js")).default;');
     vi.unstubAllEnvs();
+  });
+
+  it("will run the built server in a CommonJS project", async () => {
+    const root = project({ "package.json": `{ "type": "commonjs" }`, "index.ts": `export default { target: "fetch" };`, "server.ts": `import app from "@expressive/dev/fetch"; console.log(typeof app.fetch);`, "api/(hi).ts": "export const GET = () => 1;" });
+    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: SOURCES, environments: { ssr: { resolve: { noExternal: true as const } } } });
+
+    await build(quiet(clientBuild(root)));
+    await build(quiet(serverBuild(root)));
+
+    expect(execFileSync(process.execPath, [join(root, "dist/server/index.js")], { encoding: "utf8" })).toBe("function\n");
   });
 
   it("will find the node runtime beside the plugin, else name what is missing", () => {

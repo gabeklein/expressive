@@ -79,7 +79,7 @@ it("will not read pages in memory, without any, or for a platform with nothing t
 it("will bundle the prerender entry as one module", () => {
   expect(prerenderBuild("/app", "/app/dist/.prerender")).toMatchObject({
     root: "/app",
-    build: { outDir: "/app/dist/.prerender", rollupOptions: { input: "/.expressive/prerender.tsx", output: { entryFileNames: "prerender.js", codeSplitting: false } } },
+    build: { outDir: "/app/dist/.prerender", rollupOptions: { input: "/.expressive/prerender.tsx", output: { entryFileNames: "prerender.mjs", codeSplitting: false } } },
   });
   expect((prerenderBuild("/app", "/out").build!.rollupOptions!.output as any).assetFileNames).toBeUndefined();
   expect(prerenderBuild("/app", "/out", { pretty: true }).build!.rollupOptions!.output).toMatchObject({ assetFileNames: "[name].[ext]" });
