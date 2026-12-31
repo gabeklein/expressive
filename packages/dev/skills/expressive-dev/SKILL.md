@@ -106,7 +106,7 @@ The terminal names what started over.
 
 - Keep state in a Model - a `Map` or variable at a file's top level starts over with it, and so does `new X()`.
 - Return cleanup from `new()`. A timer or socket outside a Model stops with `import.meta.hot?.dispose(() => clearInterval(timer))`.
-- An edit to a table's fields makes its connection again. Rows stay in `Memory`, SQLite files and database servers; in-memory SQLite and PGlite start empty. A SQL transaction open at that moment fails.
+- An edit to a table's fields makes its connection again. Rows stay in `Memory`, SQLite files and database servers; in-memory SQLite and PGlite start empty. A transaction open at that moment fails and rolls back.
 - While a file fails to run, routes using it fail and all state stays.
 - A change to `.env` or the Vite config restarts the server, state included; an installed package needs that done by hand. `server.hmr: false` in a Vite config turns all of this off.
 
