@@ -166,8 +166,13 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
     return reply;
   };
 
-  const chain = (at: number): Promise<Response> =>
-    at < active.length ? layer(() => active[at].run!.call(thisOf(active[at].params)), () => chain(at + 1), { params: active[at].params, dev }) : last();
+  const chain = (at: number): Promise<Response> => {
+    if (at === active.length) return last();
+
+    const { run, route, params } = active[at];
+
+    return layer(named(route, () => run!.call(thisOf(params))), () => chain(at + 1), { params, dev });
+  };
 
   return within(request, [], () => chain(0));
 }
@@ -184,6 +189,9 @@ const bound = (fn: Function) =>
   function (...args: unknown[]) {
     return fn.apply(thisOf(Current.get().params), args);
   };
+
+/** `run` named for its module, as an error calls it. */
+const named = <T extends Function>({ name }: ApiRoute, run: T) => Object.defineProperty(run, "name", { value: name });
 
 /** A path segment decoded - as written when it isn't valid. */
 export const decoded = (segment: string) => {
@@ -284,7 +292,7 @@ export async function callApi(request: Request, api: Api, dev: boolean): Promise
       const gate = routes.find(route => route.kind === "gate" && same(route.path, pattern.map(decoded)));
       const run = gate && ((await gate.load()).default as () => unknown);
 
-      if (run) return bound(run) as () => unknown;
+      if (run) return named(gate, bound(run));
     };
 
     return await dispatch(request, () => endpoints, dev, gates, skip);

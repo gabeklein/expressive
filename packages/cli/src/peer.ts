@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 const LOCKS: [string, string][] = [
   ['bun.lock', 'bun add -d'],
@@ -16,22 +16,31 @@ function* upward(from: string) {
   }
 }
 
-function origins() {
+/** Folders whose `node_modules` to search - from the working directory upward, then beside the running script. */
+function places() {
   const script = process.argv[1];
   const found = [process.cwd()];
 
   if (script && existsSync(script)) found.push(dirname(realpathSync(script)));
 
-  return found;
+  return [...new Set(found.flatMap((origin) => [...upward(origin)]))];
+}
+
+/** Which of the places searched has `pkg`, 0 nearest - the copy holding `file`, if given - or `Infinity` for none. */
+function distance(pkg: string, file?: string) {
+  const index = places().findIndex((dir) => {
+    const at = join(dir, 'node_modules', pkg);
+
+    return existsSync(join(at, 'package.json')) && (!file || file.startsWith(realpathSync(at) + sep));
+  });
+
+  return index < 0 ? Infinity : index;
 }
 
 function locate(pkg: string) {
-  for (const origin of origins())
-    for (const dir of upward(origin)) {
-      const at = join(dir, 'node_modules', pkg);
+  const dir = places()[distance(pkg)];
 
-      if (existsSync(join(at, 'package.json'))) return at;
-    }
+  return dir && join(dir, 'node_modules', pkg);
 }
 
 const manifest = (at: string) => JSON.parse(readFileSync(join(at, 'package.json'), 'utf8'));
@@ -89,22 +98,21 @@ function discover(filter: RegExp, name: string) {
   const found: string[] = [];
   const seen = new Set<string>();
 
-  for (const origin of origins())
-    for (const dir of upward(origin)) {
-      if (basename(dir) == '.pnpm') continue;
+  for (const dir of places()) {
+    if (basename(dir) == '.pnpm') continue;
 
-      for (const [pkg, at] of listing(join(dir, 'node_modules'))) {
-        filter.lastIndex = 0;
+    for (const [pkg, at] of listing(join(dir, 'node_modules'))) {
+      filter.lastIndex = 0;
 
-        if (seen.has(pkg) || !filter.test(pkg)) continue;
+      if (seen.has(pkg) || !filter.test(pkg)) continue;
 
-        seen.add(pkg);
+      seen.add(pkg);
 
-        try {
-          if (binOf(pkg, manifest(at).bin, name)) found.push(pkg);
-        } catch {}
-      }
+      try {
+        if (binOf(pkg, manifest(at).bin, name)) found.push(pkg);
+      } catch {}
     }
+  }
 
   return found;
 }
@@ -125,4 +133,4 @@ function described(pkg: string) {
   return at && (manifest(at).description as string | undefined);
 }
 
-export { described, discover, install, locate, owner, peer, unscoped };
+export { described, discover, distance, install, locate, owner, peer, unscoped };

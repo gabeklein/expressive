@@ -185,6 +185,24 @@ describe('Route', () => {
       go.mockRestore();
     });
 
+    it.each(['a b', 'a/b', 'a?b=1', 'a#b', '50%', '%41', 'café', ':id', '...'])('will read back a param set to %s', async (id) => {
+      const leaf = leafAt('/document/123', '/document/:id');
+      await act(async () => leaf.go({ id }));
+      expect(leaf.match).toEqual({ id });
+    });
+
+    it.each(['', '.', '..'])('will throw for a param a URL drops: "%s"', (id) => {
+      const leaf = leafAt('/document/123', '/document/:id');
+      expect(() => leaf.go({ id })).toThrow(`Route "/document/:id" cannot set param "id" to "${id}" - a URL drops an empty, "." or ".." segment.`);
+      expect(window.location.pathname).toBe('/document/123');
+    });
+
+    it('will leave params it does not set as written', async () => {
+      const leaf = leafAt('/a/x:y/%ZZ/1', '/a/:one/:two/:three');
+      await act(async () => leaf.go({ three: '2' }));
+      expect(window.location.pathname).toBe('/a/x:y/%ZZ/2');
+    });
+
     it('will replace history on a param swap with replace', async () => {
       const leaf = leafAt('/document/123', '/document/:id');
       const before = window.history.length;

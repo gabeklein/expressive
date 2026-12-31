@@ -7,7 +7,7 @@
 | Construction | `new Timer()`       | Listeners registered, nothing activated. Home context claimable.              |      NO      |
 | Activation   | `Model.new()`       | Properties managed, constructor args run, `new()` hook runs                   |     YES      |
 | Operation    | Property assignment | Batched updates via `queueMicrotask()`, effects re-run                        |     YES      |
-| Destruction  | `state.set(null)`   | Children destroyed first, listeners called, dispatch stops                    |  DESTROYED   |
+| Destruction  | `state.set(null)`   | Dispatch stops, cleanups run, children destroyed before `new()` cleanup       |  DESTROYED   |
 
 > Use `Model.new()` for a root instance. Bare `new` constructs without activating: use it for a child instance declared on another instance, which adopts and activates it, or to wrap an instance in `new Context(state)` before activation ([context.md](context.md)). Either way it must activate before the end of the tick - one that does not warns; `set(null)` releases an instance you decide against.
 
@@ -58,7 +58,7 @@ settle     release children → ready handlers → parked effects replay
 
 `new()` is a typed optional member of `Model` (`protected new?(): void | (() => void) | Promise<void>`), not name-based detection - editors autocomplete it, its signature is checked, and `override` catches a misspelling. Same for `catch()` on `Component`.
 
-> **`new()` runs on the server.** It is part of activation, so it fires wherever the instance is constructed - including during `renderToString`. Its teardown waits for the request to end - when the caller pops the root's context, or at garbage collection (`expressive-react/react.md`) - so a resource opened in `new()` - socket, subscription, file handle - outlives the response. Anything touching `window`, timers or subscriptions belongs in an effect declared in `new()` - a host holds it until the owning component commits (`expressive-react/react.md`), so it never runs on the server.
+> **`new()` runs on the server.** It is part of activation, so it fires wherever the instance is constructed - including during `renderToString`. Its teardown waits for the caller to pop the root's context, and is not guaranteed to run otherwise (`expressive-react/react.md`) - so a resource opened in `new()` - socket, subscription, file handle - outlives the response. Anything touching `window`, timers or subscriptions belongs in an effect declared in `new()` - a host holds it until the owning component commits (`expressive-react/react.md`), so it never runs on the server.
 
 > **`new()` is for consumers and own-state.** Avoid it in reusable classes meant to be subclassed: it's an ordinary method, so a subclass defining its own `new()` silently replaces yours. For internal init in a shippable base class, pass a trailing init callback to `super` - same phase as `new()`, but can't be clobbered:
 >
@@ -102,13 +102,14 @@ const test = Test.new(
 
 `state.set(null)` triggers, in order:
 
-1. **Children destroyed first** - owned child instances, recursively
-2. **Listeners notified** - destruction event dispatched
-3. **Effect cleanups run** - called with `null`
-4. **`new()` cleanup called**
-5. **Dispatch stops** - no further events or effects
+1. **Dispatch stops** - no further events or effects
+2. **Cleanups of effects created in args and `new()`** - called with `null`
+3. **Field cleanups** - `set` and `ref` callbacks, `def`'s `destroy`
+4. **Children destroyed** - owned child instances, recursively
+5. **Cleanups returned by args and `new()`**
+6. **Effects and listeners added since**
 
-Children always go before parents; nested contexts destroy inner-to-outer. A cleanup returned from `get(Model, callback, true)` runs for each owned child as it goes ([get.md](get.md#owner)).
+Nested contexts destroy inner-to-outer. A cleanup returned from `get(Model, callback, true)` runs for each owned child as it goes ([get.md](get.md#owner)).
 
 Afterward:
 

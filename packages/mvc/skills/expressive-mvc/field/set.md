@@ -45,7 +45,7 @@ class FormState extends Model {
 
   query = set('', (value) => {
     const timer = setTimeout(() => search(value), 300);
-    return () => clearTimeout(timer); // cleanup on next update
+    return () => clearTimeout(timer); // cleanup on next update or destroy
   });
 }
 ```
@@ -56,7 +56,7 @@ Callback runs on every assignment:
 | ------------------- | ------------------------------------------ |
 | throws `false`      | reject - value unchanged, no event         |
 | throws `true`       | accept silently - value changes, no event  |
-| returns a function  | cleanup, called on next update with the new value |
+| returns a function  | cleanup, called on next update with the new value, or with `null` on destroy |
 | returns a promise   | ignored                                    |
 | throws an error     | rethrown to the caller                     |
 

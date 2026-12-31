@@ -1,14 +1,15 @@
 import { Context, Model } from '@expressive/mvc';
-import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
-import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { ambient, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { daily, daylong } from './day';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
-import { type Moment } from './query/Value';
+import { type Expression, type Moment } from './query/Value';
+import { given, held, narrow, type Order, type Source } from './list';
 import type { Many } from './many';
-import { buildConstraints, desc, distinct, equal, Where, within } from './where';
+import { buildConstraints, desc, distinct, equal, ordered, orders, Where, whole, within } from './where';
 
 export type Stored<V> =
   unknown extends V ? true :
@@ -197,6 +198,7 @@ declare namespace Type {
    * A condition or ordering at the driver - `[column, op, value?]`.
    *
    * `op` is a comparison, `IS NULL`, `IS NOT NULL`, `asc` or `desc`.
+   * Under `OR` the column is empty and the value is lists of conditions - a row matching all of any one list matches.
    */
   type Constraint = [
     field: string,
@@ -208,11 +210,16 @@ declare namespace Type {
   type Connection = import('./Connection').Connection.Ready;
 
   /**
-   * What a rule resolves to - `true` for every row, a filter for the rows matching it, falsy for none.
+   * What a rule resolves to - `true` for every row, a filter for the rows matching it, a list for the rows any of it allows, falsy for none.
    *
    * A filter with no condition, or holding an `undefined` value, is for none. A relation matched by an object without an id fails the request.
+   *
+   * @example
+   * const rule: Type.Rule<Note> = [{ owner: user }, { shared: true }];
    */
-  type Rule<T extends Type = Type> = boolean | Filter<T> | null | undefined;
+  type Rule<T extends Type = Type> = Allowed<T> | readonly Allowed<T>[];
+
+  type Allowed<T extends Type> = boolean | Filter<T> | null | undefined | 0 | "";
 
   /** Model's lifecycle stages, with hooks for a class's rows - registered with `on`. */
   interface On<T extends Type = Type> extends Model.On<T> {
@@ -292,7 +299,6 @@ let DETACHED: Connection | undefined;
 const HANDLED = new WeakMap<Type, unknown>();
 const AWAITED = new WeakSet<Type>();
 const PENDING = new WeakSet<Type>();
-const FRESH = 1000;
 
 let written = 0;
 
@@ -579,6 +585,7 @@ abstract class Type extends Model {
   /**
    * What `JSON.stringify` and a server function's reply send for this entity - its `columns`, less any a client can't read, an empty one as `null`.
    *
+   * A calendar day goes as `YYYY-MM-DD`.
    * Leaves out a column marked `internal` or `{ read: false }`; a key is always sent. Override it to send more or less.
    */
   toJSON(): object {
@@ -589,7 +596,7 @@ abstract class Type extends Model {
       const field = fields.get(key)!;
 
       return field.read || key == "id" || parts.includes(field);
-    }).map(([key, value]) => [key, value ?? null]));
+    }).map(([key, value]) => [key, (daylong(fields.get(key)!) ? daily(value) : value) ?? null]));
   }
 
   /** Runs before `delete()` removes the row - a throw cancels it. Not called by the static `delete`. */
@@ -713,8 +720,8 @@ abstract class Type extends Model {
    * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
    *
    * Undeclared, writes are refused. Inheritance, timing, typing and assigning are as for `read`.
-   * An insert is refused unless the row it would write matches the filter - nothing is filled.
-   * An update may write a property the filter names only with a value matching it.
+   * An insert is refused unless the row it would write matches the filter, or one of a list - nothing is filled.
+   * An update may write a property the filter names only with a value matching it, and must leave the row inside the rule.
    * An upsert that updates on conflict is asked for `"update"` as well.
    */
   protected static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
@@ -953,14 +960,12 @@ abstract class Type extends Model {
     where: (F & Type.Filter<T>) | true,
     limit?: number
   ): Type.List<T, Fills<F>> & PromiseLike<Type.List<T, Fills<F>>> {
-    return held(this, given(this, where), limit);
+    return held(source(this), given(this, where), limit);
   }
 
   /** Count rows matching a filter - the whole table when omitted. */
   static async count<T extends Type>(this: Type.Class<T>, where: Type.Filter<T> = {}): Promise<number> {
-    const constraints = await conditions(this, where, true);
-
-    return await matching(this, constraints);
+    return await tally(this, within(this, where));
   }
 
   /** The live entity matching a filter - `undefined` when `expect` is false and none matches. */
@@ -972,6 +977,7 @@ abstract class Type extends Model {
    *
    * Loads as `load(where, 1)` does - a loaded entity settles the fetched row and is returned as is.
    * Without a filter, the newest by the class's default order; a class without one throws. Use `get(id)` for an id.
+   * A filter holding `undefined` throws, where `where` and `query` would drop the condition.
    *
    * @example
    * const admin = await User.one({ role: "admin" });
@@ -985,6 +991,9 @@ abstract class Type extends Model {
 
     if (where !== undefined && !isQuery(where))
       throw new Error(`${this.name}.one() takes a filter - use get(id) for an id.`);
+
+    within(this, where);
+    whole(this.name, where);
 
     if (!(where = newest(this, where)))
       throw new Error(`${this.name}.one() needs a filter - it has no created() column or incrementing id to order by.`);
@@ -1054,6 +1063,7 @@ abstract class Type extends Model {
    * Runs as `Remote.handle` does - validation, rules, hooks. A class with neither `read` nor `write` is refused; any other shares every stored property its column doesn't keep back.
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
+   * `{ op: "count" }` answers how many rows a filter matches, where `read` covers them.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule.
    * A query names any class of the connection and a relation leads to its own, each by that class's `read` and `write` alone - no gate runs for it, and no client need import it.
    * Neither reaches one with its own `server` - requests to that class go only to the function it returned.
@@ -1133,27 +1143,8 @@ async function select(
   else if (!Array.isArray(from))
     constraints.push(...ordering(type, constraints));
 
-  for (let [key, op, value] of constraints) {
-    const field = type.fields.get(key)!;
-
-    if (field.parts) {
-      if (op != "=" && op != "asc" && op != "desc")
-        throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
-
-      const parts = locate(type, value) as unknown[];
-
-      for (const [i, part] of field.parts.entries())
-        query.push([part.column, op, op == "=" ? await part.set(parts[i], true) : undefined]);
-    }
-    else {
-      if (BARE.has(op))
-        value = undefined;
-      else if (!op.includes("LIKE"))
-        [op, value] = await resolved(field, op, value);
-
-      query.push([field.column, op, value]);
-    }
-  }
+  for (const constraint of constraints)
+    query.push(...await stored(type, constraint));
 
   register(type);
 
@@ -1162,6 +1153,34 @@ async function select(
   return connection.select(ref, query.filter(item => (
     !ordered(item) || !sorted.has(item[0]) && sorted.add(item[0])
   )), limit, offset);
+}
+
+/** A constraint by column, its values stored - a composite key as one per part. */
+async function stored(type: typeof Type, [key, op, value]: Type.Constraint): Promise<Type.Constraint[]> {
+  if (op == "OR")
+    return [["", op, await Promise.all((value as Type.Constraint[][]).map(async list => (
+      (await Promise.all(list.map(item => stored(type, item)))).flat()
+    )))]];
+
+  const field = type.fields.get(key)!;
+
+  if (field.parts) {
+    if (op != "=" && op != "asc" && op != "desc")
+      throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
+
+    const parts = locate(type, value) as unknown[];
+
+    return Promise.all(field.parts.map(async (part, i): Promise<Type.Constraint> => (
+      [part.column, op, op == "=" ? await part.set(parts[i], true) : undefined]
+    )));
+  }
+
+  if (BARE.has(op))
+    value = undefined;
+  else if (!op.includes("LIKE"))
+    [op, value] = await resolved(field, op, value);
+
+  return [[field.column, op, value]];
 }
 
 /** A condition with its values stored - one naming a related row that doesn't exist matches nothing. */
@@ -1180,15 +1199,6 @@ async function resolved(field: Field, op: string, value: unknown): Promise<[op: 
 }
 
 const BARE = new Set(["asc", "desc", "IS NULL", "IS NOT NULL"]);
-
-const ordered = ([, op]: Type.Constraint) => op == "asc" || op == "desc";
-
-/** The orders among constraints, less those of a column they fix to one value. */
-function orders(constraints: Type.Constraint[]) {
-  const fixed = new Set(constraints.filter(([, op]) => op == "=" || op == "IS NULL").map(([key]) => key));
-
-  return constraints.filter(constraint => ordered(constraint) && !fixed.has(constraint[0]));
-}
 
 /** The class's own order, unless the constraints give one. */
 function ordering(type: typeof Type, constraints: Type.Constraint[]): Type.Constraint[] {
@@ -1213,58 +1223,6 @@ interface Cursor {
 interface Batch<T extends Type> {
   rows: Type.Columns<T>[];
   next: Cursor;
-}
-
-const plain = (value: unknown) =>
-  value !== null && !Array.isArray(value) && !(value instanceof Where && (value.op != "=" || value.skip));
-
-function narrow(own: Type.Filter<any> = {}, more?: Type.Filter<any>): Record<string, any> {
-  const merged = new Map<string, any>(Object.entries(more || {}));
-
-  for (const key of Object.keys(own)) {
-    const value = own[key];
-    const extra = merged.get(key);
-
-    merged.set(key, value === undefined ? extra : extra === undefined || plain(value) ? value : [value, extra].flat());
-  }
-
-  return Object.fromEntries(merged);
-}
-
-function equalities(type: typeof Type, where: Type.Filter<any>){
-  const filled: Record<string, unknown> = {};
-
-  for (const key of Object.keys(where)) {
-    let value = where[key] as unknown;
-
-    if (value === undefined || !plain(value))
-      continue;
-
-    if (value instanceof Where)
-      value = value.value;
-
-    if (value instanceof Type || typeof value != "object" || (value as { id?: unknown }).id != null || !("entity" in type.fields.get(key)!))
-      filled[key] = value;
-  }
-
-  return filled;
-}
-
-const identity = (value: unknown) =>
-  value instanceof Date ? value.getTime() :
-  value instanceof Object && "id" in value ? value.id :
-  value;
-
-function filled(type: typeof Type, where: Type.Filter<any>, data: Record<string, any>){
-  within(type, where);
-
-  const fixed = equalities(type, where);
-
-  for (const key in fixed)
-    if (data[key] !== undefined && identity(data[key]) !== identity(fixed[key]))
-      throw new Error(`${type.name}.insert() was given ${key}, which its filter sets to another value.`);
-
-  return { ...data, ...fixed };
 }
 
 function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, from: Cursor): Type.Query<T> {
@@ -1295,228 +1253,38 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
   return thenable(() => step(from).then(batch => batch.rows), members);
 }
 
-class Entities<T> extends Array<T> {
-  static get [Symbol.species](){
-    return Array;
-  }
+/** An order by property, a composite key as each of its parts. */
+function stepped(type: typeof Type, order: Type.Constraint[]){
+  return order.flatMap(([key, op]) => (type.fields.get(key)!.parts || [{ key }]).map(({ key }): Order => [key, op]));
 }
 
-const FOLLOWED = new FinalizationRegistry<Map<Type, () => unknown>>(stops => stops.forEach(stop => stop()));
+const SOURCES = new WeakMap<typeof Type, Source>();
 
-function given(type: typeof Type, where: unknown): Type.Filter<any> {
-  if (where === true)
-    return {};
+function source<T extends Type>(type: Type.Class<T>): Source<T> {
+  let found = SOURCES.get(type) as Source<T> | undefined;
 
-  if (!where)
-    throw new Error(`${type.name}.where() needs a filter - pass true for every row.`);
+  if (!found)
+    SOURCES.set(type, found = {
+      name: type.name,
+      load: (where, limit) => type.load(where, limit),
+      one: (where, expect) => type.one(where, expect as true),
+      count: where => type.count(where),
+      query: (where, limit, from) => scope(type, where, limit, from ? { after: from } : {}),
+      insert: values => (type.new as Function).call(type, values),
+      written: () => written,
+      related(key){
+        within(type, { [key]: undefined });
+        return "entity" in type.fields.get(key)!;
+      },
+      order(where, limit){
+        const constraints = within(type, where);
 
-  return where;
-}
-
-function shifted(list: unknown[], from: number){
-  for (let index = from; index <= list.length; index++)
-    event(list, String(index));
-
-  event(list, "length");
-}
-
-function follow(held: WeakRef<Type[]>, item: Type){
-  return listener(item, key => {
-    const list = held.deref();
-
-    if (!list)
-      return null;
-
-    const index = list.indexOf(item);
-
-    if (key === null) {
-      list.splice(index, 1);
-      shifted(list, index);
-    }
-    else if (typeof key == "string")
-      event(list, String(index));
-  });
-}
-
-function position(type: typeof Type, where: Type.Filter<any>, list: Record<string, any>[], item: Record<string, any>){
-  const constraints = within(type, where);
-  const order = orders([...constraints, ...ordering(type, constraints)]);
-
-  if (order.length != 1)
-    return 0;
-
-  const [key, op] = order[0];
-  const value = item[key];
-  const index = list.findIndex(({ [key]: other }) => op == "asc"
-    ? value != null && (other == null || other > value)
-    : value == null || other != null && other <= value);
-
-  return index < 0 ? list.length : index;
-}
-
-function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?: number, renews?: boolean): Type.List<T, any> & PromiseLike<Type.List<T, any>> {
-  const list = new Entities<T>();
-  const weak = new WeakRef<Type[]>(list);
-  const stops = new Map<Type, () => unknown>();
-  let ready = false;
-  let loaded = 0;
-  let due = false;
-  let renewing = false;
-  let pending: Promise<unknown> | undefined;
-
-  const add = (item: T, index: number) => {
-    list.splice(index, 0, item);
-    stops.set(item, follow(weak, item));
-  };
-
-  const signal = (key: string) => {
-    try {
-      event(list, key);
-    }
-    catch (error) {
-      console.error(error);
-    }
-  };
-
-  const renew = () => {
-    renewing = true;
-    pending = (async () => {
-      let items: T[];
-      let mark: number;
-
-      do {
-        mark = written;
-        items = await type.load(where, limit);
+        return stepped(type, orders([...constraints, ...(limit ? settled : ordering)(type, constraints)]));
       }
-      while (mark != written);
-
-      const before = [...list];
-      const found = new Set(items);
-
-      for (const item of before)
-        if (!found.has(item)) {
-          stops.get(item)!();
-          stops.delete(item);
-        }
-
-      list.length = 0;
-
-      for (const item of items)
-        if (stops.has(item))
-          list.push(item);
-        else
-          add(item, list.length);
-
-      if (before.length != items.length || items.some((item, index) => before[index] !== item)) {
-        for (let index = Math.max(before.length, items.length); index--;)
-          signal(String(index));
-
-        signal("length");
-      }
-    })().catch(() => {
-      const size = list.length;
-
-      stops.forEach(stop => stop());
-      stops.clear();
-      list.length = 0;
-      ready = false;
-      pending = undefined;
-
-      for (let index = size; index--;)
-        signal(String(index));
-
-      signal("length");
-    }).finally(() => {
-      renewing = false;
     });
-  };
 
-  const load = () => {
-    if (!pending) {
-      pending = type.load(where, limit).then(items => {
-        items.forEach(add);
-        ready = true;
-        loaded = Date.now();
-        return proxy;
-      }, error => {
-        pending = undefined;
-        throw error;
-      });
-      pending.catch(() => {});
-    }
-
-    return pending;
-  };
-
-  Object.defineProperties(list, {
-    where: {
-      value: (more: unknown, max = limit) => held(type, narrow(where, given(type, more)) as Type.Filter<T>, max)
-    },
-    query: {
-      value: (more?: Type.Filter<T>, max = limit, from?: Type.Columns<T>) =>
-        scope(type, narrow(where, more) as Type.Filter<T>, max, from ? { after: from } : {})
-    },
-    one: {
-      value: (more?: Type.Filter<T> | false, expect?: boolean) =>
-        type.one(narrow(where, more || undefined) as Type.Filter<T>, (more !== false && expect) as true)
-    },
-    count: {
-      value: (more?: Type.Filter<T>) => type.count(narrow(where, more) as Type.Filter<T>)
-    },
-    insert: {
-      value: async (entry: T | object) => {
-        const item: T = entry instanceof Type ? entry : await (type.new as Function).call(type, filled(type, where, entry));
-
-        await Promise.allSettled([pending]);
-
-        if (ready && !list.includes(item)) {
-          const index = position(type, where, list, item);
-
-          add(item, index);
-          shifted(list, index);
-        }
-
-        return item;
-      }
-    }
-  });
-
-  const { listeners } = observer(list, true);
-
-  if (renews)
-    listeners.set = function(key, value){
-      due ||= !this.size;
-      return Map.prototype.set.call(this, key, value);
-    };
-
-  FOLLOWED.register(list, stops);
-
-  const proxy: any = new Proxy(list, {
-    get(target, key, receiver){
-      if (key == "then")
-        return ready ? undefined : (done: any, failed: any) => load().then(done, failed);
-
-      if (key == "length" || typeof key == "string" && /^\d+$/.test(key)) {
-        if (!ready)
-          throw load();
-
-        if (due && listeners.size) {
-          due = false;
-
-          if (!renewing && Date.now() - loaded >= FRESH)
-            renew();
-        }
-      }
-
-      const value = Reflect.get(target, key, receiver);
-
-      return typeof key == "symbol" ? value : touch(receiver, key, value);
-    }
-  });
-
-  return proxy;
+  return found;
 }
-
 async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, { after }: Cursor){
   if (!after)
     return type["fetch"](where, limit);
@@ -1555,14 +1323,14 @@ async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> |
   return rows;
 }
 
-function newest(type: typeof Type, where?: Type.Filter<any>): Type.Filter<any> | undefined {
-  if (where && Object.values(where).some(value => value !== undefined))
+function newest(type: typeof Type, where: Type.Filter<any> = {}): Type.Filter<any> | undefined {
+  if (Object.keys(where).length)
     return where;
 
   const recent = Array.from(type.fields.values()).find(field => RECENT in field);
   const order = recent && { [recent.key]: desc(), id: desc() } || type.fields.get("id")!.increment && { id: desc() };
 
-  return order ? { ...order, ...where, ...order } : undefined;
+  return order || undefined;
 }
 
 function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
@@ -1730,13 +1498,21 @@ function isQuery(where: unknown): where is Type.Filter<any> {
   return typeof where == "object" && where !== null && !Array.isArray(where);
 }
 
-async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: boolean){
-  const constraints = within(type, where).filter(item => !ordered(item));
+async function conditions(type: typeof Type, where: Type.Filter<any>){
+  const constraints = await found(type, within(type, where));
 
-  if (!empty && !constraints.length)
+  if (!constraints.length)
     throw new Error(`${type.name} needs a condition to write by query.`);
 
-  return Promise.all(constraints.map(async ([key, op, value]): Promise<Type.Constraint> => {
+  return constraints;
+}
+
+/** Conditions with each relation matched by fields as the ids it finds. */
+function found(type: typeof Type, constraints: Type.Constraint[]): Promise<Type.Constraint[]> {
+  return Promise.all(constraints.filter(item => !ordered(item)).map(async ([key, op, value]): Promise<Type.Constraint> => {
+    if (op == "OR")
+      return [key, op, await Promise.all((value as Type.Constraint[][]).map(list => found(type, list)))];
+
     const field = type.fields.get(key)!;
 
     if ("entity" in field && value != null && !op.includes("LIKE"))
@@ -1746,12 +1522,19 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
   }));
 }
 
+async function tally(type: typeof Type, constraints: Type.Constraint[]): Promise<number> {
+  return matching(type, await found(type, constraints)) as unknown as Promise<number>;
+}
+
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){
   return Query(function(from){
     const self = from(type);
     const { fields } = this.tables.get(self)!;
 
-    for (const [key, op, value] of constraints) {
+    const where = ([key, op, value]: Type.Constraint): Expression[] => {
+      if (op == "OR")
+        return [this.andOr(...(value as Type.Constraint[][]).map(list => this.andOr(...list.flatMap(where))))];
+
       const field = fields.get(key)!;
 
       if (field.parts) {
@@ -1760,27 +1543,25 @@ function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verb
 
         const parts = locate(type, value) as unknown[];
 
-        field.parts.forEach((part, i) => this.where(fields.get(part.key)!, "=", parts[i]));
+        return field.parts.map((part, i) => this.where(fields.get(part.key)!, "=", parts[i]));
       }
-      else if (op == "IS NULL" || op == "IS NOT NULL")
-        this.where(field, op == "IS NULL" ? "=" : "<>", null);
-      else
-        this.where(field, op == "!=" ? "<>" : op, Array.isArray(value) ? value.map(present) : present(value));
-    }
+
+      return [op == "IS NULL" || op == "IS NOT NULL"
+        ? this.where(field, op == "IS NULL" ? "=" : "<>", null)
+        : this.where(field, op == "!=" ? "<>" : op, Array.isArray(value) ? value.map(present) : present(value))];
+    };
+
+    constraints.forEach(where);
 
     if (act)
       act(from(self));
   });
 }
 
-async function updateWhere(type: typeof Type, where: Type.Filter<any>, data: Type.Update<any>){
-  const { fields } = type;
-  const constraints = await conditions(type, where);
-
-  register(type);
+function assigned(type: typeof Type, data: Type.Update<any>){
   const values: Record<string, unknown> = {};
 
-  for (const [key, field] of fields) {
+  for (const [key, field] of type.fields) {
     const given = (data as Record<string, unknown>)[key];
     const value = given === undefined ? updates(field) : given;
 
@@ -1790,6 +1571,58 @@ async function updateWhere(type: typeof Type, where: Type.Filter<any>, data: Typ
       values[key] = present(value);
   }
 
+  return values;
+}
+
+/** Update every row matching, or delete it without `data`, in one statement - resolving how many. */
+async function rewrite(type: typeof Type, constraints: Type.Constraint[], data?: Type.Update<any>){
+  const values = data && assigned(type, data);
+
+  return matching(type, await found(type, constraints), verbs => values ? verbs.update(values) : verbs.delete());
+}
+
+/** Update the row of `id`, or delete it without `data`, only while it matches `scope` as it is written - resolving whether it did. */
+async function guarded(type: typeof Type, id: Connection.Key, scope: Type.Constraint[], data?: Type.Update<any>){
+  const { connection, ref } = type;
+  const { around } = HOOKED.get(connection)!;
+  const missed = new Error();
+  const act = async () => {
+    if (!await rewrite(type, [["id", "=", id], ...scope], data))
+      throw missed;
+  };
+
+  register(type);
+
+  try {
+    if (data) {
+      const row = await type["prepare"](data, true);
+
+      await around("update", ref, act, id, row);
+      written++;
+      await spread(type, slot(id), row);
+    }
+    else {
+      await around("delete", ref, act, id);
+      drop(type, slot(id));
+    }
+
+    return true;
+  }
+  catch (error) {
+    if (error !== missed)
+      throw error;
+
+    return false;
+  }
+}
+
+async function updateWhere(type: typeof Type, where: Type.Filter<any>, data: Type.Update<any>){
+  const { fields } = type;
+  const constraints = await conditions(type, where);
+
+  register(type);
+
+  const values = assigned(type, data);
   const affected = shared(type) ? await select(type, constraints) : [];
   const count = await matching(type, constraints, verbs => verbs.update(values));
 
@@ -1819,16 +1652,19 @@ async function deleteWhere(type: typeof Type, where: Type.Filter<any>){
 
 export {
   adopt,
+  guarded,
+  rewrite,
   ordering,
   root,
-  narrow,
   newest,
   select,
-  held,
+  source,
+  stepped,
+  tally,
   Type,
   Type as default,
-  Columns,
-  Compat,
-  Fills,
-  Insert,
+  type Columns,
+  type Compat,
+  type Fills,
+  type Insert,
 };

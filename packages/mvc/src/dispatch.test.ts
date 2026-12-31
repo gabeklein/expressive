@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { flushMicrotasks, mockError, mockPromise, mockUncaught } from '../test.setup';
 import { watch } from './observable';
-import { enqueue, hold, pending } from './dispatch';
+import { cause, enqueue, hold, pending } from './dispatch';
 import { Model } from './model';
 
 describe('dispatch', () => {
@@ -646,5 +646,59 @@ describe('without Model', () => {
     await flushMicrotasks();
 
     expect(caught).toEqual([oops]);
+  });
+
+  describe('cause', () => {
+    const by = {};
+    const read = vi.fn(() => cause() as any);
+
+    class Test extends Model {
+      value = 1;
+    }
+
+    beforeEach(() => read.mockClear());
+
+    it('will name what caused an update, and what it causes in turn', async () => {
+      const seen: unknown[] = [];
+      const test = Test.new();
+
+      watch(test, ({ value }) => {
+        if (value === 2) enqueue(() => seen.push(cause()));
+        seen.push(cause());
+      });
+
+      expect(cause(by, () => ++test.value)).toBe(2);
+      expect(cause()).toBeUndefined();
+      await flushMicrotasks();
+
+      expect(seen).toEqual([undefined, by, by]);
+      expect(cause()).toBeUndefined();
+    });
+
+    it('will restore the outer cause after a nested one throws', () => {
+      cause(by, () => {
+        expect(() => cause({}, () => { throw new Error('foo'); })).toThrow('foo');
+        expect(cause()).toBe(by);
+      });
+    });
+
+    it('will name the first of several', async () => {
+      cause(by, () => enqueue(read));
+      cause({}, () => enqueue(read));
+      await flushMicrotasks();
+
+      expect(read).toHaveBeenCalledOnce();
+      expect(read.mock.results[0].value).toBe(by);
+    });
+
+    it.each([
+      ['after', () => { cause(by, () => enqueue(read)); enqueue(read); }],
+      ['before', () => { enqueue(read); cause(by, () => enqueue(read)); }]
+    ])('will name none for an update queued without one %s', async (_, work) => {
+      work();
+      await flushMicrotasks();
+
+      expect(read.mock.results).toEqual([{ type: 'return', value: undefined }]);
+    });
   });
 });

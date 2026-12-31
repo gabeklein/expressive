@@ -244,17 +244,19 @@ class Memory extends Connection {
     const order: [(row: Row) => unknown, number][] = [];
     let rows = this._table(name).rows;
 
-    for (const [field, op, value] of constraints) {
-      if (op === 'asc' || op === 'desc') {
+    const holds = (row: Row, [field, op, value]: Type.Constraint): boolean => (
+      op === 'OR' ? (value as Type.Constraint[][]).some(list => list.every(item => holds(row, item))) :
+      op in NULL ? NULL[op](row[field]) :
+      match(op, row[field], value)
+    );
+
+    for (const constraint of constraints) {
+      const [field, op] = constraint;
+
+      if (op === 'asc' || op === 'desc')
         order.push([row => row[field], op === 'asc' ? 1 : -1]);
-        continue;
-      }
-
-      const test = NULL[op];
-
-      rows = test
-        ? rows.filter(row => test(row[field]))
-        : rows.filter(row => match(op, row[field], value));
+      else
+        rows = rows.filter(row => holds(row, constraint));
     }
 
     return sort(rows, order)

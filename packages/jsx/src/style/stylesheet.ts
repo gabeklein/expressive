@@ -262,6 +262,12 @@ function emit(block: Block, depth: number, styles: Styles): string {
   if (!sheet || !styles.live()) {
     reopened(styles);
     styles.open();
+
+    if (!styles.live()) {
+      sheets.delete(styles);
+      throw new Error("The page gave no stylesheet for a <style> element, which style() needs. A Content-Security-Policy may block it - its style-src must allow 'unsafe-inline'.");
+    }
+
     sheets.set(styles, sheet = { emitted: new WeakMap(), names: new Map(), positions: [] });
     attachRoots(styles);
   }

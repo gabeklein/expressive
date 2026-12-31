@@ -204,7 +204,7 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
     return out;
   }
 
-  const joins = new Set<Cond>();
+  const joins = new Set<Expression>();
   const bound = new Set<Builder.ITable>();
   let scopes: Scope[] = [new Map()];
 
@@ -216,9 +216,16 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
 
     bound.add(source);
 
-    const ready = Array.from(joins).filter(({ left, right }) => (
-      bound.has(left.table!) && (!(right instanceof Field || right instanceof DataField) || bound.has(right.table!))
-    ));
+    const reached = (item: Expression): boolean => {
+      if (!(item instanceof Cond))
+        return Array.from(item.children).every(reached);
+
+      const { left, right } = item;
+
+      return bound.has(left.table!) && (!(right instanceof Field || right instanceof DataField) || bound.has(right.table!));
+    };
+
+    const ready = Array.from(joins).filter(reached);
 
     const rows = source instanceof DataTable ? source.output : await store.rows(source as evaluate.Table, where(source));
     const next: Scope[] = [];
@@ -228,7 +235,7 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
     for (const scope of scopes) {
       const matched = rows
         .map(row => new Map(scope).set(source, row))
-        .filter(scope => ready.every(cond => test(cond, scope)));
+        .filter(scope => ready.every(cond => check(cond, scope, true)));
 
       if (!matched.length && source.optional)
         matched.push(new Map(scope).set(source, undefined));

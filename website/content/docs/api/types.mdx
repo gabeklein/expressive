@@ -207,7 +207,7 @@ Return a function for a deduped settle callback. Return `null` to auto-unsubscri
 type Effect<T, R = EffectCallback | Promise<void> | null | void> = (
   this: T,
   current: T,
-  update: readonly Event<T>[] | undefined
+  update: readonly Event<T>[]
 ) => R;
 
 type EffectCallback = (update: boolean | null) => void;

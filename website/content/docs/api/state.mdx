@@ -196,7 +196,7 @@ const stop = state.get((current, changed) => {
 ```
 
 - `current` - tracking proxy. Reads create subscriptions, including reads off an instance fetched with `current.get(Type)` or `current.get(Model)`.
-- `changed` - readonly array of keys changed since last run, empty on the first.
+- `changed` - readonly array of keys changed since last run, empty on the first, even a deferred one.
 - Return a cleanup function, `null` (cancel), a promise, or `void`. A promise holds the effect until it settles: changes meanwhile cause one re-run after.
 - Returns a [`Model.Release`](/docs/api/types#modelreleaser) - call it to stop the effect, or `await` it to stop once settled and receive the latest async run's value.
 - Cleanup receives `true` (about to re-run), `false` (cancelled), or `null` (instance destroyed).

@@ -27,9 +27,12 @@ export class Form extends Component {
     const onInput = () => {
       (this as any)[key] = input.value;
     };
-    const unwatch = this.set(key, () => {
+    const show = () => {
       input.value = this[key] as string;
-    });
+    };
+    const unwatch = this.set(key, show);
+
+    show();
 
     input.addEventListener('input', onInput);
 

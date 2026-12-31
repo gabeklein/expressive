@@ -420,6 +420,75 @@ describe('for', () => {
     expect(log).toEqual(['is', 'new']);
   });
 
+  it('will pass a class swapped in to is before its new()', async () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      protected new() {
+        log.push('child');
+      }
+    }
+
+    class Target extends Model {
+      value = 0;
+      child = new Child();
+
+      protected new() {
+        log.push('new ' + this.value);
+        this.get(({ value }) => {
+          log.push('effect ' + value);
+        });
+      }
+    }
+
+    const is = (target: Target) => {
+      log.push('is ' + target.value);
+      return { value: 2 };
+    };
+
+    const provider = Component.new({ for: Session } as any) as any;
+
+    provider.props = { for: Target, value: 1, is };
+
+    expect(log).toEqual(['is 1', 'child', 'new 2', 'effect 2']);
+
+    provider.props = { for: Target, value: 3, is };
+    await flushMicrotasks();
+
+    expect(log.slice(4)).toEqual(['effect 3']);
+  });
+
+  it('will destroy a class swapped in if is throws, and retry', () => {
+    const provider = Component.new({ for: Session } as any) as any;
+    const context = new Context().push(provider);
+    const didActivate = vi.fn();
+    const targets: Target[] = [];
+
+    class Target extends Model {
+      protected new() {
+        didActivate();
+      }
+    }
+
+    const is = vi.fn((target: Target) => {
+      targets.push(target);
+      if (targets.length == 1) throw new Error('failed');
+    });
+
+    expect(() => {
+      provider.props = { for: Target, is };
+    }).toThrow('failed');
+
+    expect(didActivate).not.toBeCalled();
+    expect(targets[0].get(null)).toBe(true);
+    expect(context.get(Target, false)).toBeUndefined();
+
+    provider.props = { for: Target, is };
+
+    expect(didActivate).toBeCalledTimes(1);
+    expect(context.get(Target)).toBe(targets[1]);
+  });
+
   it('will assign an object is returns to a provided class', () => {
     const provider = Component.new({ for: Session, is: () => ({ name: 'Grace' }) } as any);
     const context = new Context().push(provider);

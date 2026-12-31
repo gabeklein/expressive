@@ -123,10 +123,12 @@ const removed = await run`
 
 Awaiting a connection runs `sync`:
 
-- Missing tables are created, missing columns and indexes added, existing ones checked against the classes. Not checked: `unique` on an existing column, `varchar` length, a relation's `onDelete` and `onUpdate` - change those in a migration.
-- A new column reads `undefined` or its `fallback` on old rows. One that cannot fill existing rows - primary, `UNIQUE`, `NOT NULL` without a `fallback` or defaulting to now - is reported and nothing changes. A nullable column defaulting to now is added without the default; inserts fill it.
-- Column type and nullability drift is reported. `sync(true, true)` rebuilds the table, refusing while a row would not fit or a value would not convert. A rebuild keeps columns not on the class, indexes and triggers, but not UNIQUE or REFERENCES on columns the class doesn't declare, and refuses while any row references a missing one.
+- Missing tables are created, missing columns, indexes and `unique` added, existing ones checked against the classes. `unique` lands as the index `<table>.<column>.unique`; over repeated values it is reported with the count of extra rows. A primary key or whole-table unique index on the column alone counts as `unique`; a composite or expression one does not, so a full index joins it. A partial one alone is reported, `sync(true, true)` included - remove `unique` from the field to keep it, or create a full unique index.
+- Not checked: `varchar` length, a relation's `onDelete` and `onUpdate` - change those in a migration.
+- A new column reads `undefined` or its `fallback` on old rows. One that cannot fill existing rows - primary, `unique` with a `fallback`, `NOT NULL` without a `fallback` or defaulting to now - is reported and nothing changes. A nullable column defaulting to now is added without the default; inserts fill it.
+- Column type and nullability drift is reported. `sync(true, true)` rebuilds the table, refusing while a row would not fit or a value would not convert. A rebuild keeps columns not on the class as they were declared, indexes, triggers, table constraints, `COLLATE` and `CHECK` on any column, `STRICT` and the id counter. A column on the class takes its type, `UNIQUE`, relation and default from the class. Where a rebuild is due, `sync` and `plan` name each `DEFAULT`, `UNIQUE`, `REFERENCES`, `ON DELETE` or `ON UPDATE` on such a column that the class doesn't give, and `sync(true, true)` drops it. A rebuild refuses, by name, where it would lose a generated column the class declares, `ON CONFLICT`, `DEFERRABLE`, `WITHOUT ROWID`, or a primary key on another column, and while any row references a missing one.
 - A timestamp column declared INTEGER under `"iso"`, or TEXT under `"ms"` or `"seconds"`, is reported with the `timestamps` option that keeps it. `sync(true, true)` does not convert it - converting would guess the unit.
+- An INTEGER timestamp column made a `date` or `time` is refused while it holds values - an instant's day depends on the time zone. Write the days yourself first, as `YYYY-MM-DD`, or add a new column. Under `"iso"` both are TEXT, so nothing is reported and the UTC day is read.
 - `static schema` is reported - SQLite has none.
 - A relation column missing while `<table>_id` exists is reported, not added - set `{ column: "<table>_id" }` to keep the old one.
 - `sync(false)` only verifies. `plan(force?)` returns `{ steps, problems }` - each step with `action`, `reason` and `sql` - without doing it. A sync applies in one transaction.
@@ -169,7 +171,7 @@ class Product extends Type {
 }
 ```
 
-- `num()` is a 32-bit integer - a fraction or a value outside 32-bit range throws on write. `sql.bigint` for large integers, `sql.real` or `sql.numeric(p, s)` for fractions.
+- `num()` is a 32-bit integer - a fraction or a value outside 32-bit range throws on write. `sql.bigint` for larger integers, `sql.real` or `sql.numeric(p, s)` for fractions. An integer past `Number.MAX_SAFE_INTEGER` throws in `bigint`, and on SQLite in `numeric` and `decimal`.
 - A `timestamp`'s storage is the connection's: `SQLiteConnection.new(types, { source: "app.db", timestamps: "seconds" })`. `"ms"` (default) and `"seconds"` are INTEGER epoch values; `"iso"` is ISO 8601 UTC text, for reading in a DB browser. Every connection to one file must agree. A database written by 0.6-0.11 holds ISO text - open it with `{ timestamps: "iso" }`.
 - Options a factory doesn't take go in an object - `date({ datatype: "timestamp", precision: 3 })`.
 - `sql.now` is the database's current time in the column's storage - as a `fallback`, in a statics write or comparison (`lessThan(sql.now)`), or in a `Query`. Statics read it from the app's clock.

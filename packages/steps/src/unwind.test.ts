@@ -986,6 +986,35 @@ describe('undo', () => {
     expect(record(test)[1].unwound).toBe('failed');
   });
 
+  it('will restore what a step a compensation calls wrote before it throws', async () => {
+    class Test extends Steps {
+      value = 'none';
+
+      async run() {
+        this.first();
+      }
+
+      async first() {
+        this.value = 'first';
+        this.then.on({ reset: this.refund });
+        this.fail();
+      }
+
+      async fail() {
+        throw new Error('boom');
+      }
+
+      async refund() {
+        this.value = 'refund';
+        throw new Error('refund failed');
+      }
+    }
+
+    const [test] = await fails(Test, 'refund failed');
+
+    expect(test.value).toBe('first');
+  });
+
   it('will run compensations of one step newest first', async () => {
     const order: string[] = [];
 
@@ -1254,6 +1283,350 @@ describe('undo', () => {
     const [test] = await fails(Test, 'boom');
 
     expect(test.notice).toBe('taken back');
+  });
+});
+
+describe('parallel writes', () => {
+  it('will keep a sibling\'s write over a caught branch\'s', async () => {
+    const wrote = mockPromise();
+
+    class Test extends Steps {
+      total = 0;
+
+      async run() {
+        this.then(this.first().catch(), this.other());
+      }
+
+      protected async first() {
+        this.total += 5;
+        this.fail();
+      }
+
+      protected async fail() {
+        await wrote;
+        throw new Error('boom');
+      }
+
+      protected async other() {
+        await Promise.resolve();
+        this.total += 3;
+        wrote.resolve();
+      }
+    }
+
+    const [test] = await ran(Test);
+
+    expect(test.total).toBe(8);
+  });
+
+  it('will keep a sibling\'s write a caught branch wrote over', async () => {
+    const wrote = mockPromise();
+
+    class Test extends Steps {
+      value = 'none';
+
+      async run() {
+        this.then(this.first().catch(), this.other());
+      }
+
+      protected async first() {
+        this.value = 'first';
+        this.second();
+      }
+
+      protected async second() {
+        await wrote;
+        this.value = 'second';
+        this.fail();
+      }
+
+      protected async fail() {
+        throw new Error('boom');
+      }
+
+      protected async other() {
+        await Promise.resolve();
+        this.value = 'other';
+        wrote.resolve();
+      }
+    }
+
+    const [test] = await ran(Test);
+
+    expect(test.value).toBe('other');
+  });
+
+  it('will keep a sibling\'s write between those of a failing step', async () => {
+    const wrote = mockPromise();
+
+    class Test extends Steps {
+      value = 'none';
+
+      async run() {
+        this.then(this.fail().catch(), this.other());
+      }
+
+      protected async fail() {
+        this.value = 'before';
+        await wrote;
+        this.value = 'after';
+        throw new Error('boom');
+      }
+
+      protected async other() {
+        this.value = 'other';
+        wrote.resolve();
+      }
+    }
+
+    const [test] = await ran(Test);
+
+    expect(test.value).toBe('other');
+  });
+
+  it('will not bring back an undone write when the sibling over it is undone too', async () => {
+    const wrote = mockPromise();
+    const caught = mockPromise();
+
+    class Test extends Steps {
+      value = 'none';
+
+      async run() {
+        this.then(this.first().catch(() => caught.resolve()), this.other());
+      }
+
+      protected async first() {
+        this.value = 'first';
+        this.fail();
+      }
+
+      protected async fail() {
+        await wrote;
+        throw new Error('caught');
+      }
+
+      protected async other() {
+        await Promise.resolve();
+        this.value = 'other';
+        this.later();
+      }
+
+      protected async later() {
+        wrote.resolve();
+        await caught;
+        await new Promise((resolve) => setTimeout(resolve));
+        seen.push(this.value);
+        throw new Error('boom');
+      }
+    }
+
+    const seen: string[] = [];
+    const test = Test.new();
+
+    await expect(test.run()).rejects.toThrow('boom');
+    expect(seen).toEqual(['other']);
+    expect(test.value).toBe('none');
+  });
+
+  it('will keep a sibling\'s write when a handler restores its branch', async () => {
+    const wrote = mockPromise();
+    const handling = mockPromise();
+    const over = mockPromise();
+
+    class Test extends Steps {
+      value = 'none';
+      count = 0;
+
+      async run() {
+        this.then(this.first().catch(this.handle), this.other());
+      }
+
+      protected async first() {
+        this.value = 'first';
+        this.count = 1;
+        wrote.resolve();
+        this.fail();
+      }
+
+      protected async fail() {
+        throw new Error('boom');
+      }
+
+      protected async handle() {
+        this.value = 'handled';
+        this.count = 2;
+        handling.resolve();
+        await over;
+        this.then.restore();
+      }
+
+      protected async other() {
+        await handling;
+        this.value = 'other';
+        over.resolve();
+      }
+    }
+
+    const [test] = await ran(Test);
+
+    expect(test.value).toBe('other');
+    expect(test.count).toBe(0);
+  });
+
+  it('will keep what a sibling\'s close wrote over a caught branch\'s write', async () => {
+    const wrote = mockPromise();
+    const closed = mockPromise();
+
+    class Test extends Steps {
+      value = 'none';
+
+      async run() {
+        this.then(this.first().catch(), this.other());
+      }
+
+      protected async first() {
+        this.value = 'first';
+        wrote.resolve();
+        this.fail();
+      }
+
+      protected async fail() {
+        await closed;
+        throw new Error('boom');
+      }
+
+      protected async other() {
+        await wrote;
+        this.then.on({
+          close: () => {
+            this.value = 'closed';
+            closed.resolve();
+          }
+        });
+      }
+    }
+
+    const [test] = await ran(Test);
+
+    expect(test.value).toBe('closed');
+  });
+
+  it('will keep what a reset wrote when a handler restores its branch', async () => {
+    class Test extends Steps {
+      value = 'none';
+
+      async run() {
+        this.first().catch(() => this.then.restore());
+      }
+
+      protected async first() {
+        this.value = 'first';
+        this.then.on({ reset: () => void (this.value = 'reset') });
+        this.fail();
+      }
+
+      protected async fail() {
+        throw new Error('boom');
+      }
+    }
+
+    const [test] = await ran(Test);
+
+    expect(test.value).toBe('reset');
+  });
+
+  it('will take back a lost racer\'s changes under the winner\'s', async () => {
+    const pushed = mockPromise();
+
+    class Test extends Steps {
+      value = 'none';
+      items = has<string>();
+
+      async run() {
+        this.ask();
+      }
+
+      protected async ask() {
+        this.then(this.allow, this.slow(), this.quick());
+      }
+
+      protected async slow() {
+        this.value = 'slow';
+        this.items.push('slow');
+        pushed.resolve();
+        this.then({ min: 1 });
+      }
+
+      protected async quick() {
+        await pushed;
+        this.allow();
+      }
+
+      async allow() {
+        this.value = 'allowed';
+        this.items.push('allowed');
+      }
+    }
+
+    const [test] = await ran(Test);
+
+    expect(test.value).toBe('allowed');
+    expect(test.items.get()).toEqual(['allowed']);
+  });
+
+  it('will keep a write a commit released, under or over a sibling\'s', async () => {
+    const first = mockPromise();
+    const second = mockPromise();
+    const committed = mockPromise();
+
+    class Test extends Steps {
+      over = 'none';
+      under = 'none';
+
+      async run() {
+        this.then(this.branch().catch(), this.keep());
+      }
+
+      protected async branch() {
+        this.over = 'branch';
+        first.resolve();
+        this.next();
+      }
+
+      protected async next() {
+        await second;
+        this.under = 'branch';
+        this.fail();
+      }
+
+      protected async fail() {
+        await committed;
+        throw new Error('boom');
+      }
+
+      protected async keep() {
+        await first;
+        this.over = 'kept';
+        this.under = 'kept';
+        second.resolve();
+        this.commit();
+      }
+
+      protected async commit() {
+        await new Promise((resolve) => setTimeout(resolve));
+        this.then.commit();
+        this.done();
+      }
+
+      protected async done() {
+        committed.resolve();
+      }
+    }
+
+    const [test] = await ran(Test);
+
+    expect(test.over).toBe('kept');
+    expect(test.under).toBe('kept');
   });
 });
 

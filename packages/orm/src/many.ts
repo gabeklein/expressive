@@ -1,11 +1,21 @@
 import { def } from "@expressive/mvc";
 
 import { getRelated } from "./one";
-import Type, { type Fills, held, narrow } from "./Type";
+import { held, narrow } from "./list";
+import Type, { type Fills, source } from "./Type";
 
 type Related<T> = {
   [K in Exclude<keyof T, keyof Type>]-?: T[K] extends Type | undefined ? K : never;
 }[Exclude<keyof T, keyof Type>];
+
+interface Relation {
+  type: Type.Class<any>;
+  field?: string;
+  where?: Type.Filter<any>;
+}
+
+/** The `many()` fields of each class, by property - known once its `fields` are. */
+const MANY = new WeakMap<Function, Map<string, Relation>>();
 
 /**
  * A `many()` field - the `Type.List` of the entities relating to this one, loaded on first use.
@@ -44,8 +54,13 @@ function many<T extends Type>(Class: Type.Class<T>, field?: PropertyKey | Type.F
     field = undefined;
   }
 
+  const relation: Relation = { type: Class, field: field as string, where };
+
   return def((key, subject: Type) => {
+    const parent = subject.constructor as typeof Type;
     let handle: Many<T, any> | undefined;
+
+    MANY.set(parent, (MANY.get(parent) || new Map()).set(key, relation));
 
     return {
       enumerable: false,
@@ -54,14 +69,9 @@ function many<T extends Type>(Class: Type.Class<T>, field?: PropertyKey | Type.F
         if (handle)
           return handle;
 
-        const { fields } = Class;
-        const fk = String(field || getRelated(Class, subject.constructor as Type.Class));
-
-        if (!fields.has(fk))
-          throw new Error(`Field ${fk} does not exist on ${Class.name}`);
-
+        const fk = pointer(relation, parent);
         const scope = narrow({ [fk]: subject.id }, where);
-        const list = held(Class, scope, undefined, true) as unknown as Many<T, any>;
+        const list = held(source(Class), scope, undefined, true) as unknown as Many<T, any>;
 
         Object.defineProperty(list, "load", {
           value: (more?: Type.Filter<T>, limit?: number, offset?: number) =>
@@ -74,5 +84,22 @@ function many<T extends Type>(Class: Type.Class<T>, field?: PropertyKey | Type.F
   });
 }
 
-export { many };
+function relations(type: Type.Class){
+  void type.fields;
+
+  return [...MANY.get(type) || []];
+}
+
+/** The property of the related class that points back to `parent`. */
+function pointer({ type, field }: Relation, parent: Type.Class){
+  const { fields } = type;
+  const key = String(field || getRelated(type, parent));
+
+  if (!fields.has(key))
+    throw new Error(`Field ${key} does not exist on ${type.name}`);
+
+  return key;
+}
+
+export { many, pointer, relations };
 export type { Many };
