@@ -206,7 +206,7 @@ class Cart extends Model {
 
 > **Timing:** the constructor body (and `Model.on` setup) runs *before* arguments merge, so it only ever sees field defaults. `new()` runs *after* - making it the right place to read a value passed via `.new({ ... })`, or props in adapters.
 
-One caveat for library authors: `new()` is a public method. A subclass that defines its own `new()` silently replaces yours - no error, no forced `super` call. Fine in app code; risky in a reusable base class. For init logic that must survive subclassing, pass a trailing callback to `super` instead. It runs in the same phase, but can't be clobbered:
+One caveat for library authors: `new()` is an ordinary, overridable method. A subclass that defines its own `new()` silently replaces yours - no error, no forced `super` call. Fine in app code; risky in a reusable base class. For init logic that must survive subclassing, pass a trailing callback to `super` instead. It runs in the same phase, but can't be clobbered:
 
 ```ts
 class Resource extends Model {
@@ -367,7 +367,7 @@ function UserStreet() {
 
 ## Constructor arguments
 
-Beyond initial values and callbacks, `.new()` accepts arrays of arguments (flattened) and a [`Context`](/docs/guides/context) to make the instance's home - given several, the first wins. A callback may return a cleanup, an object to assign, more arguments, or a promise - a rejected promise is reported to [`catch` handlers](#class-level-setup-with-modelon) with kind `setup` and, unhandled, escapes uncaught. All are applied in order during activation:
+Beyond initial values and callbacks, `.new()` accepts arrays of arguments (flattened) and a [`Context`](/docs/guides/context) to make the instance's home - given several, the first wins. A callback may return a cleanup, an object to assign, more arguments, or a promise - a rejected promise is reported to [`catch` handlers](#class-level-setup-with-modelon) with kind `setup` (unhandled, it escapes uncaught), and the instance is destroyed. All are applied in order during activation:
 
 ```ts
 const t = Test.new(

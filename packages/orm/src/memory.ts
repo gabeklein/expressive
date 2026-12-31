@@ -64,6 +64,8 @@ function matches(primary: Field, id: unknown) {
 class Memory extends Connection {
   _tables = new Map<string, Table>();
   _listeners = new Set<(change: Connection.Change) => void>();
+  _source?: string | Memory.Adapter;
+  _from?: Memory;
   _persist?: Memory.Adapter;
   _ready?: Promise<void>;
   _saving?: Promise<void>;
@@ -78,10 +80,27 @@ class Memory extends Connection {
   constructor(using?: Connection.Types, source?: string | Memory.Adapter){
     super(using);
 
-    if (source) {
-      this._ready = this._load(source);
-      this._ready.catch(() => {});
-    }
+    this._source = source;
+
+    if (source)
+      this._open();
+  }
+
+  _hand() {
+    return (to: Memory) => {
+      if (to._source !== this._source)
+        return;
+
+      to._from = this;
+
+      if (!to._ready)
+        to._open();
+    };
+  }
+
+  _open() {
+    this._ready = this._after ? this._after.then(() => this._load()) : this._load();
+    this._ready.catch(() => {});
   }
 
   _table(name: string) {
@@ -101,8 +120,19 @@ class Memory extends Connection {
     return new Field("id");
   }
 
-  async _load(source: string | Memory.Adapter) {
-    const adapter = typeof source == "string" ? persist(source) : source;
+  async _load() {
+    const { _from, _source } = this;
+
+    this._from = undefined;
+
+    if (_from && (_from._persist || !_source)) {
+      this._tables = _from._tables;
+      this._persist = _from._persist;
+      this._dirty = _from._dirty;
+      return;
+    }
+
+    const adapter = typeof _source == "string" ? persist(_source) : _source!;
     const snapshot = await adapter.load();
 
     for (const name in snapshot) {

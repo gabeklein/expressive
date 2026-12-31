@@ -190,6 +190,7 @@ function attempt(fiber: Fiber, passive: boolean, render: () => RenderNode): true
       if (!fiber.recovering) {
         unwait(fiber);
         unseal(scope);
+        fiber.handled = undefined;
       }
       fiber.retried = undefined;
       return true;

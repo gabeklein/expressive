@@ -748,7 +748,9 @@ The dev server and the build fail on:
 
 In dev, routes load on the module runner per request, so an edit to a route or a helper it imports
 lands on the next one; a file added, removed or renamed under `api/` is picked up as well. The edit
-reloads all of the app's server modules, in-memory state included. `api/` routes are never prerendered.
+runs its file and the files importing it again, no others: variables there start over, while Models made
+at a file's top level with `X.new()` keep their state unless their fields change. `api/` routes are never
+prerendered.
 
 ### `_` modules
 

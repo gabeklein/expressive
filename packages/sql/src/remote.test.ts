@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { asc, Connection, equal, isIn, notNull, num, one, Remote, str, Type } from '@expressive/orm';
+import { asc, Connection, equal, isIn, notNull, num, one, Query, Remote, str, Type } from '@expressive/orm';
 
 import { SQLiteConnection } from './sqlite/SQLiteConnection';
 import { schema } from './tests/schema';
@@ -342,6 +342,16 @@ describe("remote", () => {
 
     await Author.insert({ name: "Ann" });
     await Post.insert({ author: 1 });
+
+    for (const refused of [
+      () => Author.delete(1),
+      () => Author.delete({ name: "Ann" }),
+      async () => (await Author.get(1)).delete(),
+      () => Query(where => { where(where(Author)).delete() })
+    ])
+      await expect(refused()).rejects.toMatchObject(referenced);
+
+    await expect(Post.insert({ author: 9 })).rejects.not.toHaveProperty("code");
 
     Author.write = Post.write = () => true;
     await expect(remove("Author", 1)).rejects.toMatchObject(referenced);

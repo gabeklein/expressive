@@ -1744,6 +1744,24 @@ describe("app errors", () => {
     await shows(() => view.textContent, "caught owned");
   });
 
+  it("will give a catch() the NotFound a required field rejects with on a cold load", async () => {
+    const { view } = await app({
+      "index.tsx": CAUGHT,
+      "(gone).tsx": GUARD(`export default class Gone extends Route { row = set(async () => { throw new NotFound("gone"); }, true); render() { return <h1>{this.row}</h1>; } }`),
+    }, "/gone");
+
+    await shows(() => view.textContent, "caught gone");
+  });
+
+  it("will show the nearest Default for a NotFound a required field rejects with on a cold load", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME.replace("Index()", "Default({ path }) { return <>lost {path}</>; } Index()"),
+      "(gone).tsx": GUARD(`export default class Gone extends Route { row = set(async () => { throw new NotFound("gone"); }, true); render() { return <h1>{this.row}</h1>; } }`),
+    }, "/gone");
+
+    await shows(() => view.textContent, "lost gone");
+  });
+
   it("will give a route its own NotFound when it declares catch(), and settle one reported twice once", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
