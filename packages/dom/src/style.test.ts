@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Component } from '@expressive/mvc';
 
@@ -16,6 +16,31 @@ describe('applyDeclarations', () => {
     expect(declarations.getPropertyValue('--count')).toBe('2');
     expect(declarations.getPropertyValue('--empty')).toBe('');
     expect(declarations.color).toBe('');
+  });
+});
+
+describe('blocked', () => {
+  it('will say why, over server styles too, leaving one element however often it is tried', () => {
+    const page = document.implementation.createHTMLDocument();
+
+    function Blocked() {
+      return createElement('i', { _tone: true });
+    }
+
+    style(Blocked, { _tone: { color: 'red' } });
+
+    page.head.innerHTML = '<style>/*0,1*/.tone-a{color: red;}</style>';
+
+    const sheet = vi.spyOn(HTMLStyleElement.prototype, 'sheet', 'get').mockReturnValue(null as any);
+
+    try {
+      for (let i = 0; i < 3; i++)
+        expect(() => render(createElement(Blocked, {}), page.createElement('div'))).toThrow('Content-Security-Policy');
+    } finally {
+      sheet.mockRestore();
+    }
+
+    expect(page.querySelectorAll('style[data-expressive]')).toHaveLength(1);
   });
 });
 

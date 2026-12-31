@@ -191,6 +191,7 @@ function page(): Styles {
       const groups = document.querySelectorAll('style[data-precedence^="expressive-"]');
       const last = groups[groups.length - 1];
 
+      element?.remove();
       element = document.createElement('style');
       element.dataset.expressive = 'react';
 
