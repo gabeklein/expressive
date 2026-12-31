@@ -42,7 +42,7 @@ declare namespace Remote {
    * - `unknown` - a class not served, or a property not shared.
    * - `invalid` - a value its field refuses, or a write the class forbids.
    * - `denied` - a read or write its rules refuse this caller, or an id with no row inside its `write` filter.
-   * - `referenced` - a delete of a row others still refer to. The database's error is its `cause`.
+   * - `referenced` - a delete of a row others still refer to. The driver's error is its `cause`.
    * - `failed` - any other failure past validation - a constraint, a hook, the database. The original is its `cause`.
    */
   type Code = "version" | "malformed" | "unknown" | "invalid" | "denied" | "referenced" | "failed";
@@ -531,7 +531,7 @@ async function answer(
     if (error instanceof RemoteError)
       throw error;
 
-    if (request.op == "remove" && REFERENCED.get(error as Error) == type.ref)
+    if (request.op == "remove" && REFERENCED.has(error as Error))
       throw new RemoteError("referenced", `${type.name} is still referenced by other rows.`, error);
 
     throw new RemoteError("failed", "Request failed.", error);

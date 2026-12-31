@@ -199,7 +199,7 @@ export class SQLiteConnection extends Connection {
   }
 
   _referenced(error: unknown): error is Error {
-    return error instanceof Error && /^.*FOREIGN KEY constraint failed/.test(error.message);
+    return error instanceof Error && error.message.split("\n", 1)[0].includes("FOREIGN KEY constraint failed");
   }
 
   protected async transact<T>(fn: () => Promise<T>): Promise<T> {

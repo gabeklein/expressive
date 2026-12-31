@@ -321,7 +321,7 @@ A refusal is a `Remote.Error` with a `code`:
 | `unknown` | a class not served, or a property not shared | 400 |
 | `invalid` | a value its field refuses, or a write the class forbids - the message says which | 400 |
 | `denied` | a read or write the class's [rules](#rules) refuse this caller, or an update or delete of an id with no row inside its `write` filter | 403 |
-| `referenced` | a delete of a row others still refer to through a foreign key. The database's error is its `cause` | 409 |
+| `referenced` | a delete of a row others still refer to through a foreign key. The driver's error is its `cause` | 409 |
 | `failed` | anything else after validation - a constraint, a hook, the database - as `Request failed.`, with the original as `cause`, so table and column names never reach the client. Log `cause` yourself | 500 |
 
 Errors thrown by `check` or by a rule function pass through untouched, so your own status codes reach the client. Every request carries `v: 1`, the format's version; a server refuses any other, so a client bundle and server that disagree fail loudly rather than misread each other. Whether `code` reaches the browser depends on your transport.

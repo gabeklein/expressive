@@ -82,7 +82,7 @@ interface Hooked {
 }
 
 const HOOKED = new WeakMap<object, Hooked>();
-const REFERENCED = new WeakMap<Error, string>();
+const REFERENCED = new WeakSet<Error>();
 
 const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
@@ -207,13 +207,13 @@ function hooked(connection: Connection, table: string, key: Hook){
   return found;
 }
 
-async function removal<R>(connection: Connection, table: string, act: () => Promise<R>){
+async function removal<R>(connection: Connection, act: () => Promise<R>){
   try {
     return await act();
   }
   catch (error) {
     if (connection._referenced(error))
-      REFERENCED.set(error, table);
+      REFERENCED.add(error);
 
     throw error;
   }
@@ -224,7 +224,7 @@ function hook(connection: Connection){
 
   function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
     const found = hooked(connection, table, key);
-    const write = key == "delete" ? () => removal(connection, table, act) : act;
+    const write = key == "delete" ? () => removal(connection, act) : act;
 
     return found.length ? run(found, key, table, write, id, data) : write();
   }
@@ -240,7 +240,10 @@ function hook(connection: Connection){
         if (id !== undefined && data)
           args.push(await row(fields, { ...raw, ...data }));
 
-        const done = await (handler[key] as Function)(...args);
+        const done = await Promise.resolve((handler[key] as Function)(...args)).catch(error => {
+          REFERENCED.delete(error);
+          throw error;
+        });
 
         if (typeof done == "function")
           after.push(done);

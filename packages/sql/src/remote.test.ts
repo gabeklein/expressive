@@ -362,8 +362,15 @@ describe("remote", () => {
     await remove("Post", 1);
 
     Author.write = () => true;
-    await remove("Author", 1);
-    await expect(Author.count()).resolves.toBe(0);
+    await Author.insert({ name: "Ben" });
+    await Post.insert({ author: 1 });
+
+    const unhook = Author.on({ delete: ({ id }) => id == 2 ? Author.delete(1) : undefined });
+
+    await expect(remove("Author", 2)).rejects.toMatchObject({ code: "failed" });
+    unhook();
+    await remove("Author", 2);
+    await expect(Author.count()).resolves.toBe(1);
     await host.close();
   })
 
