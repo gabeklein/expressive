@@ -62,20 +62,24 @@ class NavLinks extends Component {
     return (
       <List>
         {listings.map((listing, i) => {
-          if (listing.skip) return null;
+          if (!shown(listing)) return null;
 
           const inner = listing.inner.length > 0;
-          const shown = listing.inner.some(({ skip }) => !skip);
 
           return (
             <Row key={i} listing={listing} router={router} Item={Item} Group={listing.page || !inner ? undefined : Group}>
-              {shown && this.branch(listing.inner)}
+              {listing.inner.some(shown) && this.branch(listing.inner)}
             </Row>
           );
         })}
       </List>
     );
   }
+}
+
+/** Whether a listing gives the nav anything - a page or a bare path to link, or one somewhere below it. */
+function shown({ inner, page, skip }: Listing): boolean {
+  return !skip && (page || !inner.length || inner.some(shown));
 }
 
 function effective(route: Route): Component.Node {

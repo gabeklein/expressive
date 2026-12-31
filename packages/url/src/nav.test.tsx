@@ -67,6 +67,9 @@ it('will nest no empty list under a section with nothing to list, and name an un
       <Route as={() => <p>home</p>} />
       <Route to="blog" as={Page}>
         <Route to=":slug" />
+        <Route to="tags">
+          <Route to=":tag" />
+        </Route>
       </Route>
     </Route>
   );
