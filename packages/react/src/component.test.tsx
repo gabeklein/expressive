@@ -2195,6 +2195,42 @@ describe('props written while suspended', () => {
   });
 });
 
+describe('host JSX types', () => {
+  it('will not accept a call to what React would provide', () => {
+    class Test extends Component {
+      write() {
+        // @ts-expect-error
+        this.setState({});
+      }
+
+      update() {
+        // @ts-expect-error
+        this.forceUpdate();
+      }
+    }
+
+    const test = Test.new();
+
+    expect(() => test.write()).toThrow('setState is not a function');
+    expect(() => test.update()).toThrow('forceUpdate is not a function');
+  });
+
+  it('will let a class define its own', () => {
+    class Address extends Component {
+      region = '';
+
+      setState(region: string) {
+        this.region = region;
+      }
+    }
+
+    const address = Address.new();
+
+    address.setState('FL');
+    expect(address.region).toBe('FL');
+  });
+});
+
 describe('field named refs', () => {
   it('will keep refs to its fields', async () => {
     class Form extends Component {
