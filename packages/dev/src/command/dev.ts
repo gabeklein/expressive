@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { add, cmd, flag, opt } from "@expressive/cli";
 import { Model } from "@expressive/mvc";
 
@@ -5,11 +6,39 @@ import type { Platform } from "../platform";
 
 const registered = new Set<Model.Type<Platform>>();
 
-/** Throws where packages registered more than one platform. */
-export function onePlatform() {
-  const names = [...registered].map(({ name }) => name).sort();
+/** The platform registered - where a workspace holds several, the one `index.ts` imports from. An `api/` alone needs none. */
+async function choose() {
+  const [first, ...rest] = registered;
 
-  if (names.length > 1) throw new Error(`${names.join(" and ")} each show an app's pages - a project takes one platform, so remove the other packages.`);
+  if (!rest.length) return first && { default: first };
+
+  const { hasPages, resolveProject } = await import("../vite/project");
+  const { scanImports } = await import("../vite/scan");
+
+  const project = resolveProject(process.cwd());
+  const file = project.configPath;
+  const imported = file ? await scanImports(readFileSync(file, "utf8"), file) : [];
+  const platforms = new Map([...registered].map(Type => [nameOf(Type), Type]));
+  const names = [...platforms.keys()].sort();
+  const [name, ...others] = names.filter(name => imported.includes(name));
+
+  if (name && !others.length) return { default: platforms.get(name)! };
+  if (!name && !hasPages(project)) return;
+
+  throw new Error(`${names.join(" and ")} are both installed, and index.ts ${name ? "imports from both" : "names neither"}. Import config from the one this app uses:
+
+  import { config } from "${names[0]}";
+
+  export default config({});`);
+}
+
+function nameOf(Type: Model.Type<Platform>) {
+  const platform = Type.new();
+  const { name } = platform;
+
+  platform.set(null);
+
+  return name;
 }
 
 /** `expressive dev`, with `build` below it. Unstable, as `Platform` is. */
@@ -20,13 +49,13 @@ export default class Dev extends Model {
    * Show an app's pages with `Type`, its options and commands added to `expressive dev`.
    *
    * Call it from a package's command file, never from a module an app imports.
-   * A project takes one platform: with a second class, `dev` and `dev build` fail. The same one again does nothing.
+   * An app takes one platform. Where a workspace holds several, it is the one the app's `index.ts` imports from, as `config`; `dev` and `dev build` fail for pages if it names none. The same class again does nothing.
    */
   static for(Type: Model.Type<Platform>) {
     registered.add(Type);
   }
 
-  platform?: Platform = registered.size ? add([...registered][0]) : undefined;
+  platform?: Platform = add(choose);
 
   port = opt({ short: "p", type: "number", valid: n => Number.isInteger(n) && n >= 0 && n <= 65535, help: "port to listen on - over index.ts's port and Vite's" });
 
@@ -40,8 +69,6 @@ export default class Dev extends Model {
   });
 
   async run() {
-    onePlatform();
-
     const { platform, port, inspect, env } = this;
 
     if (platform?.dev) {

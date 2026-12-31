@@ -152,4 +152,4 @@ Dev.for(Native);
 export default main(import.meta, Dev, { as: "expressive", name: "dev" });
 ```
 
-`Platform`'s members and what the package must export are JSDoc on hover. The scan of `app/`, its route rules, `Route` and `Router` stay this package's. A project takes one platform - a second fails `dev` and `dev build`.
+`Platform`'s members and what the package must export are JSDoc on hover. The scan of `app/`, its route rules, `Route` and `Router` stay this package's. An app takes one platform. In a workspace holding several, it is the one the app's `index.ts` imports `config` from; pages fail without one, `api/` alone runs without.

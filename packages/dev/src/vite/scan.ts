@@ -20,6 +20,15 @@ export async function scanExports(source: string, path: string): Promise<Scan> {
   return { exports: entries.map(entry => entry.n), classDefault };
 }
 
+/** Modules a file imports from or re-exports, without the imports only its types use. */
+export async function scanImports(source: string, path: string): Promise<string[]> {
+  const { code } = await transformWithOxc(source, path);
+
+  await init;
+
+  return parse(code)[0].flatMap(({ n, d }) => (n && d === -1 ? [n] : []));
+}
+
 function kindOf(value: Value): boolean | undefined {
   if (value?.type === "ClassDeclaration" || value?.type === "ClassExpression") return true;
   if (value?.type === "FunctionDeclaration" || value?.type === "FunctionExpression" || value?.type === "ArrowFunctionExpression") return false;

@@ -1,7 +1,7 @@
 import { flag } from "@expressive/cli";
 import { get, Model } from "@expressive/mvc";
 
-import Dev, { onePlatform } from "./dev";
+import Dev from "./dev";
 
 const EXITS = Symbol.for("@expressive/cli#exits");
 
@@ -16,8 +16,6 @@ export default class Build extends Model {
   env = flag({ default: true, help: "skip copying .env files into process.env, here and at the built server's boot - env still reads them" });
 
   async run() {
-    onePlatform();
-
     const { build } = await import("../vite/build");
 
     this[EXITS] = await build(process.cwd(), { pretty: this.pretty, env: this.env }, this.dev.platform);

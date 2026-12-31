@@ -215,7 +215,7 @@ Nothing is written into the project - the shell, entry and route tree are virtua
 
 ## Settings
 
-`index.ts` default-exports `config({ ... })` from `@expressive/web` - identity, types the settings: `target`, `port`, `handle`. Any other key fails dev and the build by name.
+`index.ts` default-exports `config({ ... })` from `@expressive/web` - identity, types the settings: `target`, `port`, `handle`. Any other key fails dev and the build by name. In a workspace also holding `@expressive/app`, that import is what makes `expressive dev` run this app as web - without it there, it fails.
 
 `handle({ request, env, ctx, next })` is fetch middleware around every request the host forwards - `api/` calls and routes, pages, static files. Return a `Response` to answer, nothing to pass.
 
