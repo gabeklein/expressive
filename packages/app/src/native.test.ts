@@ -92,3 +92,29 @@ it('will empty NativeScript where a module loads on the server', () => {
   expect(resolve('@nativescript/core', 'client')).toBeUndefined();
   expect(load('/app/main.ts')).toBeUndefined();
 });
+
+describe("NativeScript's build", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['build', null, 1],
+    ['build', {}, 0],
+    ['serve', null, 0]
+  ])('will end its process once done, unless it watches: %s, watch %o', (command, watch, times) => {
+    vi.useFakeTimers();
+
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as never);
+    const plugin = bundle();
+
+    (plugin.configResolved as Function)({ command, build: { watch } });
+    vi.advanceTimersByTime(5000);
+    expect(exit).not.toHaveBeenCalled();
+
+    (plugin.closeBundle as { handler: Function }).handler();
+    vi.advanceTimersByTime(5000);
+    expect(exit).toHaveBeenCalledTimes(times);
+  });
+});

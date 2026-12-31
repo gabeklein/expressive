@@ -19,23 +19,10 @@ npm install -D nativescript @nativescript/ios @valor/nativescript-websockets typ
 NativeScript's dev server imports `@valor/nativescript-websockets`; without it the app doesn't boot in dev.
 
 ```ts
-// nativescript.config.ts
-import type { NativeScriptConfig } from '@nativescript/core';
-
-export default {
-  id: 'com.example.app',
-  appPath: 'app',
-  appResourcesPath: 'App_Resources',
-  bundler: 'vite',
-  bundlerConfigPath: 'node_modules/@expressive/app/dist/config.js'
-} as NativeScriptConfig;
-```
-
-```ts
-// index.ts - settings of the server built for api/: port, target, handle
+// index.ts
 import { config } from '@expressive/app';
 
-export default config({ port: 3000 });
+export default config({ id: 'com.example.app' });
 ```
 
 ```jsonc
@@ -50,14 +37,34 @@ export default config({ port: 3000 });
 
 `main` is generated from `app/`. Keep the Vite config out of the project root - `expressive dev` would read it as its own. An app needs no entry of its own.
 
-`index.ts` may be left out, except in a workspace that also installs `@expressive/web`: `expressive dev` finds both, and runs the one it imports from. Give each app its own folder, `package.json` and `index.ts`.
+`App_Resources/` at the root holds icons, the launch screen and native manifests. `platforms/` is generated - ignore it in git, and edit nothing there.
+
+Beside a web app in one workspace, give each its own folder, `package.json` and `index.ts` - `expressive dev` runs the platform `index.ts` imports from.
+
+## Settings
+
+`config` takes `id`, the app's identifier in the stores, and the server's `port`, `target` and `handle` (`expressive-dev`). `port` is the built server's.
+
+There is no `nativescript.config.ts`: one in the project fails the start. For a NativeScript option with no setting here, pass it under `nativescript`, plain values only:
+
+```ts
+export default config({
+  id: 'com.example.app',
+  nativescript: { ios: { SPMPackages: [/* ... */] } }
+});
+```
+
+- Restart `expressive dev` after changing either. NativeScript then makes `platforms/<device>` again, so the start takes longer.
+- `index.ts` also runs in a process of its own to read these. Expect its top level to run more than once.
+- A NativeScript plugin that installs hooks finds no config file and skips them - list its hooks under `nativescript.hooks`.
 
 ## Run and build
 
-- Dev: `npx expressive dev` starts the app on an iOS simulator with the project's own NativeScript CLI, whose Vite server also serves `api/`. `--device android` picks an emulator, `--port` the port. `index.ts`'s `port` is the built server's. `--no-inspect` and `--no-env` are refused.
+- Dev: `npx expressive dev` starts the app on an iOS simulator with the project's own NativeScript CLI, whose Vite server also serves `api/`. `--device android` picks an emulator, `--port` the port. `--no-inspect` and `--no-env` are refused.
 - Stop it with Ctrl-C. NativeScript and its server end; the simulator stays open.
 - Server: `npx expressive dev build` writes `dist/server`. It records the calls the app imports; any other server function answers 404.
-- App: `API_URL=https://api.example.com npx ns build ios --release`. `API_URL` is where calls go, fixed at build. Without it every call fails.
+- App: `API_URL=https://api.example.com npx expressive dev build --device ios` builds the server, then the app: a release build for the simulator, unsigned. `API_URL` is where calls go, fixed at build. Without it every call fails.
+- NativeScript's own commands, as for signing, a device build or a store: `npx expressive dev ns -- build ios --release --for-device`. `npx ns` alone finds no config.
 - Build both from the same source. An installed app keeps calling the functions it was built with, so keep those served after a deploy.
 
 An app that doesn't start exits 1. Once it runs, errors show and the next save retries.

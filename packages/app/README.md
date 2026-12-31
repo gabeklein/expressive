@@ -12,7 +12,7 @@
 app/index.tsx          the first screen
 app/(order)/[id].tsx   /order/7
 api/orders.ts          server functions, called like local ones
-nativescript.config.ts
+index.ts               the app's id and its server's settings
 ```
 
 ```tsx

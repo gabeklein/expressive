@@ -1,10 +1,14 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { run } from './run';
+import { build, ns, run } from './run';
+
+const configured = vi.hoisted(() => vi.fn(async () => ({ NATIVESCRIPT_CONFIG_NAME: '/config.ts', EXPRESSIVE_NATIVE: '{"id":"a.b"}' })));
+
+vi.mock('./configured', async (actual) => ({ ...(await actual<object>()), configured }));
 
 const { platform } = process;
 const PHONE = { 'com.apple.CoreSimulator.SimRuntime.iOS-26-0': [{}] };
@@ -121,6 +125,7 @@ it.each(['Unable to apply changes on device: 1. Error is: xcodebuild failed', 'E
 );
 
 it('will keep running through an error once the app has started', async () => {
+  put('platforms/ios/.expressive.json', '{"id":"a.b"}');
   project(`console.log("Successfully synced application a on device 1."); setTimeout(() => console.log("Error in action chain: later"), 100); setTimeout(() => {}, 200);`);
   await run('ios');
   expect(shown()).toContain('later');
@@ -203,4 +208,80 @@ it('will end where NativeScript is gone by the time a signal comes', async () =>
   });
   project(`console.log("Error in action chain: x"); setTimeout(() => {}, 300);`);
   await expect(run('ios')).rejects.toThrow('The app did not start');
+});
+
+const GENERATE = `
+  const { appendFileSync, existsSync, mkdirSync, writeFileSync } = require("fs");
+  const { NATIVESCRIPT_CONFIG_NAME, EXPRESSIVE_NATIVE } = process.env;
+  appendFileSync("ran", [...process.argv.slice(2), existsSync("platforms/ios/old") ? "kept" : "made", NATIVESCRIPT_CONFIG_NAME, EXPRESSIVE_NATIVE].join(" ") + "\\n");
+  mkdirSync("platforms/ios", { recursive: true });
+  writeFileSync("platforms/ios/old", "");`;
+
+/** The project's CLI, generating a native project, then `source`. Returns what it was called with. */
+function recording(source = '') {
+  project(`process.chdir(${JSON.stringify(root)}); ${GENERATE} ${source}`);
+
+  return () => readFileSync(join(root, 'ran'), 'utf8').trim().split('\n');
+}
+
+const changed = () => configured.mockResolvedValueOnce({ NATIVESCRIPT_CONFIG_NAME: '/config.ts', EXPRESSIVE_NATIVE: '{"id":"a.c"}' });
+
+it("will hand NativeScript the app's config, and have it make its project again where that changed", async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const ran = recording(`console.log("Successfully synced application a");`);
+
+  put('platforms/ios/old', '');
+  put('platforms/android/old', '');
+
+  await run('ios');
+  await run('ios');
+  changed();
+  await run('ios');
+
+  expect(ran()).toEqual([
+    'run ios --emulator made /config.ts {"id":"a.b"}',
+    'run ios --emulator kept /config.ts {"id":"a.b"}',
+    'run ios --emulator made /config.ts {"id":"a.c"}'
+  ]);
+  expect(log.mock.calls).toEqual(Array(2).fill([expect.stringContaining('makes platforms/ios again')]));
+  expect(existsSync(join(root, 'platforms/android/old'))).toBe(true);
+});
+
+it('will make it again after a start that failed', async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const ran = recording(`console.log("Error in action chain: x"); ${OPEN}`);
+
+  for (const _ of [1, 2]) await expect(run('ios')).rejects.toThrow('did not start');
+
+  expect(ran()).toEqual(Array(2).fill(expect.stringContaining('made')));
+});
+
+it('will build the app for release, warning where its server has no address', async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const ran = recording();
+
+  vi.stubEnv('API_URL', undefined);
+  await build('ios');
+  expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('API_URL is not set'));
+
+  vi.stubEnv('API_URL', 'https://api.test');
+  await build('ios');
+  changed();
+  await build('ios');
+  expect(ran().map((line) => line.split(' /')[0])).toEqual(['build ios --release made', 'build ios --release kept', 'build ios --release made']);
+  expect(warn).toHaveBeenCalledOnce();
+
+  recording('process.exit(65)');
+  await expect(build('ios')).rejects.toThrow('NativeScript ended with code 65.');
+});
+
+it('will run NativeScript as given', async () => {
+  const ran = recording();
+
+  await ns(['plugin', 'add', 'x', '--force']);
+  expect(ran()).toEqual(['plugin add x --force made /config.ts {"id":"a.b"}']);
+
+  recording('process.kill(process.pid, "SIGTERM")');
+  await expect(ns(['doctor'])).rejects.toThrow('NativeScript ended with SIGTERM.');
 });

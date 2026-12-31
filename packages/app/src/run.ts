@@ -1,8 +1,9 @@
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { configured } from './configured';
 import { lan } from './native';
 
 const exec = promisify(execFile);
@@ -64,23 +65,63 @@ function stop(pid: number, signal: NodeJS.Signals) {
     } catch {}
 }
 
-/**
- * Runs the app with NativeScript's CLI, whose Vite server ends with it. Resolves once it ends.
- *
- * NativeScript stays open and idle where the app never started, so its log is read for that until it has.
- */
+/** Runs the app on `device` with NativeScript's CLI, whose Vite server ends with it. Resolves once it ends. */
 export async function run(device: string, port?: number): Promise<void> {
+  const { bin, env, keep } = await prepare(device);
+
+  await start(bin, ['run', device, ...(lan() ? [] : ['--emulator'])], { ...env, ...(port && { NS_HMR_PORT: String(port) }) }, keep);
+}
+
+/** Builds the app for `device` with NativeScript's CLI, minified and unsigned - on iOS, for the simulator. */
+export async function build(device: string): Promise<void> {
+  const { bin, env, keep } = await prepare(device);
+
+  if (!process.env.API_URL) console.warn('API_URL is not set, so every server call this app makes will fail. Set it to where the server will be, such as https://api.example.com.');
+
+  await start(bin, ['build', device, '--release'], env);
+  keep();
+}
+
+/**
+ * Finds what running on `device` takes, or throws saying what is missing.
+ *
+ * NativeScript keeps an app's config in the native project it generates, and does not notice a change. One made with another is removed, for it to generate again.
+ */
+async function prepare(device: string) {
   const bin = cli();
 
   await ready(device);
 
+  const env = await configured();
+  const project = join(process.cwd(), 'platforms', device);
+  const file = join(project, '.expressive.json');
+
+  if (existsSync(project) && !(existsSync(file) && readFileSync(file, 'utf8') == env.EXPRESSIVE_NATIVE)) {
+    console.log(`The app's config changed, so NativeScript makes platforms/${device} again. This takes longer.`);
+    rmSync(project, { recursive: true });
+  }
+
+  return { bin, env, keep: () => writeFileSync(file, env.EXPRESSIVE_NATIVE) };
+}
+
+/** Runs NativeScript's CLI as given, with the app's config. */
+export async function ns(args: string[]): Promise<void> {
+  await start(cli(), args, await configured());
+}
+
+/**
+ * Runs `bin` until it ends, and ends it with this process.
+ *
+ * With `started`, called once the app is up, its log is read until then: NativeScript stays open and idle where the app never started.
+ */
+async function start(bin: string, args: string[], env: Record<string, string>, started?: () => void): Promise<void> {
   const { stdout } = process;
-  const child = spawn(process.execPath, [bin, 'run', device, ...(lan() ? [] : ['--emulator'])], {
-    stdio: ['inherit', 'pipe', 'inherit'],
+  const child = spawn(process.execPath, [bin, ...args], {
+    stdio: ['inherit', started ? 'pipe' : 'inherit', 'inherit'],
     env: {
       ...process.env,
-      ...(stdout.isTTY && !process.env.NO_COLOR && { FORCE_COLOR: '1' }),
-      ...(port && { NS_HMR_PORT: String(port) })
+      ...env,
+      ...(started && stdout.isTTY && !process.env.NO_COLOR && { FORCE_COLOR: '1' })
     }
   });
 
@@ -94,7 +135,7 @@ export async function run(device: string, port?: number): Promise<void> {
     stop(child.pid!, signal);
   };
 
-  child.stdout.setEncoding('utf8').on('data', (text: string) => {
+  child.stdout?.setEncoding('utf8').on('data', (text: string) => {
     stdout.write(text);
 
     if (!starting) return;
@@ -104,6 +145,7 @@ export async function run(device: string, port?: number): Promise<void> {
     starting = !failed && !STARTED.test(log);
 
     if (failed) stop(child.pid!, 'SIGTERM');
+    else if (!starting) started!();
   });
 
   process.on('SIGINT', end).on('SIGTERM', end);
@@ -114,9 +156,8 @@ export async function run(device: string, port?: number): Promise<void> {
 
   process.off('SIGINT', end).off('SIGTERM', end);
 
-  if (ended == 'SIGTERM') return;
-
   if ((ended ?? signal) == 'SIGINT') process.kill(process.pid, 'SIGINT');
+  else if (ended && started) return;
   else if (failed) throw new Error("The app did not start - NativeScript's error is above.");
   else if (code !== 0) throw new Error(`NativeScript ended with ${signal ?? `code ${code}`}.`);
 }

@@ -14,6 +14,7 @@ export default defineConfig({
     fetch: 'src/fetch.ts',
     node: 'src/node.ts',
     cli: 'src/cli.ts',
+    reader: 'src/reader.ts',
     'jsx-runtime': 'src/jsx-runtime.ts',
     'jsx-dev-runtime': 'src/jsx-dev-runtime.ts',
     vite: 'src/vite.ts'
