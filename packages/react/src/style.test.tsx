@@ -36,6 +36,28 @@ function sheet() {
 }
 
 describe('style engine on react', () => {
+  it('will say why where the page blocks a stylesheet, leaving one element', () => {
+    function Blocked() {
+      return <i _tone />;
+    }
+
+    style(Blocked, { _tone: { color: 'red' } });
+    error.mockImplementation(() => {});
+    document.querySelector('style[data-expressive="react"]')?.remove();
+
+    const blocked = vi.spyOn(HTMLStyleElement.prototype, 'sheet', 'get').mockReturnValue(null as any);
+
+    try {
+      for (let i = 0; i < 2; i++)
+        expect(() => render(<Blocked />)).toThrow('Content-Security-Policy');
+    } finally {
+      blocked.mockRestore();
+      error.mockClear();
+    }
+
+    expect(document.querySelectorAll('style[data-expressive="react"]')).toHaveLength(1);
+  });
+
   it('will emit rules and base declarations for a class component', () => {
     class Styled extends Component {
       active = true;

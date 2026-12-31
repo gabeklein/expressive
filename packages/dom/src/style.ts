@@ -36,6 +36,7 @@ function sheet(document: Document): Styles {
       }
       else {
         names = undefined;
+        element?.remove();
         element = document.createElement('style');
         document.head.append(element);
       }
@@ -66,9 +67,9 @@ function prerendered(document: Document): [HTMLStyleElement, Set<string>, Positi
   for (const element of document.head.querySelectorAll<HTMLStyleElement>('style:not([data-expressive])')) {
     const text = element.textContent!;
 
-    if (!ENTRY.test(text)) continue;
+    if (!element.sheet || !ENTRY.test(text)) continue;
 
-    const rules = element.sheet!.cssRules;
+    const rules = element.sheet.cssRules;
     const names = new Set<string>();
     const positions: Position[] = [];
 
