@@ -398,6 +398,15 @@ describe("one", () => {
     await expect(type.one({ title: "a" }, false)).resolves.toBeUndefined();
     await expect(type.one(false)).resolves.toBeUndefined();
   });
+
+  it("will throw given undefined", async () => {
+    const { type } = notes();
+
+    await type.insert({ title: "a" });
+
+    await expect(type.one({ title: undefined, rank: 0 })).rejects.toThrow("Note.one() was given no value for title");
+    await expect(type.where(true).one({ title: undefined })).rejects.toThrow("Note.one() was given no value for title");
+  });
 });
 
 describe("update", () => {

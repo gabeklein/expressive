@@ -2,7 +2,7 @@ import { def, Model } from '@expressive/mvc';
 
 import { daily, midnight } from './day';
 import { given, held, type Order, type Source } from './list';
-import { buildConstraints, orders, Where } from './where';
+import { buildConstraints, orders, Where, whole } from './where';
 
 type Values = Record<string, any>;
 type Class = typeof Type & (new (row?: Values) => Type & Values);
@@ -668,6 +668,10 @@ class Type extends Model {
   }
 
   static async one(this: Class, where?: Values | false, expect?: boolean): Promise<any>{
+    await schema(this);
+    constraints(this, where || undefined);
+    whole(this.name, where || undefined);
+
     const [entity] = await this.load(where || undefined, 1);
 
     if (!entity && where !== false && expect !== false)
