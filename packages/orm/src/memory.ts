@@ -74,6 +74,8 @@ class Memory extends Connection {
   _ready?: Promise<void>;
   _saving?: Promise<void>;
   _dirty = new Set<string>();
+  _filled = new Set<Query.Table>();
+  _filling?: Promise<unknown>;
 
   /**
    * Binds each class and, given a `source`, loads its tables and saves them as they change.
@@ -133,7 +135,6 @@ class Memory extends Connection {
       this._tables = _from._tables;
       this._persist = _from._persist;
       this._dirty = _from._dirty;
-      await this._fill();
       return;
     }
 
@@ -145,24 +146,41 @@ class Memory extends Connection {
       this._tables.set(name, { rows: rows.map(row => ({ ...row })), next });
     }
 
-    await this._fill();
     this._persist = adapter;
   }
 
-  /** Gives rows stored before a column was declared its fallback. */
-  async _fill() {
-    for (const type of this.using) {
-      const { rows } = this._table(named(type));
-
-      for (const field of type.fields.values()) {
-        if (field.absent || field.fallback === undefined)
-          continue;
-
-        for (const row of rows)
-          if (!(field.column in row))
-            await field.apply(row, {});
+  /** Gives rows from before a column was declared its fallback, once for each class - one may join at any statement. */
+  _fill() {
+    for (const type of this.using)
+      if (!this._filled.has(type)) {
+        this._filled.add(type);
+        this._filling = Promise.all([this._filling, this._supply(type)]);
       }
+
+    return this._filling;
+  }
+
+  async _supply(type: Query.Table) {
+    const name = named(type);
+    const rows = this._tables.get(name)?.rows || [];
+
+    for (const field of type.fields.values()) {
+      const lacking = field.absent || field.fallback === undefined ? [] : rows.filter(row => !(field.column in row));
+
+      for (const row of lacking)
+        await field.apply(row, {});
+
+      if (lacking.length)
+        this._save(name);
     }
+  }
+
+  _save(name: string) {
+    if (!this._persist)
+      return;
+
+    this._dirty.add(name);
+    this._flush().catch(error => console.error(error));
   }
 
   _flush() {
@@ -240,17 +258,14 @@ class Memory extends Connection {
 
   protected async idle() {
     await this._ready;
+    await this._fill();
     await super.idle();
   }
 
   _notify(table: string, op: Connection.Change["op"], id: Connection.Key, row?: Row) {
     const change: Connection.Change = row ? { table, op, id, row: { ...row } } : { table, op, id };
     const emit = () => {
-      if (this._persist) {
-        this._dirty.add(table);
-        this._flush().catch(error => console.error(error));
-      }
-
+      this._save(table);
       this._listeners.forEach(listener => listener(change));
     };
     const journal = this._journal();
@@ -418,6 +433,7 @@ class Memory extends Connection {
     }
     catch (error) {
       this._tables = saved;
+      this._filled.clear();
       throw error;
     }
   }

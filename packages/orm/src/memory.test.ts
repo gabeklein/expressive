@@ -1519,7 +1519,7 @@ describe("retire", () => {
 
     await expect(next.select("user", [])).resolves.toEqual(rows);
 
-    const { persist } = adapter({ user: { rows: [{ id: 1, name: "A" }, { id: 2, name: "B", mood: "glad" }], next: 3 }, "app.log": { rows: [{ id: 1 }], next: 2 } });
+    const { persist, saved } = adapter({ user: { rows: [{ id: 1, name: "A" }, { id: 2, name: "B", mood: "glad" }], next: 3 }, "app.log": { rows: [{ id: 1 }], next: 2 } });
 
     await next.close();
 
@@ -1530,7 +1530,26 @@ describe("retire", () => {
 
     Memory.new({ User: Next.User, Log }, persist);
     await expect(Log.query()).resolves.toEqual([{ id: 1, level: "info" }]);
+    await vi.waitFor(() => expect(saved.flatMap(Object.keys).sort()).toEqual(["app.log", "user"]));
     await expect(Next.User.query()).resolves.toMatchObject([{ name: "B", mood: "glad" }, { name: "A", mood: "calm" }]);
+  })
+
+  it("will give rows their fallbacks as a class joins later, and again after a rollback", async () => {
+    const db = Memory.new();
+
+    await db.insert("user", { name: "A" });
+
+    class User extends Type {
+      name = str();
+      mood = str({ fallback: "calm" });
+    }
+
+    await expect(db.transaction(async () => {
+      await expect(User.query({ mood: "calm" })).resolves.toHaveLength(1);
+      throw new Error("nope");
+    })).rejects.toThrow("nope");
+
+    await expect(User.query({ mood: "calm" })).resolves.toHaveLength(1);
   })
 
   it("will save before the next loads", async () => {
