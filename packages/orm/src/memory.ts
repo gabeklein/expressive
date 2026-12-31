@@ -1,8 +1,9 @@
 import { Connection } from './Connection';
-import { columns, Field, identify, match as constraints } from './Field';
+import { columns, Field, identify, match as constraints, present } from './Field';
 import type { Builder } from './query/Builder';
 import { evaluate, match, NULL, sort } from './query/evaluate';
 import type { Query } from './query/Query';
+import { now } from './query/Value';
 import type { Type } from './Type';
 import { persist } from './persist';
 
@@ -46,6 +47,10 @@ function key(type: Query.Table) {
   return type.fields.get("id")!;
 }
 
+function named({ schema, table }: Query.Table) {
+  return schema ? `${schema}.${table}` : table;
+}
+
 function matches(primary: Field, id: unknown) {
   const where = constraints(primary, id);
 
@@ -70,6 +75,7 @@ class Memory extends Connection {
   _ready?: Promise<void>;
   _saving?: Promise<void>;
   _dirty = new Set<string>();
+  _filled = new Set<Query.Table>();
 
   /**
    * Binds each class and, given a `source`, loads its tables and saves them as they change.
@@ -114,7 +120,7 @@ class Memory extends Connection {
 
   _key(name: string) {
     for (const type of this._types())
-      if ((type.schema ? `${type.schema}.${type.table}` : type.table) === name)
+      if (named(type) === name)
         return key(type);
 
     return new Field("id");
@@ -141,6 +147,52 @@ class Memory extends Connection {
     }
 
     this._persist = adapter;
+  }
+
+  /**
+   * Gives rows from before a column was declared its fallback, once for each class - one may join at any statement.
+   *
+   * Only the statement starting it waits, as a field's `set` may read this connection.
+   */
+  async _fill() {
+    const joined = Array.from(this.using).filter(type => !this._filled.has(type));
+
+    await Promise.all(joined.map(type => this._supply(type)));
+  }
+
+  async _supply(type: Query.Table) {
+    const name = named(type);
+    const rows = this._tables.get(name)?.rows || [];
+
+    this._filled.add(type);
+
+    try {
+      for (const field of type.fields.values()) {
+        const { absent, column, fallback } = field;
+        const lacking = absent || fallback === undefined ? [] : rows.filter(row => !(column in row));
+
+        for (const row of lacking) {
+          const value = field.set(present(fallback === "NOW" ? now : fallback));
+
+          row[column] = value instanceof Promise ? await value : value;
+        }
+
+        if (lacking.length)
+          this._save(name);
+      }
+    }
+    catch (error) {
+      this._filled.delete(type);
+      throw error;
+    }
+  }
+
+  _save(name: string) {
+    if (!this._persist)
+      return;
+
+    this._dirty.add(name);
+    this._flush().catch(error => console.error(error));
   }
 
   _flush() {
@@ -218,17 +270,14 @@ class Memory extends Connection {
 
   protected async idle() {
     await this._ready;
+    await this._fill();
     await super.idle();
   }
 
   _notify(table: string, op: Connection.Change["op"], id: Connection.Key, row?: Row) {
     const change: Connection.Change = row ? { table, op, id, row: { ...row } } : { table, op, id };
     const emit = () => {
-      if (this._persist) {
-        this._dirty.add(table);
-        this._flush().catch(error => console.error(error));
-      }
-
+      this._save(table);
       this._listeners.forEach(listener => listener(change));
     };
     const journal = this._journal();
@@ -396,6 +445,7 @@ class Memory extends Connection {
     }
     catch (error) {
       this._tables = saved;
+      this._filled.clear();
       throw error;
     }
   }

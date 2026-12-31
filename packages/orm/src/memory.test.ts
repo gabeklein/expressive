@@ -1494,6 +1494,93 @@ describe("retire", () => {
     await expect(stored.select("user", [])).resolves.toEqual([]);
   })
 
+  it("will give rows from before a column was declared its fallback", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    const first = Memory.new([User]);
+
+    await User.insert({ name: "A" });
+
+    const give = first[RETIRE]()!;
+    const Next = { User: class extends Type {
+      name = str();
+      mood = str({ fallback: "calm" });
+      since = date({ fallback: now });
+      seen = date({ fallback: "NOW" });
+      note = str({ optional: true });
+    } };
+
+    const next = Memory.new({ User: Next.User });
+
+    give(next);
+
+    const rows = [{ id: 1, name: "A", mood: "calm", since: expect.any(Date), seen: expect.any(Date) }];
+
+    await expect(next.select("user", [])).resolves.toEqual(rows);
+
+    const { persist, saved } = adapter({ user: { rows: [{ id: 1, name: "A" }, { id: 2, name: "B", mood: "glad" }], next: 3 }, "app.log": { rows: [{ id: 1 }], next: 2 } });
+
+    await next.close();
+
+    class Log extends Type {
+      static schema = "app";
+      level = str({ fallback: "info" });
+    }
+
+    Memory.new({ User: Next.User, Log }, persist);
+    await expect(Log.query()).resolves.toEqual([{ id: 1, level: "info" }]);
+    await vi.waitFor(() => expect(saved.flatMap(Object.keys).sort()).toEqual(["app.log", "user"]));
+    await expect(Next.User.query()).resolves.toMatchObject([{ name: "B", mood: "glad" }, { name: "A", mood: "calm" }]);
+  })
+
+  it("will give rows their fallbacks as a class joins later, and again after a rollback", async () => {
+    const db = Memory.new();
+
+    await db.insert("user", { name: "A" });
+
+    class User extends Type {
+      name = str();
+      mood = str({ fallback: "calm" });
+    }
+
+    await expect(db.transaction(async () => {
+      await expect(User.query({ mood: "calm" })).resolves.toHaveLength(1);
+      throw new Error("nope");
+    })).rejects.toThrow("nope");
+
+    await expect(User.query({ mood: "calm" })).resolves.toHaveLength(1);
+  })
+
+  it("will fill by a set which reads the connection, and throw what one throws until it does not", async () => {
+    let broken = true;
+
+    class Mood extends Type {
+      name = str();
+    }
+
+    class User extends Type {
+      name = str();
+      mood = str({ fallback: "calm", set: async (value: string) => `${value} ${(await Mood.query()).length}` } as {}) as string;
+      note = str({ fallback: "none", set: (value: string) => {
+        if (broken)
+          throw new Error("Not yet.");
+
+        return value;
+      } });
+    }
+
+    const db = Memory.new();
+
+    await db.insert("user", { name: "A" });
+    await expect(User.query()).rejects.toThrow("Not yet.");
+    await expect(User.query()).rejects.toThrow("Not yet.");
+
+    broken = false;
+    await expect(User.query()).resolves.toEqual([{ id: 1, name: "A", mood: "calm 0", note: "none" }]);
+  })
+
   it("will save before the next loads", async () => {
     class User extends Type {
       name = str();
