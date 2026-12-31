@@ -15,7 +15,7 @@ export default defineConfig({
   },
   projects: [
     { name: "dev", use: { baseURL: `http://localhost:${dev}/` } },
-    { name: "prod", use: { baseURL: `http://localhost:${prod}/` } },
+    { name: "prod", testIgnore: "edits.spec.ts", use: { baseURL: `http://localhost:${prod}/` } },
   ],
   webServer: [
     { command: `rm -rf node_modules/.vite ../node_modules/.vite && PORT=${dev} node ../dist/cli.js dev`, port: dev, reuseExistingServer: false },

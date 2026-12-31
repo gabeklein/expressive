@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
-import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type PluginOption, type Rollup, type UserConfig, type ViteDevServer } from "vite";
+import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type DevEnvironment, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type PluginOption, type Rollup, type UserConfig, type ViteDevServer } from "vite";
 import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
 
 import type { Settings } from "../settings";
@@ -546,7 +546,21 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(entry => open.has(nameOf(entry))));
   };
 
-  const stubbedIds = new Set<string>();
+  const stubCode = new Map<string, string>();
+  const stub = (id: string, code: string) => (stubCode.set(id, code), code);
+
+  /** Those of `modules` a page has to take again - a stub alike before and after an edit to its server module, or one which now fails to load, it does not. */
+  const altering = async ({ pluginContainer }: DevEnvironment, modules: EnvironmentModuleNode[]) => {
+    const altered = await Promise.all(
+      modules.map(async ({ id }) => {
+        const before = id && stubCode.get(id);
+
+        return !before || (await pluginContainer.load(id).then(() => stubCode.get(id) !== before, () => false));
+      }),
+    );
+
+    return modules.filter((_, i) => altered[i]);
+  };
   const isPrivate = (file: string) => !!privateOf(file) || inApi(file);
   const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
   const SERVER_CODE = "`_` modules and api/ hold server code; the client gets none of it.";
@@ -576,7 +590,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     const check = (id: string, exempt: boolean, from?: string) => {
       const file = id.split("?")[0];
 
-      if (!id.startsWith("\0") && isPrivate(file) && !(exempt && stubbedIds.has(id)) && !found.has(file)) found.set(file, from);
+      if (!id.startsWith("\0") && isPrivate(file) && !(exempt && stubCode.has(id)) && !found.has(file)) found.set(file, from);
     };
 
     for (const output of Object.values(bundle)) {
@@ -724,7 +738,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     async buildStart() {
       if (build === "client") {
         builds.set(root, (exposure = new Exposure()));
-        stubbedIds.clear();
+        stubCode.clear();
         scripts = undefined;
 
         const declared = (route: ApiFile, { errors }: RouteScan) => errors.length && route.kind !== "call" && exposure.api.set(route.file, { ...apiAt(route.file), calls: [], signatures: {}, errors });
@@ -763,8 +777,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
     hotUpdate: {
       order: "post",
-      handler(update) {
+      async handler(update) {
         if (this.environment.name === ROUTES_ENV) updated(update);
+        if (this.environment.name === "client") return update.type === "update" ? altering(this.environment, update.modules) : undefined;
 
         const hotter = hotters.get(this.environment);
 
@@ -866,9 +881,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
 
         const exposed = exposePrivate(module, { calls, signatures, errors, remotes });
-        stubbedIds.add(id);
 
-        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at });
+        return stub(id, exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }));
       }
 
       if (route) {
@@ -878,9 +892,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         if (problems.length) this.error(`${route.name}: ${problems.join(" ")}`);
 
         const exposed = expose(route, { calls, signatures, errors, remotes });
-        stubbedIds.add(id);
 
-        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }) + (await forwardLines(this, route));
+        return stub(id, exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }) + (await forwardLines(this, route)));
       }
 
       switch (id) {
