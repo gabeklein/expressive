@@ -4,6 +4,7 @@ import { codecs } from '../codecs';
 import { Connection } from '../connection/Connection';
 import { format } from 'sql-formatter';
 
+import { checks, collation, foreign, lost, parse, type Part } from './ddl';
 import { createEngine, Engine, host } from './engine';
 import { missing } from './load';
 import { now as current, SQLiteGenerator, type Timestamps } from './SQLiteGenerator';
@@ -560,9 +561,20 @@ export class SQLiteConnection extends Connection {
       }
     }
 
+    const before = await this.#declared(table);
+    const losses = lost(before, this.#redrawn(type, before));
+    const known = new Set(Array.from(type.fields.values(), field => field.column));
+
+    if (columns.some(col => col.pk && !known.has(col.name)))
+      losses.push("PRIMARY KEY");
+
+    if (losses.length)
+      problems.push(`Table ${table} cannot be rebuilt: it would lose ${losses.join(", ")}.`);
+
     if (problems.length)
       return problems;
 
+    const kept = parse(before).columns;
     const unenforced = await this.#unenforced(type, columns);
 
     for (const field of type.fields.values()) {
@@ -575,13 +587,43 @@ export class SQLiteConnection extends Connection {
       const expected = affinity(field);
       const value = info.type.toUpperCase() !== expected ? `CAST(${column} AS ${expected})` : column;
       const partial = unenforced.includes(field) && await this.#partial(field);
-      const problem = partial || await this.#repeated(field, `${value} COLLATE BINARY`);
+      const problem = partial || await this.#repeated(field, `${value} ${collation(kept.get(field.column)!) || "COLLATE BINARY"}`);
 
       if (problem)
         problems.push(problem);
     }
 
     return problems;
+  }
+
+  async #declared(table: string): Promise<string> {
+    const db = await this.#statements();
+    const { sql } = await db.get(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, [table]);
+
+    return sql;
+  }
+
+  #redrawn(type: Query.Table, before: string){
+    const { columns, constraints, strict } = parse(before);
+    const own = new Map(Array.from(type.fields.values()).filter(field => !field.parts).map(field => [field.column, field]));
+
+    const defined = Array.from(own.values(), field => {
+      const part = columns.get(field.column);
+      const kept = part ? [collation(part) || "", ...checks(part)].filter(Boolean) : [];
+
+      return [definition(field), ...kept].join(" ");
+    });
+
+    const extra = Array.from(columns).filter(([column]) => !own.has(column));
+
+    const replaced = (part: Part) => /\bPRIMARY\s+KEY\b/i.test(part.flat) || own.get(foreign(part)!)?.reference;
+    const kept = constraints.filter(part => !replaced(part));
+
+    return this.tableSchema(type, `${type.table}__rebuild`, {
+      columns: [...defined, ...extra.map(([, { text }]) => text.trim())],
+      constraints: kept.map(({ text }) => text.trim()),
+      strict
+    });
   }
 
   protected async rebuild(type: Query.Table, fields: Field[], columns: TableInfo[]){
@@ -591,6 +633,7 @@ export class SQLiteConnection extends Connection {
     const own = Array.from(type.fields.values()).filter(field => !field.parts);
     const known = new Set(own.map(field => field.column));
     const extra = columns.filter(col => !known.has(col.name));
+    const before = await this.#declared(table);
     const cast = new Set(fields.filter(field => (
       columns.find(col => col.name === field.column)!.type.toUpperCase() !== affinity(field)
     )));
@@ -607,13 +650,10 @@ export class SQLiteConnection extends Connection {
       `SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = ? AND sql IS NOT NULL`, [table]);
 
     return [
-      this.tableSchema(type, temp, extra.map(col => (
-        `\`${col.name}\` ${col.type}` +
-        (col.notnull ? " NOT NULL" : "") +
-        (col.dflt_value != null ? ` DEFAULT ${col.dflt_value}` : "")
-      ))),
+      this.#redrawn(type, before),
       `INSERT INTO \`${temp}\` (${copied.map(([column]) => `\`${column}\``).join(", ")}) ` +
       `SELECT ${copied.map(([, value]) => value).join(", ")} FROM \`${table}\`;`,
+      ...counts(before) ? [counter(table, temp)] : [],
       `DROP TABLE \`${table}\`;`,
       `ALTER TABLE \`${temp}\` RENAME TO \`${table}\`;`,
       ...indexes.map(({ sql }: { sql: string }) => `${sql};`).filter(sql => !replaced.includes(sql))
@@ -659,22 +699,34 @@ export class SQLiteConnection extends Connection {
     return [this.tableSchema(type), ...indexed(type).map(index)].join('\n');
   }
 
-  protected tableSchema(type: Query.Table, name = type.table, extra: string[] = []){
+  protected tableSchema(type: Query.Table, name = type.table, kept?: { columns: string[], constraints: string[], strict: boolean }){
     const { parts } = type.fields.get("id")!;
-    const fields = [
-      ...Array.from(type.fields.values()).filter(field => !field.parts).map(field => definition(field)),
-      ...extra
-    ];
+    const fields = kept
+      ? [...kept.columns]
+      : Array.from(type.fields.values()).filter(field => !field.parts).map(field => definition(field));
 
     if (parts)
       fields.push(`PRIMARY KEY (${parts.map(part => `\`${part.column}\``).join(', ')})`);
 
-    return `CREATE TABLE \`${name}\` (${fields.join(', ')});`;
+    if (kept)
+      fields.push(...kept.constraints);
+
+    return `CREATE TABLE \`${name}\` (${fields.join(', ')})${kept?.strict ? " STRICT" : ""};`;
   }
 }
 
 function indexed(type: Query.Table){
   return Array.from(type.fields.values()).filter(field => field.index && !field.primary && !field.unique);
+}
+
+function counts(sql: string){
+  return /\bAUTOINCREMENT\b/i.test(parse(sql).mask);
+}
+
+function counter(table: string, temp: string){
+  const [from, to] = [table, temp].map(name => `'${name.replace(/'/g, "''")}'`);
+
+  return `UPDATE sqlite_sequence SET seq = MAX(seq, IFNULL((SELECT seq FROM sqlite_sequence WHERE name = ${from}), 0)) WHERE name = ${to};`;
 }
 
 async function intact(db: Engine.Statements){

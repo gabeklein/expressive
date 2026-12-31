@@ -2143,12 +2143,15 @@ describe("plan", () => {
       "INSERT INTO user VALUES (1, '1', 'a'), (2, ' 1', 'A');"
     );
 
-    expect((await conn.plan(true)).problems).toEqual(["Column rank in table user cannot be made unique: 1 extra row repeats a value."]);
+    expect((await conn.plan(true)).problems).toEqual([
+      "Column rank in table user cannot be made unique: 1 extra row repeats a value.",
+      "Column code in table user cannot be made unique: 1 extra row repeats a value."
+    ]);
 
-    await db.exec("UPDATE user SET rank = id");
+    await db.exec("UPDATE user SET rank = id; UPDATE user SET code = 'b' WHERE id = 2");
     await conn.sync(true, true);
 
-    expect(await db.all("SELECT rank, code FROM user")).toEqual([{ rank: 1, code: "a" }, { rank: 2, code: "A" }]);
+    expect(await db.all("SELECT rank, code FROM user")).toEqual([{ rank: 1, code: "a" }, { rank: 2, code: "b" }]);
     await conn.close();
   });
 
@@ -2230,6 +2233,97 @@ describe("plan", () => {
     expect(await db.all("SELECT name FROM sqlite_master WHERE type = 'trigger'")).toEqual([{ name: "post_seen" }]);
     expect(await conn.valid(Post)).toEqual([]);
 
+    await conn.close();
+  })
+
+  it("will keep what a rebuilt table declares beyond its class", async () => {
+    class Team extends Type {}
+
+    class Person extends Type {
+      name = str(null);
+      age = num(null);
+      team = one(Team, { onDelete: "cascade" });
+    }
+
+    const { conn, db } = await open([Team, Person], `
+      CREATE TABLE team (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT);
+      CREATE TABLE person (
+        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, -- the key, (
+        name TEXT COLLATE NOCASE CONSTRAINT named CHECK (length(name) > 0),
+        age TEXT CHECK (age IS NULL OR (age > 0)),
+        team_id INTEGER NOT NULL,
+        "up, down" TEXT GENERATED ALWAYS AS (upper(name)) VIRTUAL,
+        code TEXT DEFAULT ('a,b') UNIQUE,
+        boss INTEGER REFERENCES person (id),
+        UNIQUE (name, code),
+        FOREIGN KEY (team_id) REFERENCES team (id),
+        CHECK (name <> code)
+      ) STRICT;
+      INSERT INTO team VALUES (1);
+      INSERT INTO person (name, age, team_id, code) VALUES ('Ann', '3', 1, 'a'), ('Ben', '4', 1, 'b'), ('Cy', '5', 1, 'c');
+      DELETE FROM person WHERE id = 3;
+    `);
+
+    await conn.sync(true, true);
+
+    expect(await db.all("SELECT * FROM person WHERE name = 'ANN'")).toEqual([
+      { id: 1, name: "Ann", age: 3, team_id: 1, "up, down": "ANN", code: "a", boss: null }
+    ]);
+
+    const refuse = (values: string, reason: string) =>
+      expect(db.exec(`INSERT INTO person (name, age, team_id, code, boss) VALUES (${values})`)).rejects.toThrow(reason);
+
+    await refuse("'', 1, 1, 'z', NULL", "CHECK constraint failed: named");
+    await refuse("'Di', -1, 1, 'z', NULL", "CHECK constraint failed");
+    await refuse("'z', 1, 1, 'z', NULL", "CHECK constraint failed");
+    await refuse("'Di', 1, 1, 'a', NULL", "UNIQUE constraint failed: person.code");
+    await refuse("'Di', 1, 1, 'z', 9", "FOREIGN KEY constraint failed");
+    await refuse("'Di', 'x', 1, 'z', NULL", "cannot store TEXT value in INTEGER column person.age");
+
+    expect((await db.all("PRAGMA foreign_key_list(person)")).map(key => [key.from, key.on_delete]).sort()).toEqual([
+      ["boss", "NO ACTION"],
+      ["team_id", "CASCADE"]
+    ]);
+    expect((await Person.insert({ name: "Di", team: 1 })).id).toBe(4);
+    expect(await conn.plan(true)).toEqual({ steps: [], problems: [] });
+    await conn.close();
+  })
+
+  it("will keep the id counter of a table left empty", async () => {
+    class Person extends Type {
+      name = str(null);
+    }
+
+    const { conn, db } = await open([Person],
+      "CREATE TABLE person (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, name INTEGER);" +
+      "INSERT INTO person (name) VALUES (1), (2); DELETE FROM person;"
+    );
+
+    await conn.sync(true, true);
+
+    expect((await Person.insert({ name: "a" })).id).toBe(3);
+    expect(await db.all("SELECT * FROM sqlite_sequence")).toEqual([{ name: "person", seq: 3 }]);
+    await conn.close();
+  })
+
+  it.each([
+    ["a generated column", "id INTEGER NOT NULL PRIMARY KEY, age TEXT, name TEXT AS (upper(age))"],
+    ["COLLATE", "id INTEGER NOT NULL, age TEXT, name TEXT, PRIMARY KEY (id COLLATE NOCASE)"],
+    ["ON CONFLICT", "id INTEGER NOT NULL PRIMARY KEY, age TEXT, name TEXT UNIQUE ON CONFLICT REPLACE"],
+    ["PRIMARY KEY", "uid INTEGER PRIMARY KEY, id INTEGER NOT NULL, age TEXT, name TEXT"]
+  ])("will refuse a rebuild that would lose %s", async (name, columns) => {
+    class Person extends Type {
+      name = str(null);
+      age = num(null);
+    }
+
+    const { conn, db } = await open([Person], `CREATE TABLE person (${columns});`);
+    const before = await db.all("SELECT sql FROM sqlite_master");
+    const problem = `Table person cannot be rebuilt: it would lose ${name}.`;
+
+    expect((await conn.plan(true)).problems).toEqual([problem]);
+    await expect(conn.sync(true, true)).rejects.toThrow(problem);
+    expect(await db.all("SELECT sql FROM sqlite_master")).toEqual(before);
     await conn.close();
   })
 
