@@ -2,7 +2,7 @@ import { get, has, Model } from '@expressive/mvc';
 import { event, listener } from '@expressive/mvc/observable';
 
 import { Frame } from './frame';
-import { adopt, chain, type Gate, grouped, type Handler, ISSUED, type Log, type Mode, release, type Restore, rule, RULES, signal, type Slot, type Ticket, unissue, type Writes } from './shared';
+import { adopt, chain, type Gate, grouped, type Handler, ISSUED, type Log, release, type Restore, rule, RULES, signal, type Slot, type Ticket, unissue, type Writes } from './shared';
 import { Control, Steps } from './steps';
 import { blame, fire, recover, refill, reset, restore, rewind, unwind } from './unwind';
 import { acquire, type Answer, park, racing, Wait, wake } from './wait';
@@ -86,6 +86,7 @@ class Run extends Model {
   _drained: (() => void)[] = [];
   _quiet = new Set<() => void>();
   _halted?: 'failed' | 'stopped' | 'aborted' = undefined;
+  _final?: boolean = undefined;
   _ending?: boolean = undefined;
   _settling?: boolean = undefined;
   _error?: unknown = undefined;
@@ -710,29 +711,33 @@ class Run extends Model {
   }
 
   halt(status: 'failed' | 'stopped' | 'aborted', error?: unknown) {
-    const { control } = this;
+    const { control, _halted: halted } = this;
+    const upgrade = halted == 'stopped' && status == 'aborted' && !this._final;
 
-    if (this._halted || this._settling) return;
+    if (this._settling || (halted && !upgrade)) return;
 
     this._halted = status;
     control.status = status;
 
-    for (const frame of this.flight()) frame._abort.abort(status == 'failed' ? undefined : this._stopped);
+    if (status == 'failed') blame(this, error);
+    else this._stopped = error as Error;
 
-    if (status == 'failed') {
-      this._error = error;
-      control.error = error;
-    }
+    if (upgrade) return;
+
+    for (const frame of this.flight()) frame._abort.abort(this._stopped);
 
     this.release();
-    this.finalize(MODES[status]);
+    this.finalize();
   }
 
-  async finalize(mode: Mode) {
+  async finalize() {
     await this.drain();
 
     if (this._unwinding) await this._unwinding;
 
+    this._final = true;
+
+    const mode = MODES[this._halted!];
     const unwound = await unwind(this, this.reason(), mode);
 
     refill(this, unwound);
