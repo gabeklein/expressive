@@ -874,25 +874,49 @@ describe('replaced', () => {
     release();
   });
 
-  it('will report a class named for renewal', () => {
+  it('will replace a class named, though a patch would fit', () => {
     const id = module();
     const listener = vi.fn();
     const First = counter(1);
-    const Next = counter(1);
+    const Next = counter(10);
     const Other = counter(1);
     const done = replaced(listener);
 
     accept(id, { Test: First, Other });
 
-    const output = accept(id, { Test: Next, Other: counter(2) }, ['Test']);
+    const before = First.new();
 
+    expect(accept(id, { Test: Next, Other: counter(1) }, ['Test'])).toEqual({ Test: Next, Other });
+    expect(listener.mock.calls).toEqual([[{ id, name: 'Test', prev: First, next: Next }]]);
+
+    const after = Next.new();
+
+    expect(accept(id, { Test: counter(100) }).Test).toBe(Next);
     done();
 
-    expect(output).toEqual({ Test: Next, Other });
-    expect(listener.mock.calls).toEqual([[{ id, name: 'Test', prev: First, next: Next }]]);
+    before.bump();
+    after.bump();
+
+    expect([before.value, after.value]).toEqual([1, 100]);
   });
 
-  it('will not report a class named for renewal on its first run', () => {
+  it('will replace a subclass of a class named', () => {
+    const id = module();
+    const extend = (Base: ReturnType<typeof counter>) => class Child extends Base {};
+    const First = counter(1);
+    const Next = counter(1);
+    const Child = extend(First);
+
+    accept(id, { Test: First });
+    accept(id, { Child });
+    accept(id, { Test: Next }, ['Test']);
+
+    const After = extend(Next);
+
+    expect(accept(id, { Child: After }).Child).toBe(After);
+  });
+
+  it('will not report a class named on its first run', () => {
     const listener = vi.fn();
     const Test = counter(1);
     const done = replaced(listener);
