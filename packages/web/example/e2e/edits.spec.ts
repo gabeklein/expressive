@@ -173,7 +173,7 @@ test("keeps rows of a SQLite in memory as a column comes and goes", async ({ liv
 
   live.write("server/note.ts", notes("author = str();"));
   await expect.poll(() => live.get("notes")).toEqual([200, []]);
-  expect(live.said()).toContain("SQLiteConnection starts empty after an edit");
+  await expect.poll(live.said).toContain("SQLiteConnection starts empty after an edit");
 });
 
 test("adds a column to a SQLite file as its table gains one", async ({ live }) => {

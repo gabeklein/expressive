@@ -1022,7 +1022,7 @@ describe("vite host", { timeout: 30_000 }, () => {
     const client = server.environments.client;
     const sent: { type: string }[] = [];
 
-    vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+    const logged = vi.spyOn(client.logger, "error").mockImplementation(() => {});
     client.hot.send = ((payload: { type: string }) => void sent.push(payload)) as any;
     await server.listen(0);
     await client.transformRequest("/lib/orders.ts");
@@ -1039,6 +1039,7 @@ describe("vite host", { timeout: 30_000 }, () => {
 
     expect(await edit("api/orders.ts", `export async function list() { return "two"; }`)).toEqual([]);
     expect(await edit("api/orders.ts", `export async function = list() {}`)).toEqual([]);
+    expect(logged.mock.calls.flat()).toContainEqual(expect.stringContaining("api/orders.ts no longer loads"));
     expect(await edit("api/orders.ts", `export async function list() { return "three"; }`)).toEqual([]);
     expect(await edit("api/orders.ts", `export async function list() {} export async function more() {}`)).toEqual(["update"]);
     expect(await edit("lib/orders.ts", `export const load = 1; import.meta.hot.accept();`)).toEqual(["update"]);

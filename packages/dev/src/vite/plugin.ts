@@ -547,15 +547,24 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   };
 
   const stubCode = new Map<string, string>();
-  const stub = (id: string, code: string) => (stubCode.set(id, code), code);
+  const stub = (environment: { name: string }, id: string, code: string) => (stubCode.set(`${environment.name} ${id}`, code), code);
 
   /** Those of `modules` a page has to take again - a stub alike before and after an edit to its server module, or one which now fails to load, it does not. */
-  const altering = async ({ pluginContainer }: DevEnvironment, modules: EnvironmentModuleNode[]) => {
+  const altering = async ({ name, pluginContainer, logger }: DevEnvironment, modules: EnvironmentModuleNode[]) => {
     const altered = await Promise.all(
       modules.map(async ({ id }) => {
-        const before = id && stubCode.get(id);
+        const key = `${name} ${id}`;
+        const before = stubCode.get(key);
 
-        return !before || (await pluginContainer.load(id).then(() => stubCode.get(id) !== before, () => false));
+        if (!before) return true;
+
+        try {
+          await pluginContainer.load(id!);
+          return stubCode.get(key) !== before;
+        } catch (error) {
+          logger.error(`${relative(root, id!)} no longer loads for pages importing it, which stay as they are. ${(error as Error).message}`, { timestamp: true });
+          return false;
+        }
       }),
     );
 
@@ -590,7 +599,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     const check = (id: string, exempt: boolean, from?: string) => {
       const file = id.split("?")[0];
 
-      if (!id.startsWith("\0") && isPrivate(file) && !(exempt && stubCode.has(id)) && !found.has(file)) found.set(file, from);
+      if (!id.startsWith("\0") && isPrivate(file) && !(exempt && stubCode.has(`${context.environment.name} ${id}`)) && !found.has(file)) found.set(file, from);
     };
 
     for (const output of Object.values(bundle)) {
@@ -882,7 +891,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
         const exposed = exposePrivate(module, { calls, signatures, errors, remotes });
 
-        return stub(id, exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }));
+        return stub(this.environment, id, exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }));
       }
 
       if (route) {
@@ -893,7 +902,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
         const exposed = expose(route, { calls, signatures, errors, remotes });
 
-        return stub(id, exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }) + (await forwardLines(this, route)));
+        return stub(this.environment, id, exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }) + (await forwardLines(this, route)));
       }
 
       switch (id) {
