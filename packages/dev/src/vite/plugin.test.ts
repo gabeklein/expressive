@@ -1599,6 +1599,31 @@ describe("vite host", { timeout: 30_000 }, () => {
     expect((await app.fetch(new Request("http://localhost/x"))).status).toBe(404);
   });
 
+  const lines = (file: string) => readFileSync(file, "utf8").split("\n").length;
+
+  it.each([["node", false], ["node", true], ["node", "esbuild"], ["node", "terser"], ["fetch", false], ["fetch", true], ["fetch", "terser"]] as const)("will keep a class's name where the bundle holds another of it (%s, minify %s)", async (target, minify) => {
+    const root = project({
+      "server.ts": `import app from "@expressive/dev/fetch"; export default app;`,
+      "index.ts": `export default { target: "${target}" };`,
+      "server/event.ts": "export class Event {}",
+      "server/other.ts": "export const fired = () => new Event('x').type; export class Mark {}; export const held = { Alone: class {} }",
+      "server/mark.ts": "export class Mark {}",
+      "api/(names).ts": "import { Event } from '../server/event'; import { Mark } from '../server/mark'; import { held, fired, Mark as Other } from '../server/other'; export const GET = () => [Event.name, Mark.name, Other.name, held.Alone.name, fired()];",
+    });
+    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: ALIASED });
+    const server = quiet(serverBuild(root));
+
+    await build(quiet(clientBuild(root)));
+    const late: Plugin = { name: "late", enforce: "post", configEnvironment: name => (name === "ssr" ? { build: { minify } } : undefined) };
+
+    await build({ ...server, plugins: [server.plugins, late], build: { ...server.build, rollupOptions: { output: [server.build!.rollupOptions!.output as object] } } });
+
+    const { default: app } = await import(join(root, "dist/server/index.js"));
+
+    expect(await (await app.fetch(new Request("http://localhost/api/names"))).json()).toEqual(["Event", "Mark", "Mark", "Alone", "x"]);
+    expect(lines(join(root, "dist/server/app.js")) < 20).toBe(!!minify);
+  });
+
   it("will serve in production only the calls the client imports, bundling no plain module nothing reaches", async () => {
     const root = project({
       "server.ts": `import app from "@expressive/dev/fetch"; export default app;`,

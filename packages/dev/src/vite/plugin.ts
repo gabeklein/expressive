@@ -712,6 +712,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     },
 
     configResolved(config) {
+      if (build === "server") {
+        for (const output of [(config.build.rolldownOptions.output ??= {})].flat()) output.keepNames = true;
+        for (const each of [config.build, config.environments.ssr.build]) each.minify &&= "oxc";
+      }
+
       root = config.root;
       mode = config.mode;
       types = routeTypes(config.plugins);

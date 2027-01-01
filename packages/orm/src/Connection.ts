@@ -163,11 +163,22 @@ function check(target: Function, type: Query.Table){
         resolve(codecs, target.name, field);
 }
 
+/** Whether `type` has a `table` set, on it or a class it extends. */
+function tabled(type: Query.Table) {
+  while (!Object.hasOwn(type, "table"))
+    type = Object.getPrototypeOf(type);
+
+  return "table" in Object.getPrototypeOf(type);
+}
+
 function ambient(type: Query.Table): Connection | undefined {
   const into = latest;
 
   if (!into || into.sync)
     return;
+
+  if (!tabled(type))
+    into._named(type);
 
   check(into.constructor, type);
   (into.using as Set<Query.Table>).add(type);
@@ -550,6 +561,9 @@ abstract class Connection extends Model {
 
   _admit(_client: object){}
 
+  /** Runs before a class takes its table's name here from its own. */
+  _named(_type: Query.Table){}
+
   _routes(){
     return false;
   }
@@ -802,4 +816,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, VIEW };
+export { ambient, bound, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };

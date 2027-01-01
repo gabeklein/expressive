@@ -99,7 +99,7 @@ Every helper has `.and(...presets)`: a helper with the same signature and those 
 
 Other members of an entity - methods, child models, a form - are behaviour, not columns. The types count a property as a column when its value is a primitive, a `Date`, a related entity, or a `Field.Object` such as `json` returns, so `insert`, `new`, query rows and `Query` tables leave the rest out. A custom helper storing an object declares its value as `Field.Object<T>` to be counted.
 
-The table is the class name in snake case; `static table` overrides it. Bind classes as an object - `SQLiteConnection.new({ User, Post })` - and a class without `table` takes its key instead, in snake case. Keys survive minification where class names don't, so a bundled app keeps its tables.
+The table is the class name in snake case; `static table` overrides it. Bind classes as an object - `SQLiteConnection.new({ User, Post })` - and a class without `table` takes its key instead, in snake case. Keys survive bundling where class names may not: a minifier renames every class, and a bundler adds `$1` to one whose name is taken, a number the next build can change. A class whose name ends in `$` and a number, or with no name, throws without `static table` or a key; a name ending in a plain number, as esbuild and Bun write it, can't be told from your own. `@expressive/dev` and `@expressive/rpc` keep class names in the server they build, minified or not; a server bundled by anything else needs its own setting for that, or keys. On SQLite and Postgres, `sync` refuses a table while one of its name with `$1` or the like exists that no bound class uses, as it may hold its rows.
 
 A subclass that declares no fields of its own is a view on its parent's table - it adds behaviour, not columns. Its instances read and write the parent's rows, `get(id)` builds one without a query when the row is loaded or loading through the parent or another of its views, and a write or delete through either reaches both.
 
@@ -272,8 +272,10 @@ afterEach(() => db.clear());
 A second argument keeps the same arrays and query engine, and saves them - for casual and local-first apps:
 
 ```ts
-const db = Memory.new([Note], "notes.json");
+const db = Memory.new({ Note }, "notes.json");
 ```
+
+Bind each class by key, or give it `static table`. One bound otherwise throws - in an array on creation, one that joins or is assigned on first use: a minified page renames its classes, and the next build would look for the rows under another name.
 
 On Bun, Node 20.16+ or 22.3+, and Deno, the string is a JSON file, written as `path.tmp` and renamed over, so a crashed process never leaves a half-written file; the directory must exist. It keeps `Date`; other values round-trip as JSON, and a `BigInt` fails the save. In a browser it names an IndexedDB database, one record per table, given up when another connection deletes or upgrades it. The connection loads on creation and every statement waits for it. Writes mark their table; changed tables save together a macrotask later, one save at a time, ids continuing where they left off - a write just before the page or process exits is lost unless `close()` is awaited. Where `transaction` runs, it saves once it commits, and a rollback saves nothing. A failed save logs to `console.error` and retries with the next write; `close()` waits for an open transaction and the last save, and throws if that save failed. If loading fails, every statement rejects with its error, and `close()` still closes.
 
