@@ -6,14 +6,14 @@ type Chunk = Uint8Array | string;
 
 export type Source = { next(): Promise<IteratorResult<Chunk>>; stop(reason?: unknown): unknown };
 
-const RULED = new WeakSet<Response>();
+export const RULED = new WeakSet<Response>();
 
 const isRaw = (body: object) =>
   body instanceof ArrayBuffer || ArrayBuffer.isView(body) || body instanceof Blob || body instanceof FormData || body instanceof URLSearchParams;
 
 const isIterable = (body: object): body is AsyncIterable<Chunk> => Symbol.asyncIterator in body;
 
-function sourceOf(body: ReadableStream<Chunk> | AsyncIterable<Chunk>): Source {
+export function sourceOf(body: ReadableStream<Chunk> | AsyncIterable<Chunk>): Source {
   if (body instanceof ReadableStream) {
     const reader = body.getReader();
     return { next: () => reader.read() as Promise<IteratorResult<Chunk>>, stop: reason => reader.cancel(reason) };

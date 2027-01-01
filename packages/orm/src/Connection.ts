@@ -95,6 +95,7 @@ const PLACES = new Set<string>();
 const VIEW = {} as { of(type: Query.Table): boolean };
 const COLLECT = Symbol.for("@expressive/orm.collect");
 const RETIRE = Symbol.for("@expressive/mvc.retire");
+const SESSION = Symbol.for("@expressive/orm.session");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
@@ -105,6 +106,17 @@ type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
 let context: Storage<Scope> | undefined;
 let sessions: Storage<Sessions> | undefined;
+
+/** The sessions' storage - also tells `@expressive/rpc`, through a shared symbol, whether a reply's body belongs to one. */
+function sessioned(){
+  if (!sessions) {
+    const opened = sessions = local<Sessions>("Sessions");
+
+    (globalThis as { [SESSION]?: () => boolean })[SESSION] = () => !!opened.getStore();
+  }
+
+  return sessions;
+}
 
 function local<T>(what: string): Storage<T> {
   const hooks: typeof import('node:async_hooks') | undefined =
@@ -600,7 +612,7 @@ abstract class Connection extends Model {
     if (client != null)
       this._admit(client);
 
-    const storage = sessions ??= local<Sessions>("Sessions");
+    const storage = sessioned();
     const outer = storage.getStore();
     const given = outer?.get(this);
     const lease: Lease | undefined = client == null ? given?.lease : { open: new Map() };

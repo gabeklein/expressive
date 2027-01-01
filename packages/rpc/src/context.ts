@@ -3,7 +3,7 @@ import { Context, Model } from "@expressive/mvc";
 import { resolver } from "@expressive/mvc/host";
 
 import { bodyOf, capped, originOf, parsed } from "./body";
-import { refusal, toReply, withHeaders, type Source } from "./reply";
+import { refusal, RULED, sourceOf, toReply, withHeaders, type Source } from "./reply";
 
 interface Layer {
   context: Context;
@@ -253,7 +253,8 @@ function described(value: unknown) {
   return `an instance of ${value.constructor?.name || "Object"}`;
 }
 
-const TRACKED = new WeakSet<ReadableStream>();
+/** Each body still being sent - with what to run once it ends, where it may read the one below as it goes. */
+const TRACKED = new WeakMap<ReadableStream, (() => void)[] | undefined>();
 
 function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => Promise<T>) | undefined, params: Record<string, string>, fail: (error: unknown) => T | Promise<T>, gate?: string): Promise<T> {
   const { exchange } = parent;
@@ -279,7 +280,9 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 
     const cancel = () => void body.cancel().catch(noop);
 
-    if (sent && TRACKED.has(sent)) exchange.done.push(cancel);
+    const after = sent && TRACKED.get(sent);
+
+    if (after) after.push(cancel);
     else cancel();
   };
 
@@ -359,7 +362,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
       await refusing;
     }
 
-    if (result instanceof Response) return st.decide(result);
+    if (result instanceof Response) return st.decide(sending(result, frame));
     if (st.decided) return;
 
     if (typeof result == "function") {
@@ -417,12 +420,33 @@ export function pass<T>(run: () => T): Promise<Awaited<T> | undefined> {
   return stage(frame(), run, async () => undefined, {}, rethrow) as Promise<Awaited<T> | undefined>;
 }
 
+/** Whether a database session is open here - set by `@expressive/orm` as it opens its first. */
+const SESSION = Symbol.for("@expressive/orm.session");
+
+/** `reply` - in a database session, a body of the app's own read in that session, and in this scope. */
+function sending(reply: Response, frame: Frame): Response {
+  const inSession = (globalThis as { [SESSION]?: () => boolean })[SESSION]?.();
+  const body = inSession && reply.body;
+
+  if (!body || RULED.has(reply) || TRACKED.has(body)) return reply;
+
+  const stream = track(sourceOf(body), frame);
+
+  TRACKED.set(stream, undefined);
+  return new Response(stream, reply);
+}
+
 function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
   const { exchange } = frame;
   const encoder = new TextEncoder();
   const within = AsyncLocalStorage.snapshot();
   let cancelled = false;
-  const end = () => within(() => close(exchange));
+  const after: (() => void)[] = [];
+  const end = () => {
+    TRACKED.delete(stream);
+    after.forEach(run => run());
+    within(() => close(exchange));
+  };
 
   exchange.open++;
 
@@ -455,7 +479,7 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
     },
   }, { highWaterMark: 0 });
 
-  TRACKED.add(stream);
+  TRACKED.set(stream, after);
   return stream;
 }
 
@@ -627,7 +651,7 @@ async function sendFrom(args: unknown[]): Promise<void> {
   decided();
 
   try {
-    stage.decide(toReply(args, source => track(source, current)));
+    stage.decide(sending(toReply(args, source => track(source, current)), current));
   } catch (error) {
     stage.refuse(error);
     throw error;

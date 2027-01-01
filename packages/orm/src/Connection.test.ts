@@ -658,6 +658,17 @@ describe("session", () => {
     await db.close();
   })
 
+  it("will tell a server whether one is open, so it reads a reply's body in it", async () => {
+    const open = () => (globalThis as any)[Symbol.for("@expressive/orm.session")]();
+
+    await Memory.new().session(async () => {
+      await null;
+      expect(open()).toBe(true);
+    });
+
+    expect(open()).toBe(false);
+  });
+
   it("will share entities within a session", async () => {
     const db = Store.new([User]);
     const { id } = await User.insert({ name: "Gabe" });
