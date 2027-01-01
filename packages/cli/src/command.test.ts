@@ -1364,7 +1364,7 @@ describe('peer', () => {
     });
 
     it("will be called what its package's bin calls it, whatever a bundler named the class", async () => {
-      const script = join(root, 'dist/cli.mjs');
+      let script = join(root, 'dist/cli.mjs');
 
       class Sql$1 extends Leaf {}
 
@@ -1388,6 +1388,10 @@ describe('peer', () => {
       expect(await usage({ name: 'kit' })).toBe('sql$1');
       expect(await usage({ name: 'kit', bin: { other: './other.mjs', sql: './dist/cli.mjs' } })).toBe('sql');
       expect(await usage({ name: '@scope/sql', bin: 'dist/cli.mjs' })).toBe('sql');
+
+      symlinkSync(script, join(root, 'db'));
+      script = join(root, 'db');
+      expect(await usage({ name: 'kit', bin: { sql: 'dist/cli.mjs', db: 'dist/cli.mjs' } })).toBe('db');
     });
 
     it('will exit five seconds after a command that says so, with its code', async () => {

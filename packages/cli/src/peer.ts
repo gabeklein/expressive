@@ -126,25 +126,28 @@ function owner(file: string) {
   }
 }
 
-/** What its package's `bin` calls the running script, or `undefined` where that has no entry for it. */
+/**
+ * What its package's `bin` calls the running script, or `undefined` where that has no entry for it. Of several, the one it was run as.
+ *
+ * A binary from `bun build --compile` names a script that exists yet has no real path.
+ */
 function binName() {
   const script = process.argv[1];
 
-  if (!script || !existsSync(script)) return;
+  try {
+    const file = realpathSync(script);
 
-  const file = realpathSync(script);
+    for (const dir of upward(dirname(file))) {
+      const { name, bin } = existsSync(join(dir, 'package.json')) ? manifest(dir) : {};
 
-  for (const dir of upward(dirname(file))) {
-    if (!existsSync(join(dir, 'package.json'))) continue;
+      if (!name) continue;
 
-    const { name, bin } = manifest(dir);
+      const bins: [string, string][] = typeof bin == 'string' ? [[unscoped(name), bin]] : Object.entries(bin ?? {});
+      const names = bins.filter(([, path]) => resolve(dir, path) == file).map(([name]) => name);
 
-    if (!name) continue;
-
-    const bins: [string, string][] = typeof bin == 'string' ? [[unscoped(name), bin]] : Object.entries(bin ?? {});
-
-    return bins.find(([, path]) => resolve(dir, path) == file)?.[0];
-  }
+      return names.find((name) => name == basename(script)) ?? names[0];
+    }
+  } catch {}
 }
 
 /** `description` of an installed package. */
