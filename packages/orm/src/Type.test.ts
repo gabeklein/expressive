@@ -2306,15 +2306,25 @@ describe("views", () => {
       other = str({ column: "name" });
     }
 
-    class Post extends connect() {
-      title = str();
-      broken = def(() => { throw new Error("Not today."); });
-      body = str();
+    class Holder extends Model {
+      user = new User();
     }
 
-    for (const [type, message] of [[User, "both use column name"], [Post, "Not today."]] as const)
-      for (const use of [() => type.new({} as any), () => type.fields, () => type.fields])
-        expect(use).toThrow(message);
+    for (const use of [() => Holder.new(), () => User.fields, () => User.new({} as any), () => User.fields])
+      expect(use).toThrow("both use column name");
+  })
+
+  it("will read fields as they collect", () => {
+    let keys: string[] = [];
+
+    class User extends connect() {
+      name = str();
+      seen = def(() => { keys = [...User.fields.keys()]; });
+      age = num();
+    }
+
+    expect([...User.fields.keys()]).toEqual(["id", "name", "age"]);
+    expect(keys).toEqual(["id", "name"]);
   })
 
   it("will wait for a parent still loading", async () => {

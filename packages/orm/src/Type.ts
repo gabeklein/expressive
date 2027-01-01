@@ -407,6 +407,8 @@ function entities(type: typeof Type){
   return map;
 }
 
+/** Classes whose fields are all in `FIELDS` - an entity which failed to start leaves only some. */
+const READ = new WeakSet<typeof Type>();
 const VIEWS = new WeakMap<typeof Type, boolean>();
 
 function adds(type: typeof Type, parent: typeof Type) {
@@ -794,21 +796,19 @@ abstract class Type extends Model {
   }
 
   static get fields(): Map<string, Field> {
-    let fields = FIELDS.get(this);
+    if (!READ.has(this)) {
+      READ.add(this);
 
-    if (!fields) {
       try {
         (Model.new as Function).call(this).set(null);
       }
       catch (error) {
-        FIELDS.delete(this);
+        READ.delete(this);
         throw error;
       }
-
-      fields = FIELDS.get(this)!;
     }
 
-    return fields;
+    return FIELDS.get(this)!;
   }
 
   /** Model's context lookup - the instance of this class in context; throws when there is none. */
@@ -868,7 +868,6 @@ abstract class Type extends Model {
     const type = this as unknown as typeof Type;
 
     scoped(type);
-    void type.fields;
 
     return awaitable(placeholder(() => (Model.new as Function).call(type, async (entity: Type) => {
       const { loaded } = type;
