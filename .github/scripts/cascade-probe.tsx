@@ -378,6 +378,26 @@ hydrate(<Feed />, kept);
 
 check('kept subtree under a hydrated scope stays styled', getComputedStyle(kept.querySelector('i')!).color, 'rgb(9, 9, 9)');
 
+function Range() {
+  return <input type="range" _range />;
+}
+
+style(Range, {
+  _range: { '::-moz-range-thumb': { opacity: 0 }, '::-webkit-slider-thumb': { opacity: 0.5 }, '::thum': { opacity: 0 }, opacity: 0.9 }
+});
+
+const warned: string[] = [];
+const { warn } = console;
+
+console.warn = (message: string) => void warned.push(message);
+render(<Range />, document.body.appendChild(document.createElement('div')));
+console.warn = warn;
+
+const range = document.querySelector('input[type=range]')!;
+
+check('a rule the browser refuses leaves the rest applied', getComputedStyle(range).opacity, '0.9');
+check('only a refused rule without a vendor prefix warns', warned.map((text) => /::thum|:-/.exec(text)?.[0]).join(), '::thum');
+
 function Knob(props: { hot?: boolean }) {
   return <button _hot={props.hot}>knob</button>;
 }
@@ -388,7 +408,7 @@ function Dial(props: { hot?: boolean }) {
   return <Knob _accent hot={props.hot} />;
 }
 
-style(Dial, { _accent: { color: 'rgb(52, 52, 52)' } });
+style(Dial, { _accent: { '::-moz-focus-inner': { opacity: 0 }, color: 'rgb(52, 52, 52)' } });
 
 const handoff = await renderToString(<Dial />);
 const view = document.body.appendChild(document.createElement('iframe')).contentDocument!;

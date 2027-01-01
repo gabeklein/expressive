@@ -7,7 +7,7 @@ import type { Host } from '../render/host';
 import { render as renderWith } from '../render/render';
 import { Css } from './css';
 import { Style, style } from './stylesheet';
-import { attached, render, rules, styled, useHost } from '../../test.setup';
+import { attached, mockWarn, render, rules, styled, useHost } from '../../test.setup';
 
 useHost(styled);
 
@@ -622,6 +622,40 @@ describe('hashed sheets', () => {
     });
 
     expect(names[1]).toBe(names[0]);
+  });
+
+  it('will skip a rule its host refuses, keeping the order of the rest', () => {
+    const warn = mockWarn();
+    const order: string[] = [];
+    const insert = vi.fn((rule: string, index: number) => {
+      if (/moz|thum\b/.test(rule)) throw new SyntaxError('Failed to parse the rule.');
+      order.splice(index, 0, rule);
+    });
+    const host: Host = { ...styled, styles: (target) => ({ ...styled.styles!(target), insert }) };
+    const Slider = () => createElement('input', {});
+    const Panel = () => createElement(Slider, { _slider: true });
+
+    style(Slider, { '::-moz-range-thumb': { color: 'red' }, '::thum': { color: 'red' }, color: 'blue', ':focus': { color: 'green' } });
+    style(Panel, { _slider: { color: 'black' } });
+
+    const root = document.implementation.createHTMLDocument().body.appendChild(document.createElement('main'));
+
+    renderWith(createElement(Panel, {}), root, host);
+
+    expect(insert).toBeCalledTimes(5);
+    expect(order.map((rule) => /color: (\w+)/.exec(rule)![1])).toEqual(['blue', 'green', 'black']);
+    expect(warn.mock.calls).toEqual([[expect.stringMatching(/^The browser refused the style rule "\.Slider\S*::thum" of Slider, so it does nothing\.$/)]]);
+  });
+
+  it('will throw where inserting a rule fails for another reason', () => {
+    const Plain = () => createElement('b', {});
+    const insert = () => { throw new RangeError('bad index') };
+    const host: Host = { ...styled, styles: (target) => ({ ...styled.styles!(target), insert }) };
+    const root = document.implementation.createHTMLDocument().body.appendChild(document.createElement('main'));
+
+    style(Plain, { color: 'red' });
+
+    expect(() => renderWith(createElement(Plain, {}), root, host)).toThrow('bad index');
   });
 
   it('will not serialize or insert a rule its host already holds', () => {
