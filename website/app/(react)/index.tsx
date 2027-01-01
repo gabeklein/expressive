@@ -74,7 +74,7 @@ export default class React extends Vertical {
             about="Expressive MVC moves data, behavior, and lifecycle into focused classes. Components stay small, application logic stays readable, and every feature takes less code to build, test, and change."
             install={INSTALL}
             links={<Start />}
-            note="Drops into React you already have - not a framework, no rewrite."
+            note="Drops into React you already have, with no rewrite."
             facts={[
               `${__TESTS__.toLocaleString('en-US')} tests`,
               '100% coverage',
