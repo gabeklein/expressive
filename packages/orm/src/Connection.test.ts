@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Connection, PLACE, RETIRE } from './Connection';
@@ -615,6 +616,11 @@ describe("session", () => {
       return super.select(...args);
     }
 
+    async insert(...args: Parameters<Connection["insert"]>){
+      await this.idle();
+      return super.insert(...args);
+    }
+
     protected async transact<T>(fn: () => Promise<T>){
       return fn();
     }
@@ -652,6 +658,170 @@ describe("session", () => {
     await db.close();
   })
 
+  it("will give a server what reads a body in it, where one holds a client", async () => {
+    const open = () => !!(globalThis as any)[Symbol.for("@expressive/orm.session")]();
+
+    await Store.new().session(async () => {
+      await null;
+      expect(open()).toBe(true);
+      await Store.new().session(() => expect(open()).toBe(true));
+    }, {});
+
+    await Store.new().session(() => expect(open()).toBe(false));
+    expect(open()).toBe(false);
+
+    vi.resetModules();
+
+    const copy = await import("./memory");
+
+    await copy.Memory.new().session(() => expect(open()).toBe(true), {});
+    await Store.new().session(() => expect(open()).toBe(true), {});
+    expect(open()).toBe(false);
+  });
+
+  describe("returning a stream", () => {
+    class User extends Type { name = str(); }
+
+    const count = async () => String((await User.query()).length);
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const pulled = (type?: "bytes") => new ReadableStream({
+      type: type as undefined,
+      async pull(controller) { controller.enqueue(encode(await count())); }
+    }, { highWaterMark: 0 });
+
+    async function* generated(){
+      while (true)
+        yield await count();
+    }
+
+    it("will refuse a query made as it is read, once the session ended", async () => {
+      const db = Clients.new([User]);
+      const ended = "This session has ended";
+
+      const first = async (fn: () => unknown) => {
+        const made: any = await db.session(fn, {});
+        const body = made instanceof Response ? made.body! : made;
+
+        return body instanceof ReadableStream ? body.getReader().read() : body.next();
+      };
+
+      for (const fn of [() => pulled(), () => pulled("bytes"), async () => new Response(pulled()), generated, () => db.session(generated), () => db.transaction(pulled)])
+        await expect(first(fn)).rejects.toThrow(ended);
+
+      const made = await db.session(generated, {});
+
+      await expect(made.return(undefined)).resolves.toEqual({ done: true, value: undefined });
+
+      await expect(db.session(async () => {
+        const inner = await db.session(generated);
+        return (await inner.next()).value;
+      }, {})).resolves.toBe("0");
+    });
+
+    it("will keep the rest of a Response, and read and cancel its body as before", async () => {
+      const db = Store.new();
+      const cancel = vi.fn();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encode("a"));
+          controller.enqueue(encode("b"));
+          controller.close();
+        }
+      });
+
+      const reply = await db.session(() => new Response(body, { status: 201, statusText: "Made", headers: { "content-length": "2" } }), {});
+
+      expect([reply.status, reply.statusText, reply.headers.get("content-length"), await reply.text()]).toEqual([201, "Made", "2", "ab"]);
+
+      for (const type of [undefined, "bytes"] as undefined[]) {
+        const open = await db.session(() => new ReadableStream({ type, cancel }), {});
+
+        await open.cancel("left");
+        expect(cancel).toHaveBeenLastCalledWith("left");
+      }
+    });
+
+    it("will leave what it need not or can not read", async () => {
+      const db = Store.new();
+      const fetched = Object.defineProperty(new Response("x"), "url", { value: "http://x/" });
+      const bound = Object.assign(new Response("x"), { [Symbol.for("@expressive/orm.bound")]: true });
+      const used = new Response("x");
+      const locked = new ReadableStream();
+
+      await used.text();
+      locked.getReader();
+
+      for (const value of [fetched, bound, used, locked, new Response(null, { status: 204 }), { body: pulled() }, null])
+        expect(await db.session(() => value, {})).toBe(value);
+
+      const plain = pulled();
+
+      expect(await db.session(() => plain)).toBe(plain);
+    });
+
+    it("will read bytes in growing chunks, each as soon as it comes", async () => {
+      const db = Store.new();
+      const size = 1024 * 1024 + 10;
+      const whole = await db.session(() => new Response(new Blob([new Uint8Array(size).fill(7)]).stream()), {});
+      const bytes = new Uint8Array(await whole.arrayBuffer());
+
+      expect([bytes.length, bytes.every(byte => byte === 7)]).toEqual([size, true]);
+
+      const small = await db.session(() => pulled("bytes"), {});
+
+      expect((await small.getReader().read()).value.buffer.byteLength).toBe(1);
+
+      const asked: number[] = [];
+      let left = 8;
+
+      const filled = await db.session(() => new ReadableStream({
+        type: "bytes",
+        pull(controller) {
+          const { byobRequest } = controller;
+          const { byteLength } = byobRequest!.view!;
+
+          if (left--) {
+            asked.push(byteLength / 1024);
+            return byobRequest!.respond(byteLength);
+          }
+
+          controller.close();
+        }
+      }), {});
+
+      await new Response(filled).arrayBuffer();
+      expect(asked).toEqual([16, 32, 64, 128, 256, 256, 256, 256]);
+
+      for (const type of [undefined, "bytes"] as undefined[]) {
+        let send!: ReadableStreamDefaultController;
+        const slow = await db.session(() => new ReadableStream({ type, start: controller => void (send = controller) }), {});
+        const reader = slow.getReader();
+
+        for (const tick of ["one", "two"]) {
+          const read = reader.read();
+
+          send.enqueue(encode(tick));
+          expect(new TextDecoder().decode((await read).value)).toBe(tick);
+        }
+
+        const last = reader.read();
+
+        send.close();
+        expect((await last).done).toBe(true);
+      }
+    });
+
+    it("will pass on an error from it", async () => {
+      const db = Store.new();
+
+      for (const type of [undefined, "bytes"] as undefined[]) {
+        const broken = await db.session(() => new ReadableStream({ type, pull() { throw new Error("broke"); } }, { highWaterMark: 0 }), {});
+
+        await expect(broken.getReader().read()).rejects.toThrow("broke");
+      }
+    });
+  });
+
   it("will share entities within a session", async () => {
     const db = Store.new([User]);
     const { id } = await User.insert({ name: "Gabe" });
@@ -669,6 +839,41 @@ describe("session", () => {
 
     expect(await db.session(() => 3)).toBe(3);
     await expect(db.session(() => { throw new Error("nope") })).rejects.toThrow("nope");
+
+    await db.close();
+  })
+
+  it("will run a query fn returns, and one begun outside any session, on its client", async () => {
+    const db = Clients.new([User]);
+    const outside = new AsyncResource("outside");
+    const [client, other] = [{}, {}];
+    const used: unknown[] = [];
+    const select = db.select.bind(db);
+
+    db.select = async (...args) => {
+      const rows = await select(...args);
+      used.push(db._session()?.client);
+      return rows;
+    };
+
+    await db.session(() => User.query(), client);
+
+    let query!: Type.Query<User>;
+
+    await db.session(async () => {
+      query = User.query();
+      await outside.runInAsyncScope(() => query.then());
+    }, client);
+
+    await expect(query).rejects.toThrow("This session has ended");
+    await Store.new().session(() => { query = User.query(); }, client);
+    await query;
+
+    await db.session(async () => { await query; }, other);
+    await db.session(() => { query = User.query(); });
+    await query;
+    await User.query();
+    expect(used).toEqual([client, client, undefined, other, undefined, undefined]);
 
     await db.close();
   })
@@ -1166,21 +1371,148 @@ describe("session", () => {
     await db.close();
   })
 
-  it("will keep its map and client for work that outlives it", async () => {
+  it("will keep its map for work that outlives it", async () => {
     const db = Store.new([User]);
-    const client = {};
     const { id } = await User.insert({ name: "Gabe" });
-    let later!: Promise<[unknown, User]>;
+    let later!: Promise<User>;
 
     await db.session(() => {
-      later = new Promise(res => setTimeout(res)).then(async () => [db._session()!.client, await User.get(id)]);
+      later = new Promise(res => setTimeout(res)).then(() => User.get(id));
+    });
+
+    await expect(later).resolves.toMatchObject({ name: "Gabe" });
+    expect(db._loaded.get(User)?.get(id)).toBeUndefined();
+
+    await db.close();
+  })
+
+  it("will refuse its client to work that outlives it, unless in a session of its own", async () => {
+    const db = Clients.new([User]);
+    const client = {};
+    const wait = () => new Promise(res => setTimeout(res));
+    const work: Promise<unknown>[] = [];
+
+    await User.insert({ name: "Gabe" });
+
+    const run = (fn: () => unknown) => work.push(Promise.allSettled([wait().then(fn)]).then(([result]) => result.status));
+
+    await db.session(async () => {
+      await db.session(() => {
+        run(() => User.query());
+        run(() => db.transaction(() => User.query()));
+        run(() => db.session(() => User.query()));
+        run(() => db.session(() => User.query(), client));
+      });
+
+      await expect(User.query()).resolves.toHaveLength(1);
     }, client);
 
-    const [seen, user] = await later;
+    await expect(Promise.all(work)).resolves.toEqual(["rejected", "rejected", "rejected", "fulfilled"]);
+    await expect(User.query()).resolves.toHaveLength(1);
 
-    expect(seen).toBe(client);
-    expect(db._loaded.get(User)?.get(id)).toBeUndefined();
-    expect(user.name).toBe("Gabe");
+    await db.close();
+  })
+
+  it("will stay open for work handed over, the response sent before it", async () => {
+    const db = Clients.new([User]);
+    const wait = (ms = 0) => new Promise(res => setTimeout(res, ms));
+    const log: string[] = [];
+
+    function respond(handle: (later: (task: Promise<unknown>) => void) => unknown){
+      let ended!: Promise<unknown>;
+
+      const response = new Promise<unknown>((resolve, reject) => {
+        const background: Promise<unknown>[] = [];
+
+        ended = db.session(async () => {
+          try {
+            resolve(await handle(task => background.push(Promise.allSettled([task]))));
+          }
+          catch (error) {
+            reject(error);
+          }
+
+          while (background.length)
+            await background.pop();
+        }, {}).catch(reject).then(() => log.push("end"));
+      });
+
+      return { response, ended };
+    }
+
+    let forgotten!: Promise<unknown>;
+
+    const ok = respond(async later => {
+      later(Promise.reject(new Error("failed task")));
+      later(wait(5).then(async () => {
+        await User.insert({ name: "log" });
+        log.push("log");
+        later(wait(5).then(() => User.insert({ name: "nested" })).then(() => log.push("nested")));
+      }));
+      forgotten = wait(40).then(() => User.insert({ name: "forgotten" }));
+      forgotten.catch(() => {});
+      await wait(1);
+      return "ok";
+    });
+
+    await expect(ok.response).resolves.toBe("ok");
+    log.push("response");
+    await ok.ended;
+
+    expect(log).toEqual(["response", "log", "nested", "end"]);
+    await expect(forgotten).rejects.toThrow("This session has ended");
+    expect((await User.query()).map(row => row.name).sort()).toEqual(["log", "nested"]);
+
+    const failed = respond(() => { throw new Error("handler") });
+
+    await expect(failed.response).rejects.toThrow("handler");
+    await failed.ended;
+    await db.close();
+  })
+
+  it("will end an open transaction before resolving, even one never settling", async () => {
+    const db = Clients.new([User]);
+    const undone = vi.fn();
+    let work!: Promise<unknown>;
+
+    await db.session(() => {
+      work = db.transaction(() => {
+        db._journal()!.undo.push(undone);
+        return new Promise(() => {});
+      });
+      work.catch(() => {});
+
+      return vi.waitFor(() => expect(db._transactions.size).toBe(1));
+    }, {});
+
+    expect(undone).toHaveBeenCalled();
+    expect(db._transactions.size).toBe(0);
+    await expect(work).rejects.toThrow("This session has ended");
+
+    await db.close();
+  })
+
+  it("will run a job in a session of its own past the end of the request's", async () => {
+    const db = Clients.new([User]);
+    const [request, own] = [{}, {}];
+    const used: unknown[] = [];
+    const insert = db.insert.bind(db);
+    let job!: Promise<unknown>;
+
+    db.insert = (...args) => {
+      used.push(db._session()?.client);
+      return insert(...args);
+    };
+
+    await db.session(async () => {
+      job = db.session(async () => {
+        await new Promise(res => setTimeout(res));
+        await User.insert({ name: "job" });
+      }, own);
+    }, request);
+
+    await job;
+    expect(used).toEqual([own]);
 
     await db.close();
   })

@@ -130,6 +130,7 @@ style(Select, {
 - A `,` in a `:` key lists alternatives (`:is(...)` stays whole); an `@` key is never split.
 - `':is([data-mode="dark"] *)'` holds while an ancestor or `<html>` matches - the zero-specificity form of `[data-mode="dark"] .thing`.
 - A pseudo-element (`'::placeholder'`, `':hover::after'`) styles that part of the element and cannot hold a `_rule`.
+- A rule the browser can't parse is skipped, as in a stylesheet, with a console warning unless it is vendor-prefixed (`'::-moz-range-thumb'` in Chrome).
 - `_rule` inside an `@` condition applies that rule under it, at the top level or as a descendant scope.
 - `_rule` inside a `:` condition styles descendants while the enclosing element holds the state - `_thumb: { ':hover': { _delete: { opacity: 1 } } }` shows `_delete` while its thumb is hovered; at the top of a map, the state is the component root's and the rule also applies to the root (`':hover': { _div }` styles a root `<div>`). The element holding the state gets a `-group` class. Nested states of one element must all hold (`':hover': { ':focus': { _x } }`); states of different elements chain as ancestors. Both combine with `@`.
 - Macros expand inside a condition; one producing a class there throws.

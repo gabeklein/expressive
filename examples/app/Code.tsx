@@ -1,93 +1,31 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Component, set } from '@expressive/mvc';
+import { Layout } from '@expressive/ui';
 
-import { EditorState } from '@codemirror/state';
-import { EditorView, drawSelection, lineNumbers } from '@codemirror/view';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { javascript } from '@codemirror/lang-javascript';
-import { css } from '@codemirror/lang-css';
-import { tags as t } from '@lezer/highlight';
+import './Code.css';
+import { Icon } from './Icon';
+import { style } from './style';
 
-import { Control, type HandleProps } from './Control';
-import styles from './Code.module.css';
-import { filesFor, type Source } from '../pages';
-
-// Colors are CSS variables (see Code.module.css) so the editor follows the
-// app's light/dark theme with no JS swap.
-const highlight = HighlightStyle.define([
-  { tag: [t.keyword, t.moduleKeyword, t.controlKeyword, t.operatorKeyword], color: 'var(--syn-keyword)' },
-  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--syn-string)' },
-  { tag: [t.comment], color: 'var(--syn-comment)', fontStyle: 'italic' },
-  { tag: [t.number, t.bool, t.null], color: 'var(--syn-number)' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--syn-func)' },
-  { tag: [t.typeName, t.className, t.namespace, t.definition(t.typeName)], color: 'var(--syn-type)' },
-  { tag: [t.propertyName, t.attributeName], color: 'var(--syn-prop)' },
-  { tag: [t.tagName, t.angleBracket], color: 'var(--syn-tag)' },
-  { tag: [t.operator, t.punctuation, t.separator], color: 'var(--syn-punct)' }
-]);
-
-const theme = EditorView.theme({
-  '&': { backgroundColor: 'transparent', color: 'var(--fg-soft)' },
-  '.cm-scroller': { fontFamily: 'var(--font-mono)', fontSize: 'var(--t-sm)', lineHeight: '1.6' },
-  // Opaque (matches the panel) so horizontally-scrolled code slides behind
-  // the sticky gutter instead of showing through the line numbers.
-  '.cm-gutters': { backgroundColor: 'var(--surface)', border: 'none', color: 'var(--muted)' },
-  '.cm-lineNumbers .cm-gutterElement': { padding: '0 var(--s3) 0 var(--s4)' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'transparent' },
-  // Full line-height selection blocks (via drawSelection) so consecutive
-  // highlighted lines touch. Override both states decisively - the base theme
-  // ships a light-mode default (#d7d4f0) that otherwise wins in dark mode.
-  '.cm-selectionBackground': {
-    background: 'var(--cm-selection) !important'
-  },
-  '&.cm-focused .cm-selectionBackground': {
-    background: 'var(--cm-selection) !important'
-  },
-  // Read-only viewer: keep selection, drop the caret entirely.
-  '.cm-cursorLayer': { display: 'none' },
-  '.cm-cursor, .cm-dropCursor': { display: 'none !important' },
-  '.cm-content': { caretColor: 'transparent' },
-  '&.cm-focused': { outline: 'none' }
-});
-
-const stateFor = (file: Source) =>
-  EditorState.create({
-    doc: file.code,
-    extensions: [
-      lineNumbers(),
-      drawSelection(),
-      EditorState.readOnly.of(true),
-      syntaxHighlighting(highlight),
-      file.lang === 'css' ? css() : javascript({ jsx: true, typescript: true }),
-      theme
-    ]
-  });
-
-function Editor({ file }: { file: Source }) {
-  const host = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const view = new EditorView({ state: stateFor(file), parent: host.current! });
-    return () => view.destroy();
-  }, [file]);
-
-  return <div className={styles.editor} ref={host} />;
-}
-
-// Resizable split powered by the copied Control engine; each half is a plain
-// Pane that ignores the index/parent props Control injects into its children.
-// Below this width the example stacks above its source, which starts hidden.
 const NARROW = '(max-width: 1000px)';
 
-export class Panel extends Control {
+const SOURCES = import.meta.glob<Record<string, string>>(
+  '../pages/**/App.tsx',
+  { query: '?example', import: 'default' }
+);
+
+/** An example's source beside it running, or under it where there is no room. */
+class Panes extends Layout {
+  Root = Root;
   Handle = Handle;
-  collapsed = false;
+  gap = 9;
+  min = 120;
+  hidden = false;
 
   protected new() {
-    const narrow = window.matchMedia(NARROW);
+    const narrow = matchMedia(NARROW);
     const fit = () => {
-      this.row = !narrow.matches;
-      this.collapsed = narrow.matches;
+      this.direction = narrow.matches ? 'column' : 'row';
+      this.hidden = narrow.matches;
+      this.weights = [];
     };
 
     fit();
@@ -97,104 +35,208 @@ export class Panel extends Control {
       return () => narrow.removeEventListener('change', fit);
     });
   }
-
-  render() {
-    const grid = this.collapsed ? `${styles.grid} ${styles.collapsed}` : styles.grid;
-
-    return (
-      <>
-        <div className={grid} ref={this.container}>
-          {this.output}
-        </div>
-        {this.collapsed && (
-          <button
-            className={styles.reveal}
-            type="button"
-            aria-label="Show code"
-            onClick={() => (this.collapsed = false)}>
-            <ChevronRight size={14} aria-hidden="true" />
-            Code
-          </button>
-        )}
-      </>
-    );
-  }
 }
 
-function Handle(props: HandleProps) {
+function Root({ children }: { children: Component.Node }) {
+  const { hidden, is, rootProps } = Panes.get();
+  const { ref, style } = rootProps;
+
   return (
-    <div className={styles.handle} onMouseDown={props.grab}>
-      <div className={styles.handleBar} />
-      {props.active && (
-        <div
-          className={styles.dragMask}
-          style={{ cursor: props.vertical ? 'col-resize' : 'row-resize' }}
-        />
+    <div ref={ref} style={hidden ? undefined : style}>
+      {children}
+      {hidden && (
+        <button
+          type="button"
+          aria-label="Show code"
+          onClick={() => (is.hidden = false)}>
+          <Icon of="right" size={14} />
+          Code
+        </button>
       )}
     </div>
   );
 }
 
-function Pane({ children }: { children?: ReactNode }) {
-  return <div className={styles.pane}>{children}</div>;
-}
+style(Root, ($) => ({
+  _div: {
+    display: 'grid',
+    gridTemplate: 'minmax(0, 1fr) / minmax(0, 1fr)',
+    width: '100%',
+    height: '100%',
+    '--ui-highlight': $.accent,
+    '--ui-accent': $.accent
+  },
+  _button: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--s1)',
+    position: 'absolute',
+    top: 'var(--s3)',
+    left: 'var(--s3)',
+    padding: 'var(--s1) var(--s3) var(--s1) var(--s2)',
+    fontSize: 'var(--t-xs)',
+    color: $.muted,
+    background: $.surface,
+    edge: true,
+    ':hover': { color: $.fg, borderColor: $.accent }
+  }
+}));
 
-function SourceView({ path }: { path: string }) {
-  const files = useMemo(() => filesFor(path), [path]);
-  const [active, setActive] = useState(0);
-
-  useEffect(() => setActive(0), [path]);
-
-  const file = files[Math.min(active, files.length - 1)];
+function Handle(props: Layout.HandleProps) {
+  const { hidden, row } = Panes.get();
 
   return (
-    <div className={styles.source}>
-      <div className={styles.head}>
-        <div className={styles.tabs}>
-          {files.map((f, i) => (
-            <button
-              key={f.name}
-              type="button"
-              className={i === active ? styles.tabActive : styles.tab}
-              onClick={() => setActive(i)}>
-              {f.name}
-            </button>
-          ))}
-        </div>
-        <Collapse />
+    !hidden && (
+      <div _row={row}>
+        <Layout.Handle {...props} />
       </div>
-      <Editor file={file} />
-    </div>
+    )
   );
 }
 
-function Collapse() {
-  const panel = Panel.get();
+style(Handle, ($) => ({
+  _div: {
+    display: 'grid',
+    background: `linear-gradient(${$.line}, ${$.line}) center / 100% 1px no-repeat`
+  },
+  _row: { backgroundSize: '1px 100%' }
+}));
 
+class Source extends Component {
+  path = '';
+  file = 'App.tsx';
+  fallback = null;
+
+  /** Markup of each file by name. */
+  files = set(this.load, true);
+
+  protected new() {
+    const { hot } = import.meta;
+    const refresh = async () => (this.files = await this.load());
+
+    this.get(() => {
+      hot?.on('vite:afterUpdate', refresh);
+      return () => hot?.off('vite:afterUpdate', refresh);
+    });
+  }
+
+  load() {
+    return SOURCES[`../pages/${this.path}/App.tsx`]();
+  }
+
+  render() {
+    const { file, files, is } = this;
+    const { hidden, is: panes } = Panes.get();
+
+    return (
+      <div _panel _away={hidden}>
+        <div _bar>
+          <div _files>
+            {Object.keys(files).map((name) => (
+              <button
+                _file
+                _active={name == file}
+                key={name}
+                type="button"
+                aria-pressed={name == file}
+                onClick={() => (is.file = name)}>
+                {name}
+              </button>
+            ))}
+          </div>
+          <button
+            _hide
+            type="button"
+            aria-label="Hide source"
+            onClick={() => (panes.hidden = true)}>
+            <Icon of="left" size={14} />
+          </button>
+        </div>
+        <pre tabIndex={0} role="region" aria-label={`${file} source`}>
+          <code data-source innerHTML={files[file]} />
+        </pre>
+      </div>
+    );
+  }
+}
+
+style(Source, ($) => ({
+  _panel: {
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    minHeight: 0,
+    overflow: 'hidden',
+    $narrow: { order: 1 }
+  },
+  _away: { display: 'none' },
+  _bar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--s2)',
+    padding: 'var(--s2) var(--s2) var(--s2) var(--s3)',
+    edge: 'Bottom'
+  },
+  _files: {
+    display: 'flex',
+    flex: 1,
+    gap: 'var(--s1)',
+    overflowX: 'auto',
+    scrollbarWidth: 'none'
+  },
+  _button: { color: $.muted, background: 'none', border: 0 },
+  _file: {
+    padding: 'var(--s1) var(--s3)',
+    fontFamily: $.mono,
+    fontSize: 'var(--t-xs)',
+    whiteSpace: 'nowrap',
+    borderRadius: 'var(--r-sm)',
+    ':hover': { color: $.soft, background: $.hover }
+  },
+  _active: {
+    color: $.accent,
+    background: $.tint,
+    ':hover': { color: $.accent, background: $.tint }
+  },
+  _hide: {
+    display: 'flex',
+    padding: 'var(--s1)',
+    ':hover': { color: $.fg }
+  },
+  _pre: {
+    flex: 1,
+    minHeight: 0,
+    margin: 0,
+    padding: 'var(--s2) 0',
+    overflow: 'auto',
+    background: 'none',
+    border: 0,
+    borderRadius: 0
+  },
+  _code: { display: 'block', width: 'max-content', padding: '0 var(--s4) 0 0' }
+}));
+
+/** The running example, as `children`, with its source. */
+export default function Code({
+  path,
+  children
+}: {
+  path: string;
+  children: Component.Node;
+}) {
   return (
-    <button
-      className={styles.collapse}
-      type="button"
-      aria-label="Hide source"
-      onClick={() => (panel.collapsed = true)}>
-      <ChevronLeft size={14} aria-hidden="true" />
-    </button>
+    <Panes>
+      <Source path={path} />
+      <div>{children}</div>
+    </Panes>
   );
 }
 
-// Source on the left, the example (iframe) on the right, a draggable divider
-// between. Falls back to the bare example when there are no source files.
-export default function Code({ path, children }: { path: string; children: ReactNode }) {
-  const files = useMemo(() => filesFor(path), [path]);
-
-  if (!files.length) return <>{children}</>;
-
-  return (
-    <Panel>
-      <Pane>
-        <SourceView path={path} />
-      </Pane>
-      <Pane>{children}</Pane>
-    </Panel>
-  );
-}
+style(Code, {
+  _div: {
+    position: 'relative',
+    minWidth: 0,
+    minHeight: 0,
+    $narrow: { order: -1 }
+  }
+});

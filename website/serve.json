@@ -1,3 +1,0 @@
-{
-  "rewrites": [{ "source": "!/frame", "destination": "/__spa-fallback.html" }]
-}

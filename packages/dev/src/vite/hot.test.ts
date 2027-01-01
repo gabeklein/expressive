@@ -1,13 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { createLogger, createServer } from "vite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { hotRunner, serverHot, type HotRunner } from "./hot";
+import { hotRunner, serverHot, type HotRunner, resaved } from "./hot";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 const MVC = `import { Model } from "@expressive/mvc";\n`;
@@ -216,6 +219,18 @@ describe("reload", () => {
     expect(await edit("a.ts", "n = 1", "n = 2")).toBe("ran again a.ts in 0ms");
   });
 
+  it("will free what a file held once nothing imports it", async () => {
+    const { load, edit } = await app({ "a.ts": `import "./b"; export {};`, "b.ts": `const big = { list: [1] }; seen.big = new WeakRef(big); export const use = () => big;` });
+
+    setFlagsFromString("--expose-gc");
+    await load("a.ts");
+    await edit("a.ts", `import "./b";`, "");
+    await vi.waitFor(() => {
+      runInNewContext("gc")();
+      expect(!seen.big.deref()).toBe(true);
+    });
+  });
+
   it("will let go of files importing each other, once nothing else does", async () => {
     const file = (name: string, other: string) => `${MVC}import "./${other}"; class Held extends Model { protected new() { seen.${name} = true; return () => void (seen.${name} = false); } } Held.new();`;
     const { load, edit } = await app({ "a.ts": `import "./b"; export {};`, "b.ts": file("b", "c"), "c.ts": file("c", "b") });
@@ -309,6 +324,39 @@ describe("reload", () => {
 
     expect([kept.at, word, kept.get(null)]).toEqual([1, "two", false]);
   });
+});
+
+it("will tell of a file saved again right after, which the watcher leaves out", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hot-"));
+  const [again, once, gone] = ["again.ts", "once.ts", "gone.ts"].map(file => join(root, file));
+  const watcher = new EventEmitter();
+  const told = vi.fn();
+
+  resaved({ watcher } as any);
+  watcher.on("change", told);
+
+  for (const file of [again, once, gone]) {
+    writeFileSync(file, "1");
+    watcher.emit("change", file);
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 20));
+  writeFileSync(again, "2");
+  rmSync(gone);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(told.mock.calls.flat()).toEqual([again, once, gone, again]);
+
+  told.mockClear();
+
+  for (let i = 0; i < 8; i++) {
+    writeFileSync(once, `${i}`);
+    watcher.emit("change", once);
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(told).toHaveBeenCalledTimes(8);
+  rmSync(root, { recursive: true });
 });
 
 describe("Models", () => {

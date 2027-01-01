@@ -44,7 +44,7 @@ class List extends Component {
 
 const Frame = (props: { children?: Component.Node }) => (
   <main>
-    <Link to="/other">other</Link>
+    <Link to="/other" title="Other">other</Link>
     <Component fallback={<p>loading</p>}>{props.children}</Component>
   </main>
 );

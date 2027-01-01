@@ -214,7 +214,7 @@ Param changes do not remount: like `query`, `match` updates reactively and the p
 | `query`              | `map.Insert<string,string>` | Canonical query state - a reactive map (see below).                      |
 | `hash`               | `string`                    | Opaque fragment: `''` or a leading-`#` string. Assigning navigates.      |
 | `url`                | `string`                    | Full path + query + fragment, canonically serialized. Assigning navigates. |
-| `go(to, replace?)`   | -                           | Navigate to an absolute path - relative ones go through a Route; `replace` overwrites the current entry. A number moves by that many history entries. |
+| `go(to, replace?)`   | -                           | Navigate to an absolute path - relative ones go through a Route; `replace` overwrites the current entry, or a push still on its way. A number moves by that many history entries. |
 | `back()`             | -                           | Move back one history entry.                                             |
 
 ```tsx
@@ -277,7 +277,7 @@ paths.
 | Getter   | Type                        | Meaning                                                            |
 | -------- | --------------------------- | ------------------------------------------------------------------ |
 | `href`   | `string`                    | Resolved absolute path for the `<a>`.                              |
-| `match`  | `boolean \| undefined`      | `true` exact match, `false` prefix match, `undefined` no match.    |
+| `match`  | `boolean \| undefined`      | `true` exact match, `false` prefix match, `undefined` no match. Ignores a trailing slash. |
 | `active` | `boolean`                   | Whether the current path matches the target at all (`match !== undefined`). |
 
 Both `match`/`active` are **lazy**: a `Link` whose render reads neither stays inert across navigation (no re-render on route changes). Reading either subscribes that instance to navigation.
@@ -306,9 +306,9 @@ class NavLink extends Link {
 
 ### `NavLinks`
 
-Renders a navigation tree from the route hierarchy. Subclass and override `Item`, `List`, and `Group` to control rendering - `Group` is transparent by default (flattens), override it to turn tree structure into nav sections with headings.
+Renders a navigation tree from the route hierarchy. Override `Item`, `List` and `Group` in a subclass. By default `List` is a `<ul>`, `Item` an `<li>` with a `Link`, then `children`, and `Group` an `<li>` with `children` - override it to add a heading. Render `children`, the `List` of what is below, in an `Item` too, or those pages are hidden. A `List` other than `<ul>` or `<ol>` needs its own `Item` and `Group`, without `<li>`.
 
-`Item` and `Group` receive `path`, `label`, `meta` and `active` as props, not a live `Route`. A Group is `active` when a route below it matches, as `Route.matched`. Shape comes from JSX props and a `render()` override - class fields are not read, as in [matching](#lexical-matching---the-limits) - so a NavLinks placed before its routes lists them on the first render, server render included. A route is a page link if its JSX declares `as`, its class overrides `render()`, or has content of its own; otherwise a `Group`. An index route is left out where its section, or an earlier index, links the same path - give it a different `label` to list both. `none`, string `redirect`, `:param` and catch-all routes are skipped, params with their children - render data-driven links yourself; function guards are listed. Fields and runtime values don't change page or skip; a computed `to`, `label` or `meta` shows after mount. Routes rendered inside other components, `get children()` additions, and siblings after a NavLinks placed between routes appear once mounted.
+`Item` and `Group` receive `path`, `label`, `meta`, `active` and `children` as props, not a live `Route`. A Group is `active` when a route below it matches, as `Route.matched`. Shape comes from JSX props and a `render()` override - class fields are not read, as in [matching](#lexical-matching---the-limits) - so a NavLinks placed before its routes lists them on the first render, server render included. A route is a page link if its JSX declares `as`, its class overrides `render()`, or has content of its own; otherwise a `Group`. An index route is left out where its section, or an earlier index, links the same path - give it a different `label` to list both. `none`, string `redirect`, `:param` and catch-all routes are skipped, params with their children - render data-driven links yourself; function guards are listed. Fields and runtime values don't change page or skip; a computed `to`, `label` or `meta` shows after mount. Routes rendered inside other components, `get children()` additions, and siblings after a NavLinks placed between routes appear once mounted.
 
 ```tsx
 class SideNav extends NavLinks {
@@ -317,7 +317,7 @@ class SideNav extends NavLinks {
   }
 
   Group({ label, children }: { label?: string; children?: Component.Node }) {
-    return <section><h3>{label}</h3>{children}</section>;
+    return <li><h3>{label}</h3>{children}</li>;
   }
 }
 ```

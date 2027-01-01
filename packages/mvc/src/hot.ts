@@ -38,7 +38,7 @@ const PAST = new WeakSet<Function>();
 let LIVE: Set<WeakRef<Model>> | undefined;
 
 /** Bootstrapped subclasses of each class, tracked once hot patching is enabled. */
-const SUBCLASSES = new WeakMap<Function, Set<Model.Extends>>();
+const SUBCLASSES = new WeakMap<Function, Set<WeakRef<Model.Extends>>>();
 
 const MODULES = new Map<string, Record<string, Entry>>();
 const LISTENERS = new Set<(event: Replaced) => void>();
@@ -55,7 +55,12 @@ function track() {
       const parent = Object.getPrototypeOf(type);
       let children = SUBCLASSES.get(parent);
       if (!children) SUBCLASSES.set(parent, (children = new Set()));
-      children.add(type);
+      for (const ref of children) {
+        const known = ref.deref();
+        if (known === type) return;
+        if (!known) children.delete(ref);
+      }
+      children.add(new WeakRef(type));
     },
     setup(state) {
       const ref = new WeakRef(state);
@@ -151,7 +156,11 @@ function patch(prev: Model.Extends, next: Model.Extends, own: Handler[]): Model[
 
   const descendants = new Set([prev, ...live.map((state) => state.constructor as Model.Extends)]);
 
-  for (const type of descendants) for (const child of SUBCLASSES.get(type) || []) descendants.add(child);
+  for (const type of descendants)
+    for (const ref of SUBCLASSES.get(type) || []) {
+      const child = ref.deref();
+      if (child) descendants.add(child);
+    }
 
   descendants.delete(prev);
 

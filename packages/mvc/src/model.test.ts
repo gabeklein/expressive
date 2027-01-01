@@ -6681,6 +6681,110 @@ describe('computed (getters)', () => {
       );
     });
 
+    it('will throw to every read until it computes', async () => {
+      class Test extends Model {
+        input = 0;
+
+        get value() {
+          if (this.input < 1) throw new Error(`bad ${this.input}`);
+          return this.input;
+        }
+
+        get twice() {
+          return this.value * 2;
+        }
+      }
+
+      const caught = mockUncaught();
+      const test = Test.new();
+      const seen: unknown[] = [];
+
+      test.get(($) => {
+        try {
+          seen.push($.twice);
+        } catch (error) {
+          seen.push((error as Error).message);
+        }
+      });
+
+      expect(() => test.value).toThrow('bad 0');
+      expect(() => test.value).toThrow('bad 0');
+
+      test.input = -1;
+      await expect(test).toHaveUpdated();
+
+      test.input = 2;
+      expect(test.value).toBe(2);
+      await expect(test).toHaveUpdated();
+
+      expect(seen).toEqual(['bad 0', 'bad -1', 4]);
+      expect(caught).toEqual([]);
+    });
+
+    it('will throw what a load it waited on rejects with', async () => {
+      const load = mockPromise<string>();
+
+      class Test extends Model {
+        data = set(() => load);
+
+        get value() {
+          return this.data;
+        }
+      }
+
+      const caught = mockUncaught();
+      const test = Test.new();
+
+      expect(() => test.value).toThrow();
+      load.reject(new Error('offline'));
+      await flushMicrotasks();
+
+      expect(() => test.value).toThrow('offline');
+      expect(() => test.value).toThrow('offline');
+      expect(caught).toEqual([]);
+      expect(warn).not.toBeCalled();
+    });
+
+    it('will not throw once destroyed', () => {
+      class Test extends Model {
+        get value() {
+          throw new Error('never');
+        }
+      }
+
+      const test = Test.new();
+
+      expect(() => test.value).toThrow('never');
+      test.set(null);
+      expect(test.value).toBeUndefined();
+    });
+
+    it('will suspend where it waits after a throw', async () => {
+      class Test extends Model {
+        mode = 0;
+        later = set<string>();
+
+        get value() {
+          if (!this.mode) throw new Error('unset');
+          return this.later;
+        }
+      }
+
+      const test = Test.new();
+
+      expect(() => test.value).toThrow('unset');
+      test.mode = 1;
+      await expect(test).toHaveUpdated();
+
+      let thrown: any;
+      try { void test.value; } catch (error) { thrown = error; }
+
+      expect(thrown).toBeInstanceOf(Promise);
+      test.later = 'here';
+      await thrown;
+      expect(test.value).toBe('here');
+    });
+
     it('will not report a suspense thrown while refreshing', async () => {
       class Test extends Model {
         mode = 0;

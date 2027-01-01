@@ -66,6 +66,24 @@ it('will list pages, mark the one shown and bring it into view, and fold a folde
   unmount();
 });
 
+it('will list pages below a page in its entry', async () => {
+  const root = document.createElement('div');
+  const unmount = render(
+    <Router>
+      <Route as={() => <Sidebar />}>
+        <Route to="a" label="A" as={Body}>
+          <Route to="b" label="B" as={Body} />
+        </Route>
+      </Route>
+    </Router>,
+    root
+  );
+
+  await settle();
+  expect(root.querySelector('li li a')!.textContent).toBe('B');
+  unmount();
+});
+
 describe('Pager', () => {
   const links = async (url: string, to = 'docs') => {
     const { html } = await renderToString(site(url, to, <Pager />));

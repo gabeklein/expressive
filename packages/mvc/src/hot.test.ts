@@ -42,7 +42,10 @@ function render(text: string) {
 
 function collected() {
   vi.stubGlobal('WeakRef', class {
-    deref() {}
+    constructor(readonly value: unknown) {}
+    deref() {
+      return typeof this.value == 'function' ? this.value : undefined;
+    }
   });
 }
 
@@ -468,6 +471,57 @@ describe('accept', () => {
     test.bump();
 
     expect(test.value).toBe(10);
+  });
+
+  it('will track a class once however often it is patched', () => {
+    let refs = 0;
+
+    vi.stubGlobal('WeakRef', class extends WeakRef<object> {
+      constructor(value: object) {
+        super(value);
+        if (typeof value == 'function') refs++;
+      }
+    });
+
+    const next = hmr(counter(1));
+
+    for (let step = 2; step < 6; step++) next(counter(step)).new();
+
+    expect(refs).toBe(1);
+  });
+
+  it('will let go of a class replaced once its instances are', async () => {
+    const { getBuiltinModule } = (globalThis as any).process;
+
+    getBuiltinModule('v8').setFlagsFromString('--expose-gc');
+
+    const gc: () => void = getBuiltinModule('vm').runInNewContext('gc');
+    const id = module();
+    const Base = counter(1);
+    const next = hmr(Base);
+    const run = (value: number) => {
+      const Test = Function('Base', `return class Test extends Base { other = ${value} }`)(Base) as Model.Type;
+
+      accept(id, { Test }).Test.new().set(null);
+      return new WeakRef(Test);
+    };
+
+    const first = run(1);
+
+    run(2);
+    await vi.waitFor(() => {
+      gc();
+      expect(!first.deref()).toBe(true);
+    });
+
+    next(counter(10));
+
+    class Sub extends Base {}
+
+    const sub = Sub.new();
+
+    sub.bump();
+    expect(sub.value).toBe(10);
   });
 
   it('will not patch a destroyed instance', () => {

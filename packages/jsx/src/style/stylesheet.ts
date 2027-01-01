@@ -326,10 +326,16 @@ function emit(block: Block, depth: number, styles: Styles): string {
       let index = positions.findIndex(([d, o]) => d > depth || d == depth && o > block.ordinal);
       if (index < 0) index = positions.length;
 
-      positions.splice(index, 0, [depth, block.ordinal]);
       const rule = `${prelude}{${styles.serialize(block.declarations)}${'}'.repeat(at.length + 1)}`;
 
-      styles.insert(styles.hashed ? `/*${depth},${block.ordinal}*/${rule}` : rule, index);
+      try {
+        styles.insert(styles.hashed ? `/*${depth},${block.ordinal}*/${rule}` : rule, index);
+        positions.splice(index, 0, [depth, block.ordinal]);
+      } catch (error) {
+        if ((error as Error).name != 'SyntaxError') throw error;
+        if (!/[:@]-\w/.test(prelude))
+          console.warn(`The browser refused the style rule "${prelude.replace(/\{/g, ' ')}" of ${block.name}, so it does nothing.`);
+      }
     }
   }
 

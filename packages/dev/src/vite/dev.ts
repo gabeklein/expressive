@@ -45,6 +45,7 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     throw error;
   }
   server.printUrls();
+  server.bindCLIShortcuts({ print: true });
   process.exitCode ??= 0;
   await closed;
 }

@@ -1,0 +1,51 @@
+pre [data-mark] {
+  display: inline-block;
+  padding: 2px 5px;
+  margin: -2px -5px;
+  border-radius: 5px;
+}
+
+/* Written once there is something to say. */
+:is([data-mark='comment'], [data-mark^='note']):not([data-written]) {
+  visibility: hidden;
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(6rem, -3rem) scale(1.25);
+  }
+  to {
+    transform: translate(-5rem, 3rem) scale(0.9);
+  }
+}
+
+@keyframes ring {
+  to {
+    opacity: 0;
+    transform: scale(1.18, 1.35);
+  }
+}
+
+@keyframes rainbow {
+  0% {
+    opacity: 0;
+    background-position: 100% 50%;
+  }
+  14%,
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    background-position: -100% 50%;
+  }
+}

@@ -47,14 +47,15 @@ export class Link extends Component {
 
   /** How the current path relates to this link's target:
    * `true` exact match, `false` prefix match, `undefined` no match.
+   * A trailing slash on either is ignored.
    * Reading this (or `active`) in render subscribes to navigation;
    * a Link that reads neither stays inert across navigation. */
   get match(): boolean | undefined {
-    const { href } = this;
-    const { path } = this.route.router;
+    const target = this.href.replace(/\/$/, '');
+    const path = this.route.router.path.replace(/\/$/, '');
 
-    if (path === href) return true;
-    if (path.startsWith(href === '/' ? href : href + '/')) return false;
+    if (path === target) return true;
+    if (path.startsWith(target + '/')) return false;
   }
 
   /** Whether the current path matches this link's target at all. */
@@ -80,7 +81,7 @@ export class Link extends Component {
     this.route.go(this.href, this.replace);
   };
 
-  render({ children, to, replace, ...rest } = {} as Link.Props): Component.Node {
+  render({ children, to, replace, ...rest }: Link.Props = {}): Component.Node {
     return (
       <a {...rest} href={this.href} onClick={this.go}>
         {children}

@@ -1012,6 +1012,39 @@ describe("vite host", { timeout: 30_000 }, () => {
     await vi.waitFor(async () => expect(await routes()).toContain('label: "three"'), { timeout: 15_000 });
   });
 
+  it("will leave a page be as a server module it imports is edited, unless its calls change", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "api/orders.ts": `export async function list() { return "one"; }`,
+      "lib/orders.ts": `import { list } from "../api/orders"; export const load = () => list(); import.meta.hot.accept();`,
+    }));
+    const server = await serve(root);
+    const client = server.environments.client;
+    const sent: { type: string }[] = [];
+
+    const logged = vi.spyOn(client.logger, "error").mockImplementation(() => {});
+    client.hot.send = ((payload: { type: string }) => void sent.push(payload)) as any;
+    await server.listen(0);
+    await client.transformRequest("/lib/orders.ts");
+    await client.transformRequest("/api/orders.ts");
+
+    const edit = async (file: string, source: string) => {
+      sent.length = 0;
+      writeFileSync(join(root, file), source);
+      server.watcher.emit("change", join(root, file));
+      await new Promise(resolve => setTimeout(resolve, 400));
+
+      return sent.map(({ type }) => type);
+    };
+
+    expect(await edit("api/orders.ts", `export async function list() { return "two"; }`)).toEqual([]);
+    expect(await edit("api/orders.ts", `export async function = list() {}`)).toEqual([]);
+    expect(logged.mock.calls.flat()).toContainEqual(expect.stringContaining("api/orders.ts no longer loads"));
+    expect(await edit("api/orders.ts", `export async function list() { return "three"; }`)).toEqual([]);
+    expect(await edit("api/orders.ts", `export async function list() {} export async function more() {}`)).toEqual(["update"]);
+    expect(await edit("lib/orders.ts", `export const load = 1; import.meta.hot.accept();`)).toEqual(["update"]);
+  });
+
   it("will regenerate routes once a server module a route imports exports another class", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({
       "app/index.tsx": PAGE,
@@ -1564,6 +1597,31 @@ describe("vite host", { timeout: 30_000 }, () => {
     const { default: app } = await import(join(root, "dist/server/index.js"));
 
     expect((await app.fetch(new Request("http://localhost/x"))).status).toBe(404);
+  });
+
+  const lines = (file: string) => readFileSync(file, "utf8").split("\n").length;
+
+  it.each([["node", false], ["node", true], ["node", "esbuild"], ["node", "terser"], ["fetch", false], ["fetch", true], ["fetch", "terser"]] as const)("will keep a class's name where the bundle holds another of it (%s, minify %s)", async (target, minify) => {
+    const root = project({
+      "server.ts": `import app from "@expressive/dev/fetch"; export default app;`,
+      "index.ts": `export default { target: "${target}" };`,
+      "server/event.ts": "export class Event {}",
+      "server/other.ts": "export const fired = () => new Event('x').type; export class Mark {}; export const held = { Alone: class {} }",
+      "server/mark.ts": "export class Mark {}",
+      "api/(names).ts": "import { Event } from '../server/event'; import { Mark } from '../server/mark'; import { held, fired, Mark as Other } from '../server/other'; export const GET = () => [Event.name, Mark.name, Other.name, held.Alone.name, fired()];",
+    });
+    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: ALIASED });
+    const server = quiet(serverBuild(root));
+
+    await build(quiet(clientBuild(root)));
+    const late: Plugin = { name: "late", enforce: "post", configEnvironment: name => (name === "ssr" ? { build: { minify } } : undefined) };
+
+    await build({ ...server, plugins: [server.plugins, late], build: { ...server.build, rollupOptions: { output: [server.build!.rollupOptions!.output as object] } } });
+
+    const { default: app } = await import(join(root, "dist/server/index.js"));
+
+    expect(await (await app.fetch(new Request("http://localhost/api/names"))).json()).toEqual(["Event", "Mark", "Mark", "Alone", "x"]);
+    expect(lines(join(root, "dist/server/app.js")) < 20).toBe(!!minify);
   });
 
   it("will serve in production only the calls the client imports, bundling no plain module nothing reaches", async () => {

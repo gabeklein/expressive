@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { styleText, types } from "node:util";
-import { createServerModuleRunner, type DevEnvironment, type HotUpdateOptions, type Plugin } from "vite";
+import { createServerModuleRunner, type DevEnvironment, type HotUpdateOptions, type Plugin, type ViteDevServer } from "vite";
 import { ESModulesEvaluator, type EvaluatedModuleNode, type ModuleRunner } from "vite/module-runner";
 
 type Node = { type: string; start: number; end: number; [key: string]: any };
@@ -55,6 +56,34 @@ export interface HotRunner {
   renew(ids: string[]): Promise<unknown>;
   /** Destroys every Model its modules hold, removes their listeners and runs what they dispose of. */
   close(): Promise<void>;
+}
+
+/** Has a save within 50ms of the last seen, as by a formatter run on save - the watcher drops that one. */
+export function resaved({ watcher }: ViteDevServer) {
+  const checks = new Map<string, NodeJS.Timeout>();
+  const saved = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+
+  watcher.on("change", file => {
+    const reported = saved(file);
+
+    const check = (last = reported) => {
+      clearTimeout(checks.get(file));
+      checks.set(
+        file,
+        setTimeout(() => {
+          const now = saved(file);
+
+          checks.delete(file);
+
+          if (!now || now === reported) return;
+          if (now === last) watcher.emit("change", file);
+          else check(now);
+        }, 75).unref(),
+      );
+    };
+
+    check();
+  });
 }
 
 /** Loads the copy of mvc the app's modules do, or else this package's. */
@@ -508,6 +537,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
     end({ stops, rest: made });
     last.delete(id);
+    latest.delete(id);
   };
 
   const forget = (file: string) => {
