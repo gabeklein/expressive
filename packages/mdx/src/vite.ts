@@ -1,5 +1,5 @@
 import { join, relative } from 'node:path';
-import type { CompileOptions } from '@mdx-js/mdx';
+import { createProcessor, type CompileOptions } from '@mdx-js/mdx';
 import rollup, { type Options as MdxOptions } from '@mdx-js/rollup';
 import rehypeShiki, { type RehypeShikiOptions } from '@shikijs/rehype';
 import remarkFrontmatter from 'remark-frontmatter';
@@ -10,6 +10,7 @@ import type { Plugin } from 'vite';
 
 import { documentsOf } from './documents';
 import { remarkAlerts } from './alerts';
+import { rehypeRanges, type Ranges } from './edit/ranges';
 import { rehypeSections } from './sections';
 import { remarkToc, type Options as TocOptions } from './toc';
 
@@ -155,6 +156,15 @@ function describe({ frontmatter }: Record<string, unknown>) {
   };
 }
 
+type Compiler = Plugin & {
+  config(...args: unknown[]): void;
+  transform(
+    this: unknown,
+    code: string,
+    id: string
+  ): Promise<{ code: string } | undefined>;
+};
+
 /**
  * Compiles `.mdx` for an `@expressive/web` app - its JSX runtime, `Mdx` as the provider.
  *
@@ -185,29 +195,53 @@ export default function mdx({
     rehypeSections
   ];
 
-  const base = rollup({
+  const settings = {
     mdExtensions: [],
     ...options,
     jsxImportSource: '@expressive/web',
     providerImportSource: '@expressive/mdx',
     remarkPlugins: remark,
     rehypePlugins: rehype
-  }) as Plugin & {
-    config: (...args: unknown[]) => void;
-    transform(
-      this: unknown,
-      code: string,
-      id: string
-    ): Promise<{ code: string } | undefined>;
   };
+  const base = rollup(settings) as Compiler;
+  const marked = rollup({
+    ...settings,
+    rehypePlugins: [[rehypeRanges, { nameOf: pathOf, mark: true }], ...rehype]
+  }) as Compiler;
 
   let hot = false;
   let root = '';
+  let marks = false;
+
+  function pathOf(id: string) {
+    return relative(root, id).replaceAll('\\', '/');
+  }
+
+  async function ranges(source: string, id: string): Promise<Ranges | undefined> {
+    if (!id.endsWith('.mdx')) return;
+
+    let found: Ranges | undefined;
+    const file = { path: id, value: source };
+    const collect = [
+      rehypeRanges,
+      { nameOf: pathOf, done: (x: Ranges) => (found = x) }
+    ];
+    const processor = createProcessor({
+      ...(options as object),
+      remarkPlugins: remark,
+      rehypePlugins: [collect as any]
+    });
+
+    await processor.run(processor.parse(file) as any, file);
+
+    return found;
+  }
 
   return {
     ...base,
     config(user, env) {
       base.config(user, env);
+      marked.config(user, env);
 
       const { cssTarget = user.build?.target ?? CSS_TARGET } = user.build ?? {};
 
@@ -219,6 +253,7 @@ export default function mdx({
     configResolved(config) {
       hot = config.command == 'serve';
       root = config.root;
+      marks = hot && !!config.plugins?.some(({ api }) => api?.expressiveEditor);
     },
     resolveId: (id) => (id == DOCUMENTS ? '\0' + DOCUMENTS : undefined),
     load(id) {
@@ -240,12 +275,12 @@ export default function mdx({
     ) {
       if (id.includes('?')) return;
 
-      const out = await base.transform.call(this, code, id);
+      const inClient = this.environment?.config.consumer == 'client';
+      const { transform } = marks && inClient ? marked : base;
+      const out = await transform.call(this, code, id);
       if (!out) return;
 
-      const page = publish(out.code, relative(root, id).replaceAll('\\', '/'));
-
-      const inClient = this.environment?.config.consumer == 'client';
+      const page = publish(out.code, pathOf(id));
       const ownExports = EXPORT.test(out.code.replace(CONTENT, ''));
       const refreshes = hot && inClient && !ownExports;
 
@@ -254,7 +289,8 @@ export default function mdx({
     name: 'expressive:mdx',
     enforce: 'pre',
     api: {
-      expressiveRoutes: { extensions: ['.mdx'], describe } satisfies RouteType
+      expressiveRoutes: { extensions: ['.mdx'], describe } satisfies RouteType,
+      expressiveRanges: ranges
     }
   };
 }
