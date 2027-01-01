@@ -24,7 +24,7 @@ const strip = (key: string) =>
 /**
  * Ordered tree of examples, keyed off directory manifests (root = '').
  * A directory is a branch when it has a manifest, otherwise a leaf; each leaf's
- * App.tsx module key is attached as `file` (the iframe reads it back from `data-example`).
+ * App.tsx module key is attached as `file`.
  */
 export const tree = (() => {
   const dirs: Record<string, GroupModule> = {};

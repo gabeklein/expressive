@@ -79,8 +79,13 @@ type Hook = "insert" | "update" | "delete";
 
 /** What `hook` keeps of a connection - its hooks around any write, and the driver's own insert. */
 interface Hooked {
-  around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>): Promise<R>;
+  around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>, existing?: Record<string, any>): Promise<R>;
   insert: Connection["insert"];
+}
+
+/** What an upsert writes to the row it lands on, by column. */
+function merged({ set, update }: Connection.Conflict, data: Record<string, any>): Record<string, any> {
+  return { ...set, ...Object.fromEntries(update!.map(column => [column, data[column] ?? null])) };
 }
 
 const HOOKED = new WeakMap<object, Hooked>();
@@ -460,21 +465,21 @@ function naming({ deletes, inserts, tables, updates }: Builder, statement: Build
 function hook(connection: Connection){
   const { insert, update, remove, prepare } = connection;
 
-  function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
+  function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>, existing?: Record<string, any>){
     const found = hooked(connection, table, key);
 
-    return found.length ? run(found, key, table, act, id, data) : act();
+    return found.length ? run(found, key, table, act, id, data, existing) : act();
   }
 
-  async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
+  async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>, existing?: Record<string, any>){
     const after: (() => unknown)[] = [];
-    const raw = id === undefined ? data : (await connection.select(table, match(found[0][1].fields.get("id")!, id), 1))[0];
+    const raw = existing || (id === undefined ? data : (await connection.select(table, match(found[0][1].fields.get("id")!, id), 1))[0]);
 
     if (raw)
       for (const [{ handler }, { fields }] of found) {
         const args: Record<string, any>[] = [await row(fields, raw)];
 
-        if (id !== undefined && data)
+        if (key == "update")
           args.push(await row(fields, { ...raw, ...data }));
 
         const done = await Promise.resolve((handler[key] as Function)(...args)).catch(error => {
@@ -508,6 +513,30 @@ function hook(connection: Connection){
     return result;
   }
 
+  /** The driver's insert, with `update` hooks around an upsert that lands on a row. */
+  async function write(table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict, again?: boolean): Promise<any> {
+    const act = () => insert.call(connection, table, data, returns, conflict);
+
+    if (!conflict?.update || !hooked(connection, table, "update").length)
+      return act();
+
+    const { on } = conflict;
+    const stored = await insert.call(connection, table, data, true, { on });
+
+    if (stored)
+      return returns ? stored : undefined;
+
+    const [existing] = await connection.select(table, on.map(column => [column, "=", data[column]]), 1);
+
+    if (existing)
+      return around("update", table, act, undefined, merged(conflict, data), existing);
+
+    if (again)
+      throw new Error(`An upsert can't find the row of ${table} it conflicts with.`);
+
+    return write(table, data, returns, conflict, true);
+  }
+
   if (prepare)
     Object.defineProperty(connection, "prepare", {
       configurable: true,
@@ -527,7 +556,7 @@ function hook(connection: Connection){
       configurable: true,
       writable: true,
       value: (table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict) => (
-        around("insert", table, () => insert.call(connection, table, data, returns, conflict), undefined, data)
+        around("insert", table, () => write(table, data, returns, conflict), undefined, data)
       )
     },
     update: {
@@ -1047,4 +1076,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };
+export { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, merged, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };

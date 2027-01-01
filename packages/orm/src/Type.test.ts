@@ -2300,6 +2300,33 @@ describe("views", () => {
     expect(() => Broken.table).toThrow("both use column name");
   })
 
+  it("will throw each time fields fail to collect", () => {
+    class User extends connect() {
+      name = str();
+      other = str({ column: "name" });
+    }
+
+    class Holder extends Model {
+      user = new User();
+    }
+
+    for (const use of [() => Holder.new(), () => User.fields, () => User.new({} as any), () => User.fields])
+      expect(use).toThrow("both use column name");
+  })
+
+  it("will read fields as they collect", () => {
+    let keys: string[] = [];
+
+    class User extends connect() {
+      name = str();
+      seen = def(() => { keys = [...User.fields.keys()]; });
+      age = num();
+    }
+
+    expect([...User.fields.keys()]).toEqual(["id", "name", "age"]);
+    expect(keys).toEqual(["id", "name"]);
+  })
+
   it("will wait for a parent still loading", async () => {
     class User extends connect() {
       name = str();
@@ -4536,6 +4563,75 @@ describe("on", () => {
 
     expect(didSetup).toHaveBeenCalled();
     expect(stop()).toBe(true);
+  })
+
+  it("will run update hooks for an upsert onto a row", async () => {
+    class Note extends Type {
+      slug = str({ unique: true });
+      text = str(null);
+      edits = num({ fallback: 0, update: () => 1 });
+    }
+
+    const db = Memory.new({ Note });
+    const after = vi.fn();
+    const insert = vi.fn();
+    const update = vi.fn((_row: Type.Columns<Note>, next: Type.Columns<Note>) => {
+      if (next.text == "bad")
+        throw new Error("Refused.");
+
+      return after;
+    });
+
+    Note.on({ insert, update });
+
+    await Note.insert({ slug: "a", text: "one" }, { conflict: "update", on: "slug" });
+    await db.insert("note", { slug: "b", text: "two", edits: 0 }, false, { on: ["slug"], update: ["text"] });
+    await Note.insert({ slug: "a", text: "bad" }, { conflict: "ignore", on: "slug" });
+    expect(update).not.toHaveBeenCalled();
+
+    await expect(Note.insert({ slug: "a", text: "bad" }, { conflict: "update", on: "slug" })).rejects.toThrow("Refused.");
+    expect(after).not.toHaveBeenCalled();
+
+    await Note.insert({ slug: "a" }, { conflict: "replace", on: "slug" });
+
+    expect(update).toHaveBeenLastCalledWith({ id: 1, slug: "a", text: "one", edits: 0 }, { id: 1, slug: "a", text: undefined, edits: 1 });
+    expect(after).toHaveBeenCalledOnce();
+    expect(insert).toHaveBeenCalledTimes(5);
+    await expect(db.select("note", [["id", "=", 1]])).resolves.toEqual([{ id: 1, slug: "a", text: null, edits: 1 }]);
+  })
+
+  it("will insert where an upsert's row is deleted meanwhile", async () => {
+    class Note extends Type {
+      text = str();
+    }
+
+    let lost = false;
+
+    class Store extends Memory {
+      async select(...args: Parameters<Memory["select"]>){
+        if (lost)
+          return [];
+
+        await this.remove("note", 1);
+        return super.select(...args);
+      }
+    }
+
+    const update = vi.fn();
+
+    const db = Store.new({ Note });
+
+    Note.on({ update });
+    await Note.insert({ id: 1, text: "a" });
+
+    await Note.insert({ id: 1, text: "b" }, { conflict: "update" });
+
+    expect(update).not.toHaveBeenCalled();
+    expect(db._table("note").rows).toEqual([{ id: 1, text: "b" }]);
+
+    lost = true;
+
+    await expect(Note.insert({ id: 1, text: "c" }, { conflict: "update" })).rejects.toThrow("An upsert can't find the row of note it conflicts with.");
   })
 
   it("will keep lifecycle stages beside hooks", async () => {
