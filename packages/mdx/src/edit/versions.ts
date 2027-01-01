@@ -105,7 +105,7 @@ export class Versions {
       await host.reload(file);
     }
 
-    return next.caret;
+    return { caret: next.caret, text: next.text };
   }
 
   async travel(to: number) {

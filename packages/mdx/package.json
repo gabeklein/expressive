@@ -30,6 +30,10 @@
       "types": "./dist/vite.d.ts",
       "default": "./dist/vite.js"
     },
+    "./edit": {
+      "types": "./dist/edit.d.ts",
+      "default": "./dist/edit.js"
+    },
     "./types": {
       "types": "./types.d.ts"
     }

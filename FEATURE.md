@@ -13,7 +13,7 @@ Out: editing a deployed site, JSX text and styles. A package of its own (`@expre
 ## Shape
 
 - **Never guess.** A change is written to one block, then the page is read again. It is accepted only if exactly the wanted text, marks and structure changed, and refused otherwise. Source that didn't change is kept byte for byte.
-- **The dev server holds the versions.** It serves the current one to the page, so unsaved work renders for real and survives a reload. Saving writes the file. Changes made outside are merged; a conflict blocks saving.
+- **The dev server holds the versions.** It serves the current one to the page, so unsaved work renders for real and survives a reload. Saving writes the file. Changes made outside are merged; a conflict blocks saving. Undoing never reverts what another program wrote.
 - **Edit mode.** Any prose is one click away. ⌘-click (Ctrl off a Mac) turns the mode on from outside it and follows links inside it. Formatting is in a popover at the selection.
 - **History is a timeline** in the bottom bar: undo and redo that can be dragged. No list of changes.
 - **Diff is a mode of the timeline.** It adds a second handle, on the last save unless moved, and the file's commits.
@@ -23,7 +23,7 @@ Out: editing a deployed site, JSX text and styles. A package of its own (`@expre
 ## Plan
 
 1. Source engine: find prose in a page, rewrite, split and join it.
-2. Editing in the page: the plugin, edit mode, popover, undo, save.
+2. Editing in the page, as two PRs: the dev server's versions, saving and who may edit; then the page's edit mode, popover, undo and save, with the plugin's export.
 3. Timeline and diff.
 4. Drawn highlights.
 5. A + menu to add blocks and components.

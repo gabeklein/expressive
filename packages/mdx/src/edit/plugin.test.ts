@@ -310,3 +310,15 @@ it('will let go of a deleted page, unless it has changes to undo or redo', async
   expect(app.load(file)).toBe('One.\n');
   expect(app.load(other)).toBeUndefined();
 });
+
+it('will add the editor to pages', () => {
+  const plugin = edit() as any;
+
+  plugin.configResolved({ root, base: '/x/', plugins: [] });
+
+  const [{ attrs }] = plugin.transformIndexHtml();
+  const id = plugin.resolveId(attrs.src.replace('/x/@id/', ''));
+
+  expect(plugin.load(id)).toMatch(/^import \{ start \} from ".*client\.js"/);
+  expect(plugin.resolveId('other')).toBeUndefined();
+});

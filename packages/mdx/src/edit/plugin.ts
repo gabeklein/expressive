@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Duplex } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import type { Plugin, ViteDevServer, WebSocketClient } from 'vite';
 
 import { Refused } from './markdown';
@@ -10,6 +12,11 @@ import { Versions, type Host } from './versions';
 type Provider = (source: string, id: string) => Promise<Ranges | undefined>;
 type Answer = Omit<Reply, 'rid'>;
 
+const START = 'virtual:expressive-edit';
+const CLIENT = join(
+  dirname(fileURLToPath(import.meta.url)),
+  'client.js'
+).replaceAll('\\', '/');
 const FORWARDED = [
   'forwarded',
   'via',
@@ -42,12 +49,23 @@ function trustedOrigin() {
   return origin;
 }
 
+/**
+ * Edit `.mdx` pages in the page itself under `expressive dev`.
+ *
+ * Experimental. Edits, formats, and starts paragraphs and list items; components and code blocks are left alone.
+ * Changes wait in the dev server until saved to their files, and nothing of it is in a build.
+ * Only a browser on this computer can edit, or one at `EDIT_ORIGIN` - a single `https` address, for a proxy here that checks who is signed in.
+ *
+ * @example
+ * export default defineConfig({ plugins: [edit(), mdx()] });
+ */
 export default function edit(): Plugin {
   const trusted = new WeakSet<Duplex>();
   let pages: Map<string, Versions>;
   let server: ViteDevServer;
   let providers: Provider[] = [];
   let remote: string | undefined;
+  let base = '/';
   let queue: Promise<unknown> = Promise.resolve();
 
   const isTrusted = ({ socket }: WebSocketClient) =>
@@ -110,12 +128,12 @@ export default function edit(): Plugin {
     if (!page) throw new Refused('The page is out of date - reload it.');
     if (page.page.id != ask.page) throw new Refused('stale');
 
-    const caret = ask.do == 'apply' ? await page.change(ask.op) : undefined;
+    const made = ask.do == 'apply' ? await page.change(ask.op) : undefined;
 
     if (ask.do == 'travel') await page.travel(ask.to);
     if (ask.do == 'discard') await page.discard();
 
-    return { page: page.page.id, caret };
+    return { page: page.page.id, ...made };
   }
 
   return {
@@ -123,11 +141,18 @@ export default function edit(): Plugin {
     apply: 'serve',
     enforce: 'pre',
     api: { expressiveEditor: true },
-    configResolved({ root, plugins }) {
+    configResolved(config) {
+      const { root, plugins } = config;
+
+      base = config.base;
       host.root = root;
       providers = plugins.flatMap(({ api }) => api?.expressiveRanges ?? []);
     },
+    resolveId: (id) => (id == START ? '\0' + START : undefined),
     load(id) {
+      if (id == '\0' + START)
+        return `import { start } from ${JSON.stringify(CLIENT)};\nstart(import.meta.hot);`;
+
       if (this.environment.config.consumer == 'client')
         return pages.get(id)?.source;
     },
@@ -160,6 +185,13 @@ export default function edit(): Plugin {
         return isChanged ? modules : modules.filter((x) => x.file != file);
       }
     },
+    transformIndexHtml: () => [
+      {
+        tag: 'script',
+        attrs: { type: 'module', src: `${base}@id/${START}` },
+        injectTo: 'body'
+      }
+    ],
     configureServer(created) {
       server = created;
       remote = trustedOrigin();

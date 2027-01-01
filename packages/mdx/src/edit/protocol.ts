@@ -18,6 +18,8 @@ export interface Reply {
   page?: string;
   /** Where the caret goes, if paragraphs were split or joined. */
   caret?: { block: number; offset: number };
+  /** What was typed as the file has it, which can't end in a space everywhere. */
+  text?: string;
 }
 
 /** The same runs and blocks in the next version of a page. */

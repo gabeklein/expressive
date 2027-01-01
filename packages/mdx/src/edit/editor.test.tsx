@@ -1,0 +1,1318 @@
+// @vitest-environment happy-dom
+
+import * as runtime from '@expressive/dom/jsx-runtime';
+import { render } from '@expressive/dom';
+import { evaluate } from '@mdx-js/mdx';
+import remarkGfm from 'remark-gfm';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import mdx from '../vite';
+import type { Hot } from './connection';
+import type { Editor } from './editor';
+import edit from './plugin';
+import { rehypeRanges } from './ranges';
+
+const LOCAL = { origin: 'http://localhost:5173', host: 'localhost:5173' };
+const FORMATS = ['Bold', 'Italic', 'Strikethrough', 'Code', 'Link'];
+
+vi.setConfig({ testTimeout: 30_000 });
+
+let root: string;
+let main: HTMLElement;
+let cleanup: (() => void)[] = [];
+/** Where a click lands, as a browser would find it. */
+let caret: Range | null;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'editor-'));
+  main = document.body.appendChild(document.createElement('main'));
+  caret = null;
+  document.caretRangeFromPoint = () => caret;
+  Selection.prototype.modify = function (_, direction, unit) {
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = this;
+    const { length } = focusNode!.textContent!;
+    const step = direction == 'forward' ? 1 : -1;
+    const to = unit == 'character' ? focusOffset + step : step > 0 ? length : 0;
+
+    this.setBaseAndExtent(anchorNode!, anchorOffset, focusNode!, to);
+  };
+  HTMLElement.prototype.setPointerCapture = () => {};
+});
+
+afterEach(() => {
+  for (const clean of cleanup.splice(0).reverse()) clean();
+  getSelection()!.removeAllRanges();
+  document.body.replaceChildren();
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  rmSync(root, { recursive: true });
+});
+
+const wait = (ms = 0) => new Promise((done) => setTimeout(done, ms));
+const body = () =>
+  main.innerHTML
+    .replace(/<!--.*?-->|<\/?mdx-text[^>]*>/g, '')
+    .replace(/ (contenteditable|tabindex)="[^"]*"/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\n/g, '');
+const runs = () => [...main.querySelectorAll<HTMLElement>('mdx-text')];
+const run = (text: string) =>
+  runs().find((x) => x.textContent!.includes(text))!;
+const button = (label: string) =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>('[data-mdx-editor] button')
+  ].find(
+    (x) => x.getAttribute('aria-label') == label || x.textContent == label
+  )!;
+const message = () => document.querySelector('[data-bar] p')?.textContent ?? '';
+const popover = () =>
+  document.querySelector('[data-popover]')!.hasAttribute('data-open');
+
+/** A dev server and its files, and a page showing the first of them as it changes. */
+async function app(files: Record<string, string>) {
+  const place = main;
+  const plugin = edit() as any;
+  const pages = mdx({ highlight: false }) as any;
+  const httpServer = new EventEmitter();
+  const events = new EventEmitter();
+  const page = new EventEmitter();
+  const _socket = { remoteAddress: '127.0.0.1' };
+  const context = { environment: { config: { consumer: 'client' } } };
+  const shown = Object.keys(files);
+  const client = {
+    socket: { _socket },
+    send: (event: string, data: any) =>
+      void setTimeout(() => page.emit(event, data))
+  };
+  /** What asks are answered with, in place of being done. */
+  const refuse: Record<string, (string | Error)[]> = {};
+  let rendered = '';
+
+  const source = (name = shown[0]!) =>
+    plugin.load.call(context, join(root, name)) as string;
+
+  async function show() {
+    const sources = shown.map((x) => source(x));
+    const contents = await Promise.all(
+      sources.map((value, i) =>
+        evaluate({ value, path: shown[i]! }, {
+          ...runtime,
+          baseUrl: import.meta.url,
+          remarkPlugins: [remarkGfm],
+          rehypePlugins: [
+            [rehypeRanges, { nameOf: (x: string) => x, mark: true }]
+          ]
+        } as any)
+      )
+    );
+    const next = document.createElement('div');
+
+    await wait(2);
+
+    render(
+      <>
+        {contents.map(({ default: Content }: any) => (
+          <Content
+            components={{
+              Note: (props: any) => <aside>{props.children}</aside>
+            }}
+          />
+        ))}
+      </>,
+      next
+    );
+    place.replaceChildren(...next.childNodes);
+    rendered = sources.join();
+    await wait();
+  }
+
+  const config = { root, command: 'serve', plugins: [plugin, pages] };
+
+  pages.configResolved(config);
+  plugin.configResolved(config);
+  plugin.configureServer({
+    httpServer,
+    ws: { clients: [client], on: events.on.bind(events) },
+    environments: {
+      client: {
+        moduleGraph: { getModulesByFile: () => [{}] },
+        reloadModule: async () => {
+          await show();
+        }
+      }
+    }
+  });
+  httpServer.emit('upgrade', { headers: LOCAL, socket: _socket });
+
+  for (const [name, source] of Object.entries(files)) {
+    writeFileSync(join(root, name), source);
+    await plugin.transform.handler.call(context, source, join(root, name));
+  }
+
+  await show();
+
+  const hot: Hot = {
+    on: page.on.bind(page),
+    off: page.off.bind(page),
+    send(event, data: any) {
+      const error = refuse[data.do]?.shift();
+
+      if (error instanceof Error) throw error;
+
+      setTimeout(() =>
+        error
+          ? page.emit('expressive-edit:reply', { rid: data.rid, error })
+          : events.emit(event, data, client)
+      );
+    }
+  };
+
+  return {
+    hot,
+    page,
+    refuse,
+    /** Says a page's text went elsewhere. */
+    move: (blocks: [number, number][] = []) =>
+      page.emit('expressive-edit:moved', {
+        from: runs()[0]!.dataset.edit!.split(':')[0],
+        to: 'next',
+        runs: [],
+        blocks
+      }),
+    source,
+    show: (...names: string[]) => {
+      shown.splice(0, 9, ...names);
+      return show();
+    },
+    disk: (name = shown[0]!) => readFileSync(join(root, name), 'utf8'),
+    /** Whether the page has rendered what the server has. */
+    isShown: () => rendered == shown.map((x) => source(x)).join(),
+    async write(source: string, name = shown[0]!) {
+      const file = join(root, name);
+
+      writeFileSync(file, source);
+      await plugin.hotUpdate.handler.call(context, {
+        file,
+        modules: [],
+        read: () => source
+      });
+      await show();
+    }
+  };
+}
+
+async function open(source: string, { mac = false, others = {} } = {}) {
+  vi.resetModules();
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(
+    mac ? 'MacIntel' : 'Linux'
+  );
+
+  const { Editor: Type } = await import('./editor');
+  const web = await import('@expressive/dom');
+  const server = await app({ 'page.mdx': source, ...others });
+  let editor!: Editor;
+
+  class Spy extends Type {
+    protected new() {
+      editor = this;
+      return super.new();
+    }
+  }
+
+  const mount = () => {
+    const at = document.body.appendChild(document.createElement('div'));
+    const unmount = web.render(<Spy hot={server.hot} />, at);
+    const close = () => {
+      unmount();
+      at.remove();
+    };
+
+    cleanup.push(close);
+
+    return close;
+  };
+  const close = mount();
+
+  await vi.waitFor(() => expect(editor.files).not.toEqual([]));
+
+  return {
+    ...server,
+    get editor() {
+      return editor;
+    },
+    close,
+    mount,
+    async is(wanted: string, name?: string) {
+      await vi.waitFor(() => {
+        expect(server.source(name)).toBe(wanted);
+        expect(server.isShown()).toBe(true);
+        expect((editor as any).busy).toBe(0);
+      }, 2000);
+      await wait(5);
+    }
+  };
+}
+
+const fire = (
+  target: EventTarget,
+  type: string,
+  init: object = {},
+  Type: any = Event
+) => {
+  const event = new Type(type, { bubbles: true, cancelable: true, ...init });
+
+  for (const [name, value] of Object.entries(init))
+    if (event[name] !== value) Object.defineProperty(event, name, { value });
+
+  target.dispatchEvent(event);
+
+  return event;
+};
+const host = () =>
+  document.querySelector<HTMLElement>('[contenteditable=plaintext-only]');
+
+function click(target: Element, init: object = {}) {
+  fire(target, 'pointerdown');
+  fire(target, 'pointerup');
+
+  return fire(target, 'click', init, MouseEvent);
+}
+
+/** Clicks text just before `to`, or at its end. */
+function clickAt(text: string, to = '', init?: object) {
+  const el = run(text);
+  const node = el.lastChild!;
+  const at = to ? node.textContent!.indexOf(to) : node.textContent!.length;
+
+  caret = document.createRange();
+  caret.setStart(node, at);
+  getSelection()!.collapse(node, at);
+
+  return click(el, init);
+}
+
+const key = (
+  key: string,
+  init: object = {},
+  target: EventTarget = host() ?? document.body
+) => fire(target, 'keydown', { key, ...init }, KeyboardEvent);
+const command = (letter: string, init: object = {}) =>
+  key(letter, { ctrlKey: true, ...init });
+const input = (inputType: string, init: object = {}) =>
+  fire(host()!, 'beforeinput', { inputType, ...init });
+const type = (text: string) => {
+  for (const data of text) input('insertText', { data });
+};
+
+/** Selects from the start of one text to the end of another. */
+function select(from: string, to = from) {
+  const [a, b] = [run(from), run(to)];
+
+  getSelection()!.setBaseAndExtent(
+    a.lastChild!,
+    a.textContent!.indexOf(from),
+    b.lastChild!,
+    b.textContent!.indexOf(to) + to.length
+  );
+}
+
+const both = async (source: string, options?: Parameters<typeof open>[1]) => {
+  const app = await open(source, options);
+
+  app.editor.enter();
+
+  return app;
+};
+
+it('will edit nothing until asked to', async () => {
+  const { is } = await open('One.\n');
+
+  expect(click(run('One')).defaultPrevented).toBe(false);
+  expect(host()).toBe(null);
+  expect(button('Edit')).toBeTruthy();
+
+  clickAt('One', '', { ctrlKey: true });
+  type(' two');
+  expect(body()).toBe('<p>One. two</p>');
+  await is('One. two\n');
+});
+
+it('will edit any text at a click once in edit mode', async () => {
+  const app = await both(
+    'One.\n\n- Two\n- Three <Note>x</Note>\n\n[Four](/four)\n\n---\n'
+  );
+
+  clickAt('One', 'e');
+  type('X');
+  expect(host()!.textContent).toBe('OnXe.');
+  clickAt('Four');
+  type('5');
+  await app.is(
+    'OnXe.\n\n- Two\n- Three <Note>x</Note>\n\n[Four5](/four)\n\n---\n'
+  );
+
+  const [, item] = main.querySelectorAll('li');
+
+  click(item!);
+  expect(host()).toBe(item);
+  expect(main.querySelector('aside')!.getAttribute('contenteditable')).toBe(
+    'false'
+  );
+  expect(click(item!).defaultPrevented).toBe(true);
+
+  click(main.querySelector('hr')!);
+  expect(host()).toBe(null);
+  expect(main.querySelector('[contenteditable]')).toBe(null);
+  expect(app.editor.active).toBe(true);
+});
+
+it('will leave links and controls to the page', async () => {
+  const app = await both(
+    '[One](/one) <button>Two</button>\n\n[Three](#three)\n'
+  );
+
+  expect(click(run('One'), { ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(click(main.querySelector('button')!).defaultPrevented).toBe(false);
+  expect(host()).toBe(null);
+  click(run('Three'), { ctrlKey: true });
+  expect(host()).toBeTruthy();
+  click(button('Bold'));
+  expect(app.editor.editing).toBe(true);
+});
+
+it('will leave the text at escape, then the mode', async () => {
+  const { editor } = await both('One.\n');
+
+  clickAt('One');
+  key('Escape');
+  expect(host()).toBe(null);
+  expect(editor.active).toBe(true);
+
+  const dialog = document.body.appendChild(document.createElement('dialog'));
+
+  dialog.setAttribute('open', '');
+  key('Escape');
+  expect(editor.active).toBe(true);
+  dialog.remove();
+  key('Escape', {}, document.body.appendChild(document.createElement('input')));
+  expect(editor.active).toBe(true);
+  key('Escape', { isComposing: true });
+  expect(editor.active).toBe(true);
+  key('a');
+  key('Escape', {}, document);
+  expect(editor.active).toBe(false);
+  await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+  click(button('Edit'));
+  clickAt('One');
+  editor.leave();
+  expect(host()).toBe(null);
+});
+
+it('will stay in the mode when the page loads again', async () => {
+  const app = await both('One.\n');
+
+  clickAt('One');
+  type(' Two');
+  key('Escape');
+  await app.is('One. Two\n');
+  app.close();
+  app.mount();
+  clickAt('One');
+  expect(host()).toBeTruthy();
+});
+
+it('will save, undo and redo from the keyboard', async () => {
+  const app = await both('One.\n');
+
+  expect(command('z').defaultPrevented).toBe(false);
+  clickAt('One');
+  type(' Two');
+  expect(command('s').defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(app.disk()).toBe('One. Two\n'));
+  command('z');
+  await app.is('One.\n');
+  command('z');
+  command('Z', { shiftKey: true });
+  await app.is('One. Two\n');
+  command('z', { shiftKey: true });
+  key('Enter', { ctrlKey: true });
+  await vi.waitFor(() => expect(host()).toBe(null));
+  expect(command('q').defaultPrevented).toBe(false);
+  command('z');
+  await app.is('One.\n');
+  await vi.waitFor(() => expect(button('Undo').disabled).toBe(true));
+  click(button('Redo'));
+  await app.is('One. Two\n');
+  await vi.waitFor(() => expect(button('Undo').disabled).toBe(false));
+  click(button('Undo'));
+  await app.is('One.\n');
+  await vi.waitFor(() => expect(button('Save').disabled).toBe(false));
+  click(button('Save'));
+  await vi.waitFor(() => expect(app.disk()).toBe('One.\n'));
+  click(button('Done'));
+  expect(app.editor.active).toBe(false);
+});
+
+it('will use the command key on a Mac', async () => {
+  const app = await open('One [two](/two).\n', { mac: true });
+
+  click(run('One'), { ctrlKey: true });
+  expect(host()).toBe(null);
+  clickAt('One', '', { metaKey: true });
+  type('x');
+  key('s', { metaKey: true });
+  await vi.waitFor(() => expect(app.disk()).toBe('One x[two](/two).\n'));
+  await vi.waitFor(() => expect(button('Bold').title).toBe('Bold  ⌘B'));
+  expect(button('Strikethrough').title).toBe('Strikethrough  ⇧⌘X');
+  key('Escape');
+  app.editor.leave();
+  await vi.waitFor(() => expect(button('Edit').title).toContain('⌘click'));
+});
+
+it('will delete, by character, word and line', async () => {
+  const app = await both('One two three\n');
+
+  clickAt('One', 'two');
+  input('deleteContentBackward');
+  expect(body()).toBe('<p>Onetwo three</p>');
+  input('deleteContentForward');
+  expect(body()).toBe('<p>Onewo three</p>');
+  input('deleteWordForward');
+  expect(body()).toBe('<p>One</p>');
+  type('!!');
+  input('deleteSoftLineBackward');
+  await app.is('\u200b\u2060\n');
+  input('formatIndent');
+  type(' A');
+  await app.is('A\n');
+});
+
+it('will format what is selected, and undo it', async () => {
+  const app = await both('One two three\n\nFour\n');
+
+  clickAt('One');
+  select('two');
+  await vi.waitFor(() => expect(popover()).toBe(true));
+  click(button('Bold'));
+  await app.is('One **two** three\n\nFour\n');
+  await vi.waitFor(() =>
+    expect(button('Bold').getAttribute('aria-pressed')).toBe('true')
+  );
+  expect(String(getSelection())).toBe('two');
+  command('b');
+  await app.is('One two three\n\nFour\n');
+  command('i');
+  await app.is('One *two* three\n\nFour\n');
+  command('X', { shiftKey: true });
+  await app.is('One *~~two~~* three\n\nFour\n');
+
+  key('Escape');
+  for (const x of FORMATS) button(x) && app.editor.use('strong');
+  clickAt('Four', 'u');
+  command('e');
+  await app.is('One *~~two~~* three\n\n`Four`\n');
+});
+
+it('will link text by an address typed in the popover', async () => {
+  const app = await both('One two\n');
+  const field = () =>
+    vi.waitFor(() => {
+      const el = document.querySelector<HTMLInputElement>('[name=href]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+
+  clickAt('One', 'wo');
+  command('k');
+
+  const input = await field();
+
+  expect(fire(input, 'mousedown').defaultPrevented).toBe(false);
+  key('a', {}, input);
+  expect(app.editor.linking).toBe(true);
+  key('Escape', {}, input);
+  expect(app.editor.linking).toBe(false);
+  await vi.waitFor(() => expect(button('Link').type).toBe('button'));
+  expect(fire(button('Link'), 'mousedown').defaultPrevented).toBe(true);
+  click(button('Link'));
+
+  const next = await field();
+
+  await app.show('page.mdx');
+  next.value = 'https://a.dev';
+  fire(next.form!, 'submit');
+  await app.is('One [two](https://a.dev)\n');
+
+  await vi.waitFor(() => expect(app.editor.marks).toEqual(['a']));
+  command('k');
+  await app.is('One two\n');
+});
+
+it('will start and join paragraphs, typing on without a pause', async () => {
+  const app = await both('One two.\n');
+
+  clickAt('One', ' two');
+  key('Enter');
+  type('Now');
+  key('Enter');
+  type('x');
+  input('deleteContentBackward');
+  key('Enter');
+  key('ArrowLeft');
+  key('ArrowRight');
+  type('Last');
+  await app.is('One\n\nNow\n\n\u200b\u2060\n\nLasttwo.\n');
+  key('Enter', { shiftKey: true });
+  key('Escape');
+  await app.is('One\n\nNow\n\nLasttwo.\n');
+
+  clickAt('Now', 'Now');
+  input('deleteContentBackward');
+  type('+');
+  await app.is('One+Now\n\nLasttwo.\n');
+  clickAt('One+Now');
+  input('deleteContentForward');
+  await app.is('One+NowLasttwo.\n');
+  clickAt('One', 'One');
+  input('deleteContentBackward');
+  clickAt('One');
+  input('deleteContentForward');
+  input('insertParagraph');
+  type('End');
+  await app.is('One+NowLasttwo.\n\nEnd\n');
+});
+
+it('will replace across formatting, and paste paragraphs', async () => {
+  const app = await both('One **two** three\n\nFour\n');
+
+  clickAt('One');
+  select('ne', 'tw');
+  type('x');
+  type('y');
+  await app.is('Oxy**o** three\n\nFour\n');
+
+  const paste = (text: string, target: Element = host()!) =>
+    fire(target, 'paste', { clipboardData: { getData: () => text } });
+
+  expect(paste('no', run('Four')).defaultPrevented).toBe(false);
+  clickAt('Four');
+  expect(paste('\r\n5\n6\n\nSeven').defaultPrevented).toBe(true);
+  await app.is('Oxy**o** three\n\nFour 5 6\n\nSeven\n');
+  expect(fire(host()!, 'dragstart').defaultPrevented).toBe(true);
+  expect(fire(run('Oxy'), 'dragstart').defaultPrevented).toBe(false);
+});
+
+it('will take a correction, and what an input method writes', async () => {
+  const app = await both('One two\n');
+  const el = run('One');
+  const range = (from: number, to: number) => ({
+    startContainer: el.lastChild,
+    startOffset: from,
+    endContainer: el.lastChild,
+    endOffset: to
+  });
+
+  clickAt('One');
+  input('insertReplacementText', {
+    data: 'Two',
+    getTargetRanges: () => [range(0, 3)]
+  });
+  input('insertReplacementText', {
+    data: null,
+    dataTransfer: { getData: () => 'one' },
+    getTargetRanges: () => [range(4, 7)]
+  });
+  expect(body()).toBe('<p>Two one</p>');
+
+  const compose = (event: string, target: EventTarget = host()!) =>
+    fire(target, event);
+
+  compose('compositionstart');
+  expect(input('insertCompositionText').defaultPrevented).toBe(false);
+  expect(input('insertText', { isComposing: true }).defaultPrevented).toBe(
+    false
+  );
+  (el.lastChild as Text).data = 'Two one\u00a0に';
+  getSelection()!.collapse(el.lastChild!, 9);
+  compose('input');
+  app.editor.flush();
+  main.append(document.createElement('i'));
+  await wait();
+  expect(app.source()).toBe('One two\n');
+  fire(host()!, 'compositionend', { data: ' に' });
+  await app.is('Two one に\n');
+  compose('input', document.body);
+});
+
+it('will keep typing that comes while a change is sent', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type('a ');
+  app.editor.flush();
+  await wait();
+  type('b');
+  await app.is('Onea b\n\nTwo\n');
+  type(' ');
+  await app.editor.flush();
+  await app.editor.flush();
+  expect(run('One').textContent).toBe('Onea b\u00a0');
+  key('Escape');
+  await vi.waitFor(() => expect(run('One').textContent).toBe('Onea b'));
+});
+
+it('will go on typing in and after an address as it becomes a link', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type(' https://a.dev');
+  app.editor.flush();
+  await wait();
+  type('/x y');
+  await app.is('One https://a.dev/x y\n\nTwo\n');
+  await vi.waitFor(() => expect(body()).toContain('>https://a.dev/x</a> y'));
+
+  clickAt('Two');
+  type(' https://b.dev');
+  app.editor.flush();
+  await wait();
+  type('?');
+  clickAt('One');
+  await app.is('One https://a.dev/x y\n\nTwo https://b.dev?\n');
+  expect(message()).toBe('');
+});
+
+it('will say why a change was refused, and take it back on leaving', async () => {
+  const app = await both('`a`\n\nTwo\n');
+
+  clickAt('a');
+  type('`');
+  await vi.waitFor(() => expect(message()).toContain("can't hold this"));
+  key('Enter');
+  await wait(60);
+  expect(message()).toContain("can't hold this");
+  expect(app.source()).toBe('`a`\n\nTwo\n');
+  clickAt('Two');
+  type('!');
+  await app.is('`a`\n\nTwo!\n');
+  await vi.waitFor(() => expect(body()).toContain('<code>a`</code>'));
+  key('Escape');
+  await vi.waitFor(() => expect(body()).toContain('<code>a</code>'));
+
+  clickAt('Two');
+  select('Two');
+  app.editor.format('a', 'javascript:x');
+  await vi.waitFor(() => expect(message()).toContain("can't be linked"));
+});
+
+it('will keep up with changes made elsewhere, and discard to them', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type('!');
+  await app.write('Zero\n\nOne\n\nTwo\n');
+  await app.is('Zero\n\nOne!\n\nTwo\n');
+  expect(host()!.textContent).toBe('One!');
+  type('?');
+  await app.is('Zero\n\nOne!?\n\nTwo\n');
+  await app.write('Zero\n\nUno\n\nTwo\n');
+  await vi.waitFor(() => expect(button('Discard')).toBeTruthy());
+  click(button('Discard'));
+  await app.is('Zero\n\nUno\n\nTwo\n');
+
+  await vi.waitFor(() => expect(host()!.textContent).toBe('Uno'));
+  await app.write('Two\n');
+  await vi.waitFor(() => expect(host()).toBe(null));
+});
+
+it('will edit several files, and say how many are unsaved', async () => {
+  const app = await both('One\n', { others: { 'b.mdx': 'Two\n' } });
+
+  clickAt('One');
+  type('!');
+  clickAt('Two');
+  type('!');
+  await app.is('Two!\n', 'b.mdx');
+  await vi.waitFor(() => expect(button('Save 2 files')).toBeTruthy());
+  click(button('Save 2 files'));
+  await vi.waitFor(() => expect(app.disk('b.mdx')).toBe('Two!\n'));
+  expect(app.disk()).toBe('One!\n');
+});
+
+it('will show nothing on a page without prose', async () => {
+  const app = await open('One\n');
+
+  app.editor.undo(-1);
+  main.replaceChildren();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-bar]')).toBe(null)
+  );
+  app.editor.undo(-1);
+  app.editor.discard();
+  await wait(20);
+  expect(message()).toBe('');
+});
+
+it('will put the popover where there is room', async () => {
+  const app = await both('One\n');
+  const rect = vi.spyOn(Range.prototype, 'getBoundingClientRect');
+  const at = (top: number) =>
+    ({ left: 500, width: 20, top, bottom: top + 20 }) as DOMRect;
+  const el = document.querySelector<HTMLElement>('[data-popover]')!;
+
+  clickAt('One');
+  rect.mockReturnValue(at(300));
+  select('One');
+  await vi.waitFor(() => expect(el.style.top).toBe('290px'));
+  expect(el.style.left).toBe('510px');
+  rect.mockReturnValue(at(4));
+  fire(document, 'scroll');
+  expect(el.style.top).toBe('34px');
+  expect(el.hasAttribute('data-below')).toBe(true);
+  dispatchEvent(new Event('resize'));
+  expect(app.editor.isPicked).toBe(true);
+});
+
+it('will drag the bar, keeping it on screen and in its place', async () => {
+  const app = await both('One\n');
+  const bar = () => document.querySelector<HTMLElement>('[data-bar]')!;
+  const drag = (x: number, y: number) => {
+    fire(bar(), 'pointermove', { clientX: x, clientY: y });
+    fire(bar(), 'lostpointercapture');
+  };
+
+  await vi.waitFor(() => expect(button('Undo')).toBeTruthy());
+  fire(button('Undo'), 'pointerdown');
+  drag(50, 60);
+  expect(app.editor.at).toBe(undefined);
+  expect(fire(bar(), 'mousedown').defaultPrevented).toBe(true);
+  fire(bar(), 'pointerdown', { clientX: 0, clientY: 0, pointerId: 1 });
+  fire(bar(), 'lostpointercapture');
+  fire(bar(), 'pointerdown', { clientX: 0, clientY: 0, pointerId: 1 });
+  drag(50, 5000);
+  await vi.waitFor(() => expect(bar().style.left).toBe('50px'));
+  expect(bar().style.top).toBe(`${innerHeight - 8}px`);
+  fire(bar(), 'pointerdown', {
+    clientX: 0,
+    clientY: 0,
+    pointerId: 1
+  });
+  drag(50, 60);
+  app.close();
+  app.mount();
+  expect(app.editor.at).toEqual({ x: 50, y: 60 });
+  dispatchEvent(new Event('resize'));
+  app.close();
+  localStorage.setItem('expressive-edit:bar', '{"x":9000,"y":0}');
+  app.mount();
+});
+
+it('will edit what was dragged over, and format nothing at a space', async () => {
+  const app = await both('One  -  two **three** **four**\n');
+
+  select('two');
+  click(run('One'));
+  expect(String(getSelection())).toBe('two');
+  input('deleteContentBackward');
+  await app.is('One  -   **three** **four**\n');
+
+  const [, , gap] = runs();
+
+  getSelection()!.setBaseAndExtent(gap!.lastChild!, 0, gap!.lastChild!, 1);
+  command('b');
+  await app.is('One  -   **three** **four**\n');
+  clickAt('One', ' -');
+  getSelection()!.collapse(run('One').lastChild!, 4);
+  command('b');
+  key('a');
+  await app.is('One  -   **three** **four**\n');
+});
+
+it('will finish what was typed before the text is left', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  key('Enter');
+  type('x');
+  key('ArrowLeft');
+  key('Escape');
+  await app.is('One\n\nx\n\nTwo\n');
+  await vi.waitFor(() => expect(host()).toBe(null));
+
+  clickAt('Two');
+  key('Enter');
+  await app.is('One\n\nx\n\nTwo\n\n\u200b\u2060\n');
+  fire(host()!, 'paste', { clipboardData: { getData: () => '' } });
+  fire(host()!, 'input');
+  expect(app.source()).toContain('\u200b');
+  (host()!.firstChild!.lastChild as Text).data = 'Three';
+  getSelection()!.collapse(host()!.firstChild!.lastChild!, 5);
+  fire(host()!, 'input');
+  await app.is('One\n\nx\n\nTwo\n\nThree\n');
+});
+
+it('will send what was typed on a page since left', async () => {
+  const app = await both('One\n', { others: { 'b.mdx': 'Two\n' } });
+
+  await app.show('page.mdx');
+  clickAt('One');
+  type('!');
+  await app.show('b.mdx');
+  await app.is('One!\n', 'page.mdx');
+  app.editor.leave();
+  await vi.waitFor(() => expect(button('Edit · unsaved')).toBeTruthy());
+});
+
+it('will try again when the page changed first, and say if it cannot', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  app.refuse.apply = ['stale'];
+  type('!');
+  await app.is('One!\n\nTwo\n');
+
+  app.refuse.apply = Array(10).fill('stale');
+  type('?');
+  await app.editor.flush();
+  key('Escape');
+  await app.editor.flush();
+  await app.is('One!?\n\nTwo\n');
+
+  app.refuse.travel = ['stale'];
+  app.editor.undo(-1);
+  await vi.waitFor(() => expect(message()).toContain('try again'));
+  app.refuse.discard = ['No.'];
+  app.editor.discard();
+  await vi.waitFor(() => expect(message()).toBe('No.'));
+  app.refuse.save = [new Error('Gone')];
+  app.editor.save();
+  await vi.waitFor(() => expect(message()).toBe('Error: Gone'));
+});
+
+it('will say what was left out when its text is gone', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type('!');
+  app.refuse.apply = ['stale'];
+  void app.editor.flush();
+  await Promise.resolve();
+  app.move();
+  await vi.waitFor(() => expect(message()).toContain('“One!” was left out'));
+  main.append('');
+  await wait(5);
+  expect(host()).toBe(null);
+  click(run('Two'));
+  expect(host()).toBe(null);
+});
+
+it('will say what was left out before it was sent', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type('!');
+  void app.editor.flush();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  type('?');
+  clickAt('Two');
+  type('!');
+  app.move();
+  await vi.waitFor(() => expect(message()).toContain('was left out'));
+  await app.editor.flush();
+});
+
+it('will change nothing once its paragraph is gone', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  app.move([[0, 9]]);
+  key('Enter');
+  run('One').dataset.edit = 'next:0:0';
+  await wait(20);
+  expect(app.source()).toBe('One\n');
+});
+
+it('will go on typing before an address as it becomes a link', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type(' https://a.dev');
+  void app.editor.flush();
+  await Promise.resolve();
+  getSelection()!.collapse(run('One').lastChild!, 0);
+  type('x');
+  await app.is('xOne https://a.dev\n\nTwo\n');
+
+  clickAt('Two');
+  type(' https://b.dev');
+  void app.editor.flush();
+  await Promise.resolve();
+  clickAt('One');
+  await app.is('xOne https://a.dev\n\nTwo https://b.dev\n');
+  expect(message()).toBe('');
+});
+
+it('will let go of the text when something else takes the focus', async () => {
+  const app = await both('One\n\nTwo\n');
+  const field = document.body.appendChild(document.createElement('input'));
+
+  clickAt('One');
+  field.focus();
+  await vi.waitFor(() => expect(host()).toBe(null));
+
+  clickAt('One');
+  key('Enter');
+  type('x');
+  input('deleteContentBackward');
+  field.focus();
+  await app.is('One\n\nx\n\nTwo\n');
+  expect(document.activeElement).toBe(field);
+  await vi.waitFor(() => expect(host()).toBe(null));
+  expect(app.editor.active).toBe(true);
+});
+
+it('will keep what is done quickly in order, and in its place', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  select('One');
+  command('b');
+  key('ArrowRight');
+  type('Z');
+  clickAt('Two');
+  type('Y');
+  command('z');
+  type('X');
+  await app.is('**OneZ**\n\nTwoX\n');
+  key('Enter');
+  input('deleteContentBackward');
+  type('Q');
+  key('Escape');
+  input('deleteContentBackward');
+  await app.is('**OneZ**\n\nTwoXQ\n');
+  expect(message()).toBe('');
+});
+
+it('will go on after something queued fails', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  key('Enter');
+  vi.spyOn(Selection.prototype, 'modify').mockImplementationOnce(() => {
+    throw new Error('Not here');
+  });
+  type('ab');
+  input('deleteContentBackward');
+  type('c');
+  await app.is('One\n\nabc\n');
+});
+
+it('will tell spaces it shows from those in the file', async () => {
+  const app = await both('One\u00a0two\n');
+
+  clickAt('One');
+  type('  x ');
+  expect(run('One').textContent).toBe('One\u00a0two \u00a0x\u00a0');
+  type('!');
+  await app.is('One\u00a0two  x !\n');
+});
+
+it('will start a paragraph though the file changed first', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  app.refuse.apply = ['stale', 'stale'];
+  key('Enter');
+  type('x');
+  await app.is('One\n\nx\n\nTwo\n');
+});
+
+it('will delete across what is becoming a link', async () => {
+  const app = await both('One **two** three\n');
+
+  clickAt('One');
+  type('https://a.dev x');
+  select('x', 'tw');
+  input('deleteContentBackward');
+  await app.is('One https://a.dev **o** three\n');
+});
+
+it('will place what an input method wrote though the page was redrawn', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type('ab');
+  void app.editor.flush();
+  fire(host()!, 'compositionstart');
+  await app.is('Oneab\n\nTwo\n');
+  fire(host() ?? document, 'compositionend', { data: '日本' });
+  type('c');
+  await app.is('Oneab日本c\n\nTwo\n');
+
+  fire(document, 'compositionstart');
+  fire(document, 'compositionend', { data: 'x' });
+  key('Enter');
+  fire(host()!, 'compositionstart');
+  fire(host()!, 'compositionend', { data: '語' });
+  await app.is('Oneab日本c\n\n語\n\nTwo\n');
+  fire(host()!, 'compositionstart');
+  fire(host()!, 'compositionend', { data: '' });
+  await app.is('Oneab日本c\n\n語\n\nTwo\n');
+});
+
+it('will take an accent put in by the browser', async () => {
+  const app = await both('One  cafe\u00a0x\n');
+
+  clickAt('One');
+  const node = run('One').lastChild as Text;
+
+  type(' y');
+  node.data = node.data.replace('fe', 'fé');
+  getSelection()!.collapse(node, 9);
+  fire(host()!, 'input');
+  type('!');
+  fire(host()!, 'input');
+  await app.is('One  café!\u00a0x y\n');
+});
+
+it('will go back to the text from the address field', async () => {
+  const app = await both('One two\n');
+
+  clickAt('One', 'wo');
+  command('k');
+  await vi.waitFor(() =>
+    expect(document.activeElement!.nodeName).toBe('INPUT')
+  );
+  clickAt('One');
+  expect(app.editor.linking).toBe(false);
+  expect(document.activeElement).toBe(host());
+  type('!');
+  await app.is('One two!\n');
+});
+
+it('will paste paragraphs as one where there can be no more', async () => {
+  const app = await both('| a | b |\n| - | - |\n| One | Two |\n');
+
+  clickAt('One');
+  fire(host()!, 'paste', { clipboardData: { getData: () => ' x\n\ny' } });
+  await app.is('| a | b |\n| - | - |\n| One x y | Two |\n');
+});
+
+it('will step back where it is not allowed, or has no server', async () => {
+  const app = await both('One\n');
+
+  app.page.emit('vite:ws:disconnect');
+  await vi.waitFor(() => expect(message()).toContain('server is gone'));
+
+  app.close();
+  app.refuse.hello = ['No.'];
+  app.mount();
+  await vi.waitFor(() => expect(app.editor.denied).toBe(true));
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-bar]')).toBe(null)
+  );
+  clickAt('One');
+  expect(host()).toBe(null);
+});
+
+it('will leave the page as it was when taken away', async () => {
+  const app = await both('One <Note>x</Note>\n');
+
+  clickAt('One');
+  type('!');
+  dispatchEvent(new Event('pagehide'));
+  await app.is('One !<Note>x</Note>\n');
+  app.close();
+  expect(main.querySelector('[contenteditable]')).toBe(null);
+});
+
+it('will say what was typed into a paragraph that is gone', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  key('Enter');
+  type('x');
+  key('ArrowLeft');
+  key('Enter');
+  input('deleteContentBackward');
+  fire(host()!, 'paste', { clipboardData: { getData: () => '' } });
+  clickAt('Two');
+  app.move();
+  main.append('');
+  await vi.waitFor(() => expect(message()).toContain('“x” was left out'));
+  expect(app.source()).toBe('One\n\nTwo\n');
+  expect(host()).toBe(null);
+});
+
+it('will say what was typed but not sent when its text is gone', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  type('!');
+  app.move();
+  await vi.waitFor(() => expect(message()).toContain('“One!” was left out'));
+});
+
+it('will not guess where a change goes once the text is divided', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  type(' https://a.dev x');
+  void app.editor.flush();
+  await Promise.resolve();
+  select('dev x');
+  input('deleteContentBackward');
+  await vi.waitFor(() => expect(message()).toContain('was left out'));
+  expect(app.source()).toBe('One https://a.dev x\n');
+});
+
+it('will keep a paragraph empty when nothing visible is put in it', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  key('Enter');
+  await app.is('One\n\n\u200b\u2060\n');
+
+  const node = host()!.firstChild!.lastChild as Text;
+
+  node.data = '\u200b';
+  getSelection()!.collapse(node, 1);
+  fire(host()!, 'input');
+  type('x');
+  await app.is('One\n\nx\n');
+});
+
+it('will hold hot updates while an input method writes', async () => {
+  const app = await both('One\n');
+  const [update] = app.page.listeners('vite:beforeUpdate') as any[];
+
+  clickAt('One');
+  expect(update()).toBe(undefined);
+  fire(host()!, 'compositionstart');
+
+  let isHeld = true;
+
+  void update().then(() => (isHeld = false));
+  await wait();
+  expect(isHeld).toBe(true);
+  type('x');
+  await app.is('Onex\n');
+  expect(isHeld).toBe(false);
+});
+
+it('will keep a space typed as an address before it becomes a link', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type(' https://a.dev');
+  void app.editor.flush();
+  await Promise.resolve();
+  type(' ');
+  await vi.waitFor(() => expect(body()).toContain('>https://a.dev'));
+  type('and');
+  await app.is('One https://a.dev and\n\nTwo\n');
+
+  clickAt('Two');
+  type(' https://b.dev ');
+  void app.editor.flush();
+  await vi.waitFor(() => expect(body()).toContain('>https://b.dev'));
+  type('and');
+  await app.is('One https://a.dev and\n\nTwo https://b.dev and\n');
+});
+
+it('will finish what an input method writes before the text is left', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+
+  const at = host()!;
+
+  fire(at, 'compositionstart');
+  vi.spyOn(at, 'blur').mockImplementationOnce(() =>
+    fire(at, 'compositionend', { data: 'に' })
+  );
+  app.editor.stop();
+  await app.is('Oneに\n');
+  expect(host()).toBe(null);
+});
+
+it('will wait for the page as long as an input method writes', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  vi.useFakeTimers();
+
+  try {
+    app.move([[0, 0]]);
+    fire(host()!, 'compositionstart');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(app.editor['busy']).toBe(1);
+    fire(host()!, 'compositionend', { data: '' });
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(app.editor['busy']).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('will change what it says after typing beside other text', async () => {
+  const app = await both('One **two** three\n\n**a**\n');
+
+  clickAt(' three');
+  type('x');
+  await app.editor.flush();
+  key('Enter');
+  type('y');
+  await app.is('One **two** threex\n\ny\n\n**a**\n');
+
+  clickAt('y');
+  type(' word ');
+  await app.editor.flush();
+  select('word');
+  command('b');
+  await app.is('One **two** threex\n\ny **word**\n\n**a**\n');
+
+  clickAt('a');
+  getSelection()!.collapse(run('a').lastChild!, 0);
+  type(' b');
+  await app.editor.flush();
+  key('Enter');
+  await app.is('One **two** threex\n\ny **word**\n\n**b**\n\n**a**\n');
+  expect(message()).toBe('');
+});
+
+it('will type where the text was clicked while it is redrawn', async () => {
+  const app = await both('One two\n');
+
+  clickAt('One');
+  select('One');
+  command('b');
+  clickAt('One two');
+  type('!');
+  await app.is('**One** two!\n');
+});
+
+it('will go on once told that the page shows a later version', async () => {
+  const app = await both('One\n');
+  const [page] = run('One').dataset.edit!.split(':');
+
+  clickAt('One');
+  app.move([[0, 0]]);
+  expect(app.editor['busy']).toBe(1);
+  app.page.emit('expressive-edit:moved', {
+    from: 'next',
+    to: page,
+    runs: [[0, 0]],
+    blocks: [[0, 0]]
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(app.editor['busy']).toBe(0);
+});

@@ -9,7 +9,9 @@ export default defineConfig({
   outExtensions: () => ({ js: '.js' }),
   entry: {
     index: 'src/index.ts',
-    vite: 'src/vite.ts'
+    vite: 'src/vite.ts',
+    edit: 'src/edit.ts',
+    'edit/client': 'src/edit/client.tsx'
   },
   platform: 'neutral',
   external: [/^node:/, /^virtual:/],
