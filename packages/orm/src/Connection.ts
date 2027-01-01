@@ -2,7 +2,7 @@ import { Model } from '@expressive/mvc';
 
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
-import { Field, match, row, scoped } from './Field';
+import { Field, match, row, scoped, underscore } from './Field';
 import type { Type } from './Type';
 
 declare namespace Connection {
@@ -276,6 +276,24 @@ function tabled(type: Query.Table) {
   return "table" in Object.getPrototypeOf(type);
 }
 
+/** Throws where two classes take one table from their keys or names, by `names`. One set with `static table` may be shared. */
+function apart(names: Iterable<[Query.Table, string]>) {
+  const tables = new Map<string, Query.Table>();
+
+  for (const [type, name] of names) {
+    if (!name || tabled(type))
+      continue;
+
+    const table = (type.schema ? `${type.schema}.` : "") + underscore(name);
+    const other = tables.get(table);
+
+    if (other)
+      throw new Error(`${other.name} and ${type.name} would share table "${table}", each reading the other's rows - their names come to the same one. Bind them by different keys: Connection.new({ User, Person }), or give one \`static table\`.`);
+
+    tables.set(table, type);
+  }
+}
+
 function ambient(type: Query.Table): Connection | undefined {
   const into = latest;
 
@@ -286,6 +304,7 @@ function ambient(type: Query.Table): Connection | undefined {
     into._named(type);
 
   check(into.constructor, type);
+  apart([...into.using, type].filter(type => LISTED.has(type) || !VIEW.of(type)).map(type => [type, NAMED.get(type) ?? type.name]));
   (into.using as Set<Query.Table>).add(type);
   type.connection = into;
 
@@ -495,6 +514,8 @@ abstract class Connection extends Model {
       seen.add(type);
       check(new.target, type);
     }
+
+    apart(entries.map(([key, type]) => [type, Array.isArray(using) ? type.name : key]));
 
     for (const type of seen)
       for (let of = type; !of.hasOwnProperty("table") && VIEW.of(of);) {
