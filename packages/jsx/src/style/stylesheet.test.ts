@@ -465,6 +465,23 @@ describe('Style', () => {
         _primary: { color: 'white', borderColor: 'navy', ':disabled': { borderColor: 'teal' } }
       });
 
+      function refine(shared: string, own: string) {
+        const pack = Kit.use({
+          _button: { zIndex: 1, ':disabled': { [shared]: 1 } },
+          _primary: { zIndex: 2 }
+        } as {});
+
+        const Bar = () => createElement('button', { _primary: true });
+
+        const { classList } = place(createElement(pack(Bar, { _button: { [own]: 0 } } as {}), {})).querySelector('button')!;
+
+        return [...document.styleSheets]
+          .flatMap((sheet) => [...sheet.cssRules])
+          .map(({ cssText }) => /^\.([\w-]+)/.exec(cssText)?.[1] || '')
+          .filter((name) => classList.contains(name))
+          .map((name) => name.replace(/-\d+$/, ''));
+      }
+
       function draw(rules: object, props: object = {}) {
         const Bar = () => createElement('button', { _primary: true, ...props });
 
@@ -489,16 +506,41 @@ describe('Style', () => {
         expect([color, borderColor]).toEqual(['gray', 'teal']);
       });
 
-      it('will keep a condition of the pack under a shorthand it declares', () => {
-        const { borderColor } = draw({ _button: { border: '1px solid red' } }, { disabled: true });
+      it.each([
+        ['borderColor', 'border'],
+        ['borderColor', 'borderTopColor'],
+        ['top', 'inset'],
+        ['rowGap', 'gap'],
+        ['--gap', '--gap']
+      ])('will keep %s in a condition of the pack over %s', (shared, own) => {
+        const order = refine(shared, own);
 
-        expect(borderColor).toBe('silver');
+        expect(order).toEqual(['Kit_button', 'Kit_primary', 'Bar_button', 'Bar_button-disabled']);
+      });
+
+      it.each([
+        ['color', 'order'],
+        ['--gap-lg', '--gap']
+      ])('will leave %s in a condition of the pack below %s', (shared, own) => {
+        const order = refine(shared, own);
+
+        expect(order).toEqual(['Kit_button', 'Kit_button-disabled', 'Kit_primary', 'Bar_button']);
       });
 
       it('will drop a declaration set to false', () => {
         const { color, borderColor } = draw({ _button: { borderColor: false } }, { _primary: false });
 
         expect([color, borderColor]).toEqual(['blue', '']);
+      });
+
+      it('will keep other pack rules in a descendant scope', () => {
+        const Bar = () => createElement('nav', { _bar: true }, createElement('button', { _primary: true }));
+
+        themed(Bar, { _bar: { _button: { order: 2 } } });
+
+        const { color, order } = getComputedStyle(place(createElement(Bar, {})).querySelector('button')!);
+
+        expect([color, order]).toEqual(['white', '2']);
       });
 
       it('will merge repeated calls and a subclass', () => {

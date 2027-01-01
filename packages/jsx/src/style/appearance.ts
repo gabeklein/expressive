@@ -84,6 +84,19 @@ const entered = new WeakSet<object>();
 const rooted = new WeakMap<StyleScope, StyleMap>();
 const LOW = 2 ** 20;
 
+const FAMILIES: Record<string, string> = {
+  align: 'place',
+  bottom: 'inset',
+  column: 'gap',
+  columns: 'gap',
+  justify: 'place',
+  left: 'inset',
+  line: 'font',
+  right: 'inset',
+  row: 'gap',
+  top: 'inset'
+};
+
 function createStyleScope(parent: StyleScope | undefined, value: unknown, label?: string, pack?: Pack, low?: boolean, frame?: Frame): StyleScope | undefined {
   if (!isObject(value)) return parent;
 
@@ -514,9 +527,9 @@ type Body = Pick<Expansion, 'declarations' | 'variants'>;
 /** Keeps what a component leaves alone in a pack's rule below the pack's other rules. */
 function divide(merged: Body, written: Body): [Body, Body] {
   const base = Object.keys(written.declarations);
-  const all = [written, ...written.variants].flatMap(({ declarations }) => Object.keys(declarations));
+  const affected = [written, ...written.variants].flatMap(({ declarations }) => Object.keys(declarations).map(family));
   const isOwn = (key: string) => base.includes(key);
-  const isAffected = (key: string) => all.some((own) => key.startsWith(own) || own.startsWith(key));
+  const isAffected = (key: string) => affected.includes(family(key));
 
   const part = (own: boolean): Body => ({
     declarations: pick(merged.declarations, (key) => isOwn(key) == own),
@@ -531,8 +544,17 @@ function divide(merged: Body, written: Body): [Body, Body] {
   return [part(false), part(true)];
 }
 
+/** Groups a property with any shorthand that may set it, erring towards too many. */
+function family(key: string) {
+  if (key.startsWith('--')) return key;
+
+  const [word] = key.split(/(?=[A-Z])/);
+
+  return FAMILIES[word] || word;
+}
+
 function pick(from: Declaration, when: (key: string) => boolean): Declaration {
-  return Object.fromEntries(Object.entries(from).filter(([key]) => when(key)));
+  return Object.fromEntries(Object.entries(from).filter(([key, value]) => when(key) && isPresent(value)));
 }
 
 function toBlocks({ declarations, variants }: Body, { group, name }: Frame, ordinal: number) {
