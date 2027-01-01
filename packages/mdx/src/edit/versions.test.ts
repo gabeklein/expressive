@@ -80,7 +80,10 @@ it('will keep a change until it is saved', async () => {
   expect(page.status).toEqual({
     page: page.page.id,
     file: 'page.mdx',
-    count: 2,
+    versions: [
+      { label: 'Page opened', time: expect.any(Number) },
+      { label: 'Typing', time: expect.any(Number) }
+    ],
     at: 1,
     saved: 0,
     conflict: false
@@ -103,7 +106,7 @@ it('will take typing without a pause as one change', async () => {
   const page = await open('One.\n\nTwo.\n');
   const count = async (op: Op) => {
     await page.change(op);
-    return page.status.count;
+    return page.status.versions.length;
   };
 
   expect(await count(typing(0, 'One, t'))).toBe(2);
@@ -188,7 +191,7 @@ it('will undo, redo, and drop what was undone on another change', async () => {
   await page.travel(0);
   await page.change(typing(0, 'Uno.'));
   expect(page.source).toBe('Uno.\n\nTwo.\n\nThree.\n');
-  expect(page.status.count).toBe(2);
+  expect(page.status.versions.length).toBe(2);
 });
 
 it('will save without empty paragraphs, and take them out', async () => {
@@ -203,7 +206,7 @@ it('will save without empty paragraphs, and take them out', async () => {
 
   await page.tidy();
   expect(page.source).toBe('One.\n');
-  expect(page.status.count).toBe(1);
+  expect(page.status.versions.length).toBe(1);
 
   await page.change(typing(0, 'Uno.'));
   await page.change(split);
@@ -225,7 +228,7 @@ it('will take out a paragraph that was emptied', async () => {
   await page.change(typing(0, ''));
   await page.tidy();
   expect(page.source).toBe('Two.\n');
-  expect(page.status).toMatchObject({ count: 2, at: 1 });
+  expect(page.status).toMatchObject({ versions: { length: 2 }, at: 1 });
 });
 
 it("will keep an empty paragraph that can't be left out", async () => {
@@ -276,7 +279,11 @@ it('will hold a conflict until the page is discarded or it is gone', async () =>
   await page.wrote('I.\n\nTwo!\n');
   await page.discard();
   expect(page.source).toBe('I.\n\nTwo!\n');
-  expect(page.status).toMatchObject({ conflict: false, count: 4, at: 3 });
+  expect(page.status).toMatchObject({
+    conflict: false,
+    versions: { length: 4 },
+    at: 3
+  });
 });
 
 it('will show a page broken elsewhere, and discard to it', async () => {
@@ -288,7 +295,7 @@ it('will show a page broken elsewhere, and discard to it', async () => {
   await page.travel(0);
   await page.discard();
   expect(page.source).toBe('<Broken\n');
-  expect(page.status).toMatchObject({ count: 2, saved: 1 });
+  expect(page.status).toMatchObject({ versions: { length: 2 }, saved: 1 });
 });
 
 it('will not write over a file it has not read, or outside the project', async () => {
@@ -348,7 +355,11 @@ it('will keep what was undone when the file changes elsewhere', async () => {
   await page.travel(0);
   await page.wrote('One.\n\nDos.\n');
   expect(page.source).toBe('One.\n\nDos.\n');
-  expect(page.status).toMatchObject({ count: 3, at: 2, saved: 2 });
+  expect(page.status).toMatchObject({
+    versions: { length: 3 },
+    at: 2,
+    saved: 2
+  });
   await page.travel(1);
   expect(page.source).toBe('Uno.\n\nTwo.\n');
 });
@@ -372,6 +383,27 @@ it('will not save a file that was deleted', async () => {
   await page.change(typing(0, 'Uno.'));
   rmSync(file);
   await expect(page.save()).rejects.toThrow('page.mdx was deleted');
+});
+
+it('will say what made each version', async () => {
+  const page = await open('One.\n\nTwo.\n');
+  const at = (offset: number) => ({ run: 0, offset });
+
+  await page.change({ type: 'format', from: at(0), to: at(3), tag: 'em' });
+  await page.change({ type: 'join', block: 1 });
+  await page.change({ type: 'split', from: at(1), to: at(1) });
+  await page.wrote('One.\n\nTwo.\n\nThree.\n');
+  await page.discard();
+
+  expect(page.status.versions.map((x) => x.label)).toEqual([
+    'Page opened',
+    'Italic',
+    'Joined paragraphs',
+    'New paragraph',
+    'Discarded'
+  ]);
+  await page.wrote('Four.\n');
+  expect(page.status.versions.at(-1)!.label).toBe('Changed on disk');
 });
 
 it('will not send a page to itself once its file can be read again', async () => {

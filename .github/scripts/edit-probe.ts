@@ -333,6 +333,80 @@ try {
     await isClean();
   });
 
+  const mouse = (type: string, x: number, y: number) => browser.send('Input.dispatchMouseEvent', { type: `mouse${type}`, x, y, button: 'left', buttons: type == 'Released' ? 0 : 1, clickCount: 1 });
+  const middle = (selector: string) => browser.eval(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))([...document.querySelectorAll(${JSON.stringify(selector)})].at(-1).getBoundingClientRect())`);
+  const stops = () => browser.eval(`[...document.querySelectorAll('[data-stop]')].map(x => { const { x: left, width } = x.getBoundingClientRect(); return left + width / 2; })`);
+  const version = () => browser.eval(`document.querySelector('[data-handle]').getAttribute('aria-valuetext').split(',')[0]`);
+
+  await test('timeline: dragging it is undo and redo', async () => {
+    await click('Another, oddly');
+    await end('Another, oddly');
+    await type(' first');
+    await select('first');
+    await press('b');
+    await shows('<strong>first</strong>');
+    const { x, y } = await middle('[data-handle]');
+    const at = await stops();
+    const top = await browser.eval('scrollY');
+    await mouse('Pressed', x, y);
+    for (let step = 0; step <= 20; step++) await mouse('Moved', x + (at.at(-3) - x) * step / 20, y);
+    await until(async () => !(await body()).includes('* 2 first') && !(await body()).includes('<strong>first'));
+    equal(await browser.eval(`document.querySelector('[data-handle]').hasAttribute('data-held')`), true);
+    await until(async () => Math.abs((await middle('[data-handle]')).x - at.at(-3)) < 2);
+    await mouse('Moved', at.at(-2), y);
+    await shows('* 2 first');
+    equal(await version(), 'Typing');
+    await mouse('Moved', at.at(-1), y);
+    await shows('<strong>first</strong>');
+    await mouse('Moved', at.at(-3), y);
+    await mouse('Released', at.at(-3), y);
+    await until(async () => !(await body()).includes('* 2 first') && !(await body()).includes('<strong>first'));
+    equal(await browser.eval('scrollY'), top);
+    equal(await editing(), 'Another, odd');
+    await isClean();
+    await escape();
+  });
+
+  await test('timeline: from the keyboard, keeping its focus', async () => {
+    await browser.eval(`document.querySelector('[data-handle]').focus()`);
+    await key('ArrowRight', 'ArrowRight', 39);
+    await shows('* 2 first');
+    await key('ArrowLeft', 'ArrowLeft', 37);
+    await until(async () => !(await body()).includes('* 2 first'));
+    equal(await browser.eval(`document.activeElement.hasAttribute('data-handle')`), true);
+    await browser.eval('document.activeElement.blur()');
+    await isClean();
+  });
+
+  await test('selecting goes on while the text is redrawn on a slow connection', async () => {
+    await browser.eval(`(() => { const { send } = WebSocket.prototype; window.unslow = () => { WebSocket.prototype.send = send; }; WebSocket.prototype.send = function (data) { setTimeout(() => send.call(this, data), String(data).includes('expressive-edit:ask') ? 400 : 0); }; })()`);
+    await click('Another, oddly');
+    await select('Another');
+    const spot = (text: string) => browser.eval(`(() => { const el = ${RUN('oddly')}, r = document.createRange(), at = el.firstChild.data.indexOf(${JSON.stringify(text)}); r.setStart(el.firstChild, at); r.setEnd(el.firstChild, at + ${text.length}); const b = r.getBoundingClientRect(); return { left: b.left + 1, right: b.right - 1, y: b.top + b.height / 2 }; })()`);
+    const before = await spot('oddly');
+    await press('b');
+    await mouse('Pressed', before.left, before.y);
+    await mouse('Moved', before.left + 12, before.y);
+    await shows('<strong>Another</strong>');
+    await Bun.sleep(200);
+    const after = await spot('oddly');
+    await mouse('Moved', after.right, after.y);
+    await mouse('Released', after.right, after.y);
+    await until(() => browser.eval(`getSelection().toString().length > 0`));
+    const chosen = await browser.eval('getSelection().toString()');
+    if (!'oddly'.endsWith(chosen) && !', oddly'.endsWith(chosen)) throw new Error(`selected ${chosen}`);
+    await type('Q');
+    await until(async () => (await body()).includes('Q spaced'));
+    if (!(await body()).includes('<strong>Another</strong>')) throw new Error('typing took more than was selected');
+    await browser.eval('unslow()');
+    await Bun.sleep(900);
+    await press('z');
+    await press('z');
+    await shows('Another, oddly spaced');
+    await escape();
+    await isClean();
+  });
+
   await test('page never reloaded', async () => equal(await browser.eval('window.kept'), true));
 
   await test('keeps typing while another program edits the file', async () => {

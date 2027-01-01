@@ -98,6 +98,53 @@ export const css = `
 [data-mdx-editor] button[data-primary] { padding: 0 14px; margin-left: 4px; background: var(--tint); color: #fff; font-weight: 600; }
 [data-mdx-editor] button[data-primary]:hover:not(:disabled) { background: color-mix(in srgb, var(--tint) 88%, #000); }
 [data-mdx-editor] button[data-primary]:disabled { background: var(--fill); color: inherit; }
+[data-mdx-editor] [data-track] { position: relative; flex: 1 1 auto; width: 180px; min-width: 60px; height: 32px; margin: 0 14px; touch-action: none; }
+[data-mdx-editor] [data-track] > * { position: absolute; top: 50%; }
+[data-mdx-editor] :is([data-line], [data-past]) { height: 4px; translate: 0 -50%; border-radius: 2px; background: var(--fill); }
+[data-mdx-editor] [data-line] { left: 0; right: 0; }
+[data-mdx-editor] [data-past] { background: var(--tint); }
+[data-mdx-editor] [data-stop] { width: 5px; height: 5px; translate: -50% -50%; border-radius: 50%; background: light-dark(#fff, #d8d8dc); box-shadow: 0 0 0 .5px var(--soft); }
+[data-mdx-editor] [data-stop='undone'] { opacity: .5; }
+[data-mdx-editor] [data-dense] [data-stop]:not([data-stop='saved']) { visibility: hidden; }
+[data-mdx-editor] [data-stop='saved'] { width: 3px; height: 14px; border-radius: 2px; background: light-dark(#1a7f37, #3fb950); box-shadow: none; }
+
+[data-mdx-editor] button[data-handle] {
+  min-width: 0;
+  width: 14px;
+  height: 22px;
+  padding: 0;
+  border-radius: 7px;
+  translate: -50% -50%;
+  background: #fff;
+  box-shadow: 0 0 0 .5px rgb(0 0 0 / 14%), 0 2px 6px rgb(0 0 0 / 26%);
+  cursor: ew-resize;
+  transition: scale .15s;
+}
+
+[data-mdx-editor] button[data-handle]:hover { background: #fff; }
+[data-mdx-editor] button[data-handle]:active { opacity: 1; }
+[data-mdx-editor] [data-handle]::before { content: ''; position: absolute; inset: -5px -7px; }
+[data-mdx-editor] [data-handle][data-held] { scale: 1.12; }
+
+[data-mdx-editor] [data-tip] {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: light-dark(#fff, #3a3a3d);
+  box-shadow: 0 0 0 .5px var(--line), 0 6px 20px rgb(0 0 0 / 20%);
+  color: var(--ink);
+  font-weight: 550;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .12s;
+}
+
+[data-mdx-editor] [data-tip] small { display: block; color: var(--soft); font-size: 11px; font-weight: 400; }
+[data-mdx-editor] :is([data-handle]:hover, [data-handle]:focus-visible, [data-held]) > [data-tip] { opacity: 1; }
+
 [data-mdx-editor] :focus-visible { outline: 2px solid var(--tint); outline-offset: 1px; }
 
 [data-mdx-editor] [data-popover] input {

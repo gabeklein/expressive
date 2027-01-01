@@ -24,8 +24,8 @@ Out: editing a deployed site, JSX text and styles. A package of its own (`@expre
 
 1. Source engine: find prose in a page, rewrite, split and join it.
 2. Editing in the page, as two PRs: the dev server's versions, saving and who may edit; then the page's edit mode, popover, undo and save, with the plugin's export.
-3. Timeline and diff.
-4. Drawn highlights.
+3. Timeline: undo and redo that can be dragged.
+4. Diff, as two PRs: the dev server's comparison of two versions or commits; then the timeline's second handle and the drawn highlights.
 5. A + menu to add blocks and components.
 6. Then, one each: block handles, component props, images, pages in the sidebar.
 
