@@ -8,7 +8,11 @@ export type Ask =
   /** Takes out paragraphs left empty. */
   | { do: 'tidy' }
   | { do: 'save' }
-  | { do: 'discard'; page: string };
+  | { do: 'discard'; page: string }
+  /** Shows two stops of a file as one page, or moves either while it does: the last save and the current version unless given. */
+  | { do: 'compare'; file: string; from?: string; to?: string }
+  /** Shows the page itself again. */
+  | { do: 'close' };
 
 export interface Reply {
   rid: number;
@@ -45,4 +49,30 @@ export interface Status {
   /** The version on disk, or -1 if it is none of these. */
   saved: number;
   conflict: boolean;
+}
+
+/** Something to compare: a commit, a version, or the last save if it is neither. */
+export interface Stop extends Version {
+  id: string;
+  /** A commit's short name. */
+  commit?: string;
+}
+
+/** Two stops of a file, shown as one page. */
+export interface Compared {
+  file: string;
+  /** The page's id while it shows them. */
+  page: string;
+  /** In order of time. */
+  stops: Stop[];
+  from: string;
+  to: string;
+  /** The stop on disk. */
+  saved: string;
+  /** Changes marked in the page. */
+  count: number;
+  /** Nothing differs, even what can't be marked. */
+  same: boolean;
+  /** Why the page still shows what was compared before. */
+  error?: string;
 }
