@@ -341,8 +341,8 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         }
       };
 
-      const handle = async (request: Request) => {
-        const { handler, route, serverFor, verify } = await runtime();
+      const load = async () => {
+        const { bind, handler, route, serverFor, verify } = await runtime();
         const gates = new Map<string, () => Promise<unknown>>();
         const seen = new Set<string>();
 
@@ -361,7 +361,22 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
         const { tree, errors, signatures } = await manifest.build(serverFor, gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports));
 
-        return handler(tree, { dev: true, base, errors, signatures })(request);
+        return { bind, answer: handler(tree, { dev: true, base, errors, signatures }) };
+      };
+
+      const handle = async (request: Request, env?: object) => {
+        let loaded;
+        let from;
+
+        // A reload part way would leave gates and calls on modules apart from the runtime's.
+        do {
+          from = await runner.import(RUNTIME);
+          loaded = await load();
+        } while (from !== (await runner.import(RUNTIME)));
+
+        if (env) loaded.bind(request, env);
+
+        return loaded.answer(request);
       };
 
       Object.assign(globalThis, { [Symbol.for(CALLS)]: handle });
@@ -374,8 +389,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
       if (!main)
         return void server.middlewares.use(toNode(async request => {
-          (await runtime()).bind(request, await bound());
-          return handle(request);
+          return handle(request, await bound());
         }));
 
       const file = main;
