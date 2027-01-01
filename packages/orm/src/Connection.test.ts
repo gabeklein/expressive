@@ -667,6 +667,14 @@ describe("session", () => {
     });
 
     expect(open()).toBe(false);
+
+    vi.resetModules();
+
+    const copy = await import("./memory");
+
+    await copy.Memory.new().session(() => expect(open()).toBe(true));
+    await Memory.new().session(() => expect(open()).toBe(true));
+    expect(open()).toBe(false);
   });
 
   it("will share entities within a session", async () => {

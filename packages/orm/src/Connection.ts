@@ -111,8 +111,10 @@ let sessions: Storage<Sessions> | undefined;
 function sessioned(){
   if (!sessions) {
     const opened = sessions = local<Sessions>("Sessions");
+    const shared = globalThis as { [SESSION]?: () => boolean };
+    const other = shared[SESSION];
 
-    (globalThis as { [SESSION]?: () => boolean })[SESSION] = () => !!opened.getStore();
+    shared[SESSION] = () => !!opened.getStore() || !!other?.();
   }
 
   return sessions;
