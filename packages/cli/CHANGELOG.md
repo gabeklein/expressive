@@ -1,5 +1,11 @@
 # @expressive/cli
 
+## 0.5.2
+
+### Patch Changes
+
+- [#1151](https://github.com/gabeklein/expressive/pull/1151) [`200a522`](https://github.com/gabeklein/expressive/commit/200a522a7b666a1a3ce89559cea10e759a351656) `main` calls a command what its package's `bin` does, in help, usage errors and the `bin` it looks for in a `peer`. A bundler renames classes, so a built `Sync` could be `sync$1` or `t`. Without a `bin` entry for the script, the class still names it.
+
 ## 0.5.1
 
 ### Patch Changes

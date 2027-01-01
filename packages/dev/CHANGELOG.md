@@ -1,5 +1,20 @@
 # @expressive/dev
 
+## 0.11.1
+
+### Patch Changes
+
+- [#1156](https://github.com/gabeklein/expressive/pull/1156) [`c34052c`](https://github.com/gabeklein/expressive/commit/c34052c11d35fe71209baa97f447dc56d858c90a) A statement refused after its session ended no longer ends the server when nobody awaits it. The built Node server, a `server.ts` using its listener, and `expressive dev` log it instead, naming its class and kind on a SQL driver. Awaiting it still rejects, and any other unhandled rejection is left to the runtime, which by default ends the process.
+
+- [#1150](https://github.com/gabeklein/expressive/pull/1150) [`c73ac7b`](https://github.com/gabeklein/expressive/commit/c73ac7b9f9eeeda23dfb34539c8c000e42fdd6a1) In dev, a server file added after another already imports it - or deleted and made again, as an `index.ts` its folder is imported by - is found at once. Calls and routes importing it kept failing with "Failed to load url" until that other file was edited.
+
+  Editing an entity shared with pages no longer logs "already has assigned connection" for the others its connection binds.
+
+- [#1155](https://github.com/gabeklein/expressive/pull/1155) [`07ceb7d`](https://github.com/gabeklein/expressive/commit/07ceb7d3d241f70563a495d4a7b1000e7a25d938) `db.transaction(() => next())` in `handle` or a gate rolls back when a gate, route or call below throws. Its writes were committed before, as the throw reached the transaction as an error reply. The client gets the same reply as before. A query in the transaction after that throws. A thrown `Redirect` still commits, and so does a returned `Response`, whatever its status.
+- Updated dependencies [[`200a522`](https://github.com/gabeklein/expressive/commit/200a522a7b666a1a3ce89559cea10e759a351656), [`07ceb7d`](https://github.com/gabeklein/expressive/commit/07ceb7d3d241f70563a495d4a7b1000e7a25d938)]:
+  - @expressive/cli@0.5.2
+  - @expressive/rpc@0.8.1
+
 ## 0.11.0
 
 ### Minor Changes
