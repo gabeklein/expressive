@@ -11,8 +11,6 @@ export default class Mvc extends Vertical {
     'introduction',
     'getting-started',
     'why-classes',
-    'migrating-from-hooks',
-    'comparisons',
     'playground',
     'guides',
     'api'
@@ -70,12 +68,12 @@ export default class Mvc extends Vertical {
               about: 'What a class gives a component that hooks do not'
             },
             {
-              to: '/mvc/migrating-from-hooks',
+              to: '/react/migrating-from-hooks',
               label: 'Migrating from hooks',
               about: 'One component at a time, side by side'
             },
             {
-              to: '/mvc/comparisons',
+              to: '/react/comparisons',
               label: 'Comparisons',
               about: 'Beside other state libraries, feature by feature'
             }

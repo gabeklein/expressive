@@ -171,3 +171,40 @@ export class PostResult extends Component {
     );
   }
 }
+
+const CITIES = ['Lisbon', 'London', 'Lima', 'Oslo', 'Osaka'];
+
+export class SearchResult extends Component {
+  query = 'Li';
+
+  get found() {
+    return CITIES.filter((city) => city.includes(this.query));
+  }
+
+  render() {
+    const { found, is, query } = this;
+
+    return (
+      <Result of={found.join(', ') || 'None'}>
+        <input
+          _query
+          aria-label="Search"
+          value={query}
+          onInput={(event) => (is.query = event.currentTarget.value)}
+        />
+      </Result>
+    );
+  }
+}
+
+style(SearchResult, ($) => ({
+  _query: {
+    width: 120,
+    padding: [6, 12],
+    font: 'inherit',
+    color: 'inherit',
+    background: $.paper,
+    edge: true,
+    borderRadius: 8
+  }
+}));

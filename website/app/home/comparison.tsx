@@ -12,6 +12,7 @@ export function Comparison({
   ending,
   about,
   of,
+  shaded,
   children
 }: {
   kicker: string;
@@ -21,11 +22,12 @@ export function Comparison({
   about: string;
   /** Sources by name. */
   of: Record<string, Snippet['of']>;
+  shaded?: boolean;
   /** Below the sources. */
   children?: Component.Node;
 }) {
   return (
-    <Section id="comparison">
+    <Section id="comparison" shaded={shaded}>
       <div _head>
         <div _kicker>{kicker}</div>
         <h2>
@@ -62,5 +64,5 @@ export function Aside({ children }: { children?: Component.Node }) {
 }
 
 style(Aside, {
-  _p: { maxWidth: 672, margin: [40, 'auto', 0], textAlign: 'center' }
+  _p: { maxWidth: 672, margin: [40, 'auto', 0], textAlign: 'center', textWrap: 'balance' }
 });

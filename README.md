@@ -147,8 +147,8 @@ All packages are pre-1.0 under one discipline: breaking changes land only in min
 - [Why classes?](https://expressive.dev/mvc/why-classes/)
 - [Design decisions](packages/mvc/skills/expressive-mvc/design.md)
 - [Adopting in an existing React app](https://expressive.dev/llm/adopt.md)
-- [Migrating from hooks](https://expressive.dev/mvc/migrating-from-hooks/)
-- [Comparisons with other state libraries](https://expressive.dev/mvc/comparisons/)
+- [Migrating from hooks](https://expressive.dev/react/migrating-from-hooks/)
+- [Comparisons with other state libraries](https://expressive.dev/react/comparisons/)
 - [Live examples](https://expressive.dev/examples/)
 - [Using Expressive with a coding agent](packages/mvc/skills/expressive-mvc/SKILL.md)
 

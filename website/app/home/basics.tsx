@@ -181,7 +181,7 @@ style(Basics, ($) => ({
     position: 'sticky',
     top: 56,
     zIndex: 20,
-    margin: [0, 'calc(50% - 50vw)', 40],
+    margin: [0, -24, 40],
     padding: [12, 24]
   },
   _stuck: { background: $.paper },
@@ -204,7 +204,12 @@ function View({ about, example, source, title }: Topic) {
 }
 
 style(View, {
-  _head: { maxWidth: 672, margin: [0, 'auto', 40], textAlign: 'center' },
+  _head: {
+    maxWidth: 672,
+    margin: [0, 'auto', 40],
+    textAlign: 'center',
+    _lead: { textWrap: 'balance' }
+  },
   _h3: {
     face: '1.5rem',
     marginBottom: 16,
