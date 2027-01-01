@@ -5,6 +5,7 @@ import { createServer } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
 import type { Platform } from "../platform";
+import { survive } from "../server/survive";
 import { command } from "./plugin";
 
 export interface DevOptions {
@@ -32,6 +33,8 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     plugins: [host, ...added, env(), relay && inspect(), ...(await pickup(root)), { name: "expressive:closed", closeServer: ({ reason }) => void (reason === "close" && close()) }],
     server: listening,
   });
+
+  survive();
 
   const configured = (await host.api!.config()).port;
 
