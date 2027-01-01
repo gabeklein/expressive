@@ -40,6 +40,7 @@ interface Styles {
    * A held rule is neither serialized nor inserted. Omit for a sheet that always opens empty.
    */
   has?(prelude: string): boolean;
+  /** Add a rule at `index`. A `SyntaxError` thrown means the sheet can't parse it - the rule is skipped. */
   insert(rule: string, index: number): void;
   /** Write a pack's root rules (custom property defaults). */
   root(key: object, css: string): void;

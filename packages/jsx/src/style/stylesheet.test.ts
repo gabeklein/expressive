@@ -647,6 +647,17 @@ describe('hashed sheets', () => {
     expect(warn.mock.calls).toEqual([[expect.stringMatching(/^The browser refused the style rule "\.Slider\S*::thum" of Slider, so it does nothing\.$/)]]);
   });
 
+  it('will throw where inserting a rule fails for another reason', () => {
+    const Plain = () => createElement('b', {});
+    const insert = () => { throw new RangeError('bad index') };
+    const host: Host = { ...styled, styles: (target) => ({ ...styled.styles!(target), insert }) };
+    const root = document.implementation.createHTMLDocument().body.appendChild(document.createElement('main'));
+
+    style(Plain, { color: 'red' });
+
+    expect(() => renderWith(createElement(Plain, {}), root, host)).toThrow('bad index');
+  });
+
   it('will not serialize or insert a rule its host already holds', () => {
     const Tint = () => createElement('b', { _wide: true, _tint: true });
 

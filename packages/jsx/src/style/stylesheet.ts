@@ -331,8 +331,9 @@ function emit(block: Block, depth: number, styles: Styles): string {
       try {
         styles.insert(styles.hashed ? `/*${depth},${block.ordinal}*/${rule}` : rule, index);
         positions.splice(index, 0, [depth, block.ordinal]);
-      } catch {
-        if (!/:-\w/.test(pseudo))
+      } catch (error) {
+        if ((error as Error).name != 'SyntaxError') throw error;
+        if (!/[:@]-\w/.test(prelude))
           console.warn(`The browser refused the style rule "${prelude.replace(/\{/g, ' ')}" of ${block.name}, so it does nothing.`);
       }
     }
