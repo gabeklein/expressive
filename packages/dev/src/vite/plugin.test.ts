@@ -3771,6 +3771,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await status("export async function open() {}")).toBe(200);
       expect(await status("export * from '../../lib/plain';")).toBe(200);
       expect(await status("export * from '../../lib/gate';")).toBe(500);
+      expect(await status("export type { default } from '../../lib/gate';")).toBe(500);
       expect(await status("export { default } from '../../lib/gate';")).toBe(403);
       expect(await status("export { missing as default } from '../../lib/gate';")).toBe(500);
     });

@@ -395,11 +395,11 @@ describe("gates", () => {
     expect(await gateOf(source, [])).toMatchObject({ gate: false, problems: [] });
   });
 
-  it("will refuse a namespace as an index's default, and take no type for one", async () => {
+  it("will refuse a namespace or a type as an index's default", async () => {
     for (const source of [`export * as default from "../lib/guard";`, `import * as guard from "../lib/guard"; export { guard as default };`])
       expect(await gateOf(source, ["default"])).toMatchObject({ gate: false, problems: [expect.stringContaining("An index's default is its folder's gate")] });
 
-    expect(await gateOf(`export type { default } from "../lib/guard"; export { type guard } from "../lib/guard";`, ["default"])).toMatchObject({ gate: false, problems: [] });
+    expect(await gateOf(`export type { default } from "../lib/guard"; export { type guard } from "../lib/guard";`, ["default"])).toMatchObject({ gate: false, problems: [expect.stringContaining("as a type alone")] });
   });
 });
 

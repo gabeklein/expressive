@@ -1235,8 +1235,11 @@ describe("a gate from elsewhere", () => {
     export default guard;
   `;
 
-  async function answers(index: string, token?: string) {
-    const root = project({ "lib/guard.ts": LIB, "api/index.ts": index });
+  async function answers(index: string, token?: string, files: Record<string, string> = {}) {
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": index, ...files });
+
+    if (!index) rmSync(join(root, "api/index.ts"));
+
     const { server, post } = await listen(root);
 
     await server.transformRequest("/api/todos.ts");
@@ -1272,15 +1275,38 @@ describe("a gate from elsewhere", () => {
     [`export default undefined;`, "An index's default is its folder's gate"],
     [`export * as default from "../lib/guard";`, "An index's default is its folder's gate"],
     [`export { missing as default } from "../lib/guard";`, "index.ts: its default is its folder's gate, and loaded as neither"],
+    [`export * from "./guard";`, "leaves out its default"],
+    [`export * from "./guard.js";`, "leaves out its default"],
+    [`import { guard } from "../lib/guard"; export = guard;`, "Its exports are CommonJS"],
+    [`module.exports = () => { throw new Error("no"); };`, "Its exports are CommonJS"],
+    [`export { type default } from "../lib/guard";`, "as a type alone"],
+    [`export type { default } from "../lib/guard";`, "as a type alone"],
   ])("will refuse in dev and a build: %s", async (index, problem) => {
-    const { dev, built } = await answers(index, "a");
+    const { dev, built } = await answers(index, "a", { "api/guard.ts": `export { default } from "../lib/guard";` });
 
     expect(dev.status).toBe(500);
     expect(JSON.stringify(dev.body)).toContain(problem);
     await expect(built()).rejects.toThrow(problem);
   });
 
-  it("will leave an export * of a file with no default, or of one in the folder", async () => {
+  it.each(["index.tsx", "index.jsx", "index.js", "index.mts", "index.mjs"])("will gate the folder by its %s", async name => {
+    const shut = await answers("", undefined, { [`api/${name}`]: `export { default } from "../lib/guard";` });
+
+    expect([shut.dev.status, await shut.built()]).toEqual([401, 401]);
+  });
+
+  it.each([
+    [["index.cjs"], "index.cjs reads as the folder's index, but isn't one"],
+    [["Index.mts"], "Index.mts reads as the folder's index, but isn't one"],
+    [["index.js", "index.mts"], "index.js and index.mts are each the folder's index - keep one."],
+  ])("will refuse in dev and a build a folder with %s", async (names, problem) => {
+    const { dev, built } = await answers("", "a", Object.fromEntries(names.map(name => [`api/${name}`, `export { default } from "../lib/guard";`])));
+
+    expect(dev).toMatchObject({ status: 500, body: { stack: expect.stringContaining(problem) } });
+    await expect(built()).rejects.toThrow(problem);
+  });
+
+  it("will leave an export * of a file with no default, or of another folder's index", async () => {
     const root = project({ "lib/plain.ts": `export const plain = 1;`, "api/index.ts": `export * from "../lib/plain"; export * from "./admin"; export * from "pathe"; export * from "../lib/nowhere"; export * from "../api/admin";` });
     const { server, post } = await listen(root);
 

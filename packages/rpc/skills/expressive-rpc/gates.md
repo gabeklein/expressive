@@ -40,7 +40,7 @@ Run before each call in its folder and below, root first. Every Model it activat
     if (reply.status >= 500) await audit(reply.status);
   };
   ```
-- Share a gate by exporting it again: `export { default } from "../lib/guard"`, or an import as the default. `export *` carries no default, and fails where it leaves one out. A gate that loads as no function or class refuses its folder - in a build, the server throws as it starts.
+- Share a gate by exporting it again: `export { default } from "../lib/guard"`, or an import as the default. `export *` carries no default, and fails where it leaves one out, as does a type-only or CommonJS one. One index per folder: `index.ts`, `.tsx`, `.js`, `.jsx`, `.mts` or `.mjs`. A gate that loads as no function or class refuses its folder - in a build, the server throws as it starts.
 
 ## Replying from a gate or route
 

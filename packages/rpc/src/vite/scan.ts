@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
@@ -111,7 +111,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
     if (problem) scan.problems.push(problem);
   }
 
-  scan.problems.push(...(await starred(module, sources, owned)));
+  scan.problems.push(...(await ungated(module, source, sources, owned)));
 
   // Re-exported, it isn't among the module's own - and is checked as it loads, being a gate only then.
   if (!module.exports.has("default") && exportsDefault(module) && (!only || only.has("default"))) await gate(scan, undefined, module, sources, owned, modules);
@@ -236,23 +236,32 @@ const exportsDefault = ({ body, exports }: Module) =>
     node.type === "ExportAllDeclaration" ? node.exportKind !== "type" && !!node.exported && nameOf(node.exported) === "default"
       : node.type === "ExportNamedDeclaration" && node.exportKind !== "type" && node.specifiers.some(spec => spec.exportKind !== "type" && nameOf(spec.exported) === "default"));
 
-/** What is wrong with a gate's module that has none, where an `export *` leaves out the default of a file outside the folder - likely meant as the gate. */
-async function starred(module: Module, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
-  if (!/^(index\.|_)/.test(basename(module.file)) || exportsDefault(module)) return [];
+/** What is wrong with a gate's module that has none, but reads as though it does. */
+async function ungated(module: Module, source: string, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
+  const { file, body } = module;
+  const name = basename(file);
 
-  const beside = (from: string) => INDEX.test(basename(module.file)) && /^\.(\/|$)/.test(from);
-  const found = await Promise.all(stars(module, "*").filter(({ from }) => !beside(from)).map(async ({ from }) => {
-    const file = await sources.resolve(from, module.file);
+  if (!/^(index\.|_)/.test(name) || exportsDefault(module)) return [];
+  if (body.some(node => node.type === "TSExportAssignment") || (!body.some(isModule) && /\bexports\b/.test(source))) return ["Its exports are CommonJS, which gates nothing here - a gate is `export default`."];
 
-    if (!file || !isAbsolute(file) || owned(file) || !existsSync(file)) return [];
+  if (body.some(node => node.type === "ExportNamedDeclaration" && node.specifiers.some(spec => nameOf(spec.exported) === "default")))
+    return ["Its default is exported as a type alone, which gates nothing - drop `type` for a gate."];
 
-    sources.watch?.(file);
+  const found = await Promise.all(stars(module, "*").map(async ({ from }) => {
+    // A path beside the index needs no plugin to resolve it, and is another index's own gate or none.
+    const near = INDEX.test(name) && /^\.(\/|$)/.test(from) ? beside(join(dirname(file), from)) : await sources.resolve(from, file);
 
-    return !exportsDefault(moduleOf(file, sources.read(file))) ? [] : [`\`export * from "${from}"\` leaves out its default, which gates nothing here - for a gate, \`export { default } from "${from}"\`; otherwise name what the module exports.`];
+    if (!near || !isAbsolute(near) || (owned(near) && INDEX.test(basename(near))) || !existsSync(near)) return [];
+
+    sources.watch?.(near);
+
+    return !exportsDefault(moduleOf(near, sources.read(near))) ? [] : [`\`export * from "${from}"\` leaves out its default, which gates nothing here - for a gate, \`export { default } from "${from}"\`; otherwise name what the module exports.`];
   }));
 
   return found.flat();
 }
+
+const beside = (path: string) => ["", ".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"].map(ext => path.replace(ext && /\.[cm]?jsx?$/, "") + ext).find(file => statSync(file, { throwIfNoEntry: false })?.isFile());
 
 function unsupported(node: Statement): string | undefined {
   if (node.type === "ExportAllDeclaration" || (node.type === "ExportNamedDeclaration" && node.source))
