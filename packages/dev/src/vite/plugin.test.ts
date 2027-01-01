@@ -166,6 +166,74 @@ describe("vite host", { timeout: 30_000 }, () => {
     for (const { config } of Object.values(environments)) expect(config.resolve.dedupe).toEqual(["@expressive/web", "@expressive/mvc"]);
   });
 
+  describe("with an app's own @expressive/rpc", () => {
+    const COPY = "node_modules/@expressive/rpc";
+    const RUNS = createRequire(import.meta.url)(join(PACKAGES, "rpc/package.json")).version;
+    const WEB = { alias: (SOURCES.alias as object[]).map((alias, at) => (at ? alias : { ...alias, find: /^@expressive\/(?!rpc$)([^/]+)$/ })) } as InlineConfig["resolve"];
+
+    const copied = (files: Record<string, string>, version = "0.0.1") =>
+      realpathSync(project({ "app/index.tsx": PAGE, [`${COPY}/package.json`]: JSON.stringify({ name: "@expressive/rpc", type: "module", version, exports: "./index.js" }), [`${COPY}/index.js`]: "export const configure = () => {};", ...files }));
+
+    /** Stands in for the package's own copy, unbuilt where these run. */
+    const nested: Plugin = {
+      name: "nested",
+      enforce: "pre",
+      resolveId: (id, importer) => (id === "@expressive/rpc" && importer?.startsWith(PACKAGES) ? join(PACKAGES, "rpc/src/client.ts") : undefined),
+    };
+
+    async function started(root: string) {
+      const server = await serve(root, expressive(), WEB, [nested]);
+      const warn = vi.spyOn(server.config.logger, "warn").mockImplementation(() => {});
+      const taken = async (file: string) => (await server.environments.client.pluginContainer.resolveId("@expressive/rpc", join(root, file)))?.id;
+
+      return { server, warn, taken };
+    }
+
+    it("will give the client the copy its calls go through, and warn of another version once", async () => {
+      const root = copied({});
+      const { taken, warn } = await started(root);
+
+      for (const file of [".expressive/call.ts", "app/index.tsx", "app/session.ts"]) expect(await taken(file)).toBe(join(PACKAGES, "rpc/src/client.ts"));
+
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls[0][0]).toContain(`app/index.tsx imports @expressive/rpc 0.0.1 (${COPY}), but @expressive/web runs on ${RUNS} (`);
+      expect(warn.mock.calls[0][0]).toContain(`The client uses ${RUNS} for both - keep one copy: match the versions`);
+    });
+
+    it("will not warn of a second copy of one version", async () => {
+      const { taken, warn } = await started(copied({}, RUNS));
+
+      expect(await taken("app/session.ts")).toBe(join(PACKAGES, "rpc/src/client.ts"));
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("will read routes which import it", async () => {
+      const { server } = await started(copied({ "app/index.tsx": `import { configure } from "@expressive/rpc"; configure({}); ${PAGE}` }));
+
+      expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain("/app/index.tsx");
+    });
+
+    it("will refuse server code which imports it, but not for types", async () => {
+      const root = copied({
+        "api/broken.ts": 'import { NotFound } from "@expressive/rpc"; export async function find() { throw new NotFound(); }',
+        "api/typed.ts": 'import { sep } from "node:path"; import { type Env } from "@expressive/rpc"; export async function find(env?: Env) { return sep; }',
+      });
+      const { server } = await started(root);
+      const load = (file: string) => server.environments.ssr.transformRequest(join(root, file));
+
+      await expect(load("api/broken.ts")).rejects.toThrow(`api/broken.ts imports @expressive/rpc 0.0.1 (${COPY}), but @expressive/web runs on ${RUNS} (`);
+      await expect(load("api/typed.ts")).resolves.toBeTruthy();
+    });
+
+    it("will fail a build where server code imports it", async () => {
+      const root = copied({ "app/index.tsx": 'import { find } from "../api/broken"; export default () => void find();', "api/broken.ts": 'import { NotFound } from "@expressive/rpc"; export async function find() { throw new NotFound(); }' });
+      const from = { resolve: WEB, logLevel: "silent" as const };
+
+      await build({ ...clientBuild(root, { write: false }), ...from });
+      await expect(build({ ...serverBuild(root, { write: false }), ...from })).rejects.toThrow("On the server each keeps its own request and error classes");
+    });
+  });
+
   it("will share linked Expressive packages between the host and the module runner", async () => {
     const root = project({
       "app/index.tsx": PAGE,
