@@ -1,4 +1,4 @@
-import type { Ask, Moved, Reply, Status } from './protocol';
+import type { Ask, Compared, Moved, Reply, Status } from './protocol';
 
 /** The page's side of Vite's socket. */
 export interface Hot {
@@ -16,6 +16,7 @@ export class Connection {
   listen(on: {
     moved(data: Moved): void;
     status(data: Status): void;
+    compared(data: Compared | null): void;
     lost(): void;
     /** Before a hot update, which waits for what it returns. */
     update(): Promise<void> | undefined;
@@ -28,12 +29,14 @@ export class Connection {
 
     this.hot.on('expressive-edit:moved', moved);
     this.hot.on('expressive-edit:status', on.status);
+    this.hot.on('expressive-edit:compared', on.compared);
     this.hot.on('vite:ws:disconnect', on.lost);
     this.hot.on('vite:beforeUpdate', on.update);
 
     return () => {
       this.hot.off('expressive-edit:moved', moved);
       this.hot.off('expressive-edit:status', on.status);
+      this.hot.off('expressive-edit:compared', on.compared);
       this.hot.off('vite:ws:disconnect', on.lost);
       this.hot.off('vite:beforeUpdate', on.update);
     };

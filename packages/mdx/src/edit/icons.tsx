@@ -33,3 +33,4 @@ export const Redo = () => (
 export const Pencil = () => (
   <Icon d="M5 18.5l1-4L15.5 5a2 2 0 0 1 3 3L9 17.5zM13.5 7l3 3" />
 );
+export const Diff = () => <Icon d="M12 4v9M7.5 8.5h9M7.5 18h9" />;

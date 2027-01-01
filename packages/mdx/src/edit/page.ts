@@ -157,3 +157,14 @@ export function spotAt(runs: HTMLElement[], { offset, after }: Place): Spot {
   const el = runs.at(-1)!;
   return { el, offset: el.textContent!.length };
 }
+
+/** Where the line a spot is on starts, down the window. */
+export function topOf({ el, offset }: Spot) {
+  const range = document.createRange();
+  const node = nodeOf(el);
+
+  range.setStart(node, Math.min(offset, node.textContent!.length));
+
+  const { height, top } = range.getBoundingClientRect();
+  return height ? top : el.getBoundingClientRect().top;
+}

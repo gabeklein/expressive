@@ -21,7 +21,7 @@ const port = await new Promise<number>((done) => {
     server.close(() => done(port));
   });
 });
-const profile = join(HERE, '.chrome');
+const profile = `${HERE}-chrome`;
 const app = Bun.spawn(['node', resolve('packages/web/dist/cli.js'), 'dev'], { cwd: HERE, env: { ...process.env, EDIT_ORIGIN: 'https://edit.example', __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: '.example', PORT: String(port), VITE_CONFIG_NATIVE_IGNORE_WARNING: "true" }, stdout: 'pipe', stderr: 'pipe' });
 const browser = new Browser();
 const read = () => readFileSync(FILE, 'utf8');
@@ -807,7 +807,7 @@ try {
   await app.exited;
   const log = (await new Response(app.stdout).text() + await new Response(app.stderr).text()).trim();
   if (failed && process.env.LOG) console.log('server:', log.slice(-1500));
-  rmSync(HERE, { recursive: true, force: true });
+  for (const x of [HERE, profile]) rmSync(x, { recursive: true, force: true });
 }
 
 console.log(failed ? `${failed} failed` : 'all passed');

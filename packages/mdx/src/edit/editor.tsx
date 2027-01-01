@@ -2,6 +2,7 @@ import { Component } from '@expressive/mvc';
 
 import { BLANK } from './blank';
 import { Connection, type Hot } from './connection';
+import { changesIn, DIFF, Highlighter, selectionIn } from './highlight';
 import type { Op, Point, Tag } from './markdown';
 import {
   all,
@@ -19,11 +20,12 @@ import {
   TAG,
   takeBack,
   textOf,
+  topOf,
   type Place,
   type Spot
 } from './page';
-import type { Ask, Moved, Status } from './protocol';
-import { Enter, isMac, Popover, Tools, TOOLS } from './views';
+import type { Ask, Compared, Moved, Status, Stop } from './protocol';
+import { Changes, Enter, isMac, Popover, Tools, TOOLS } from './views';
 
 const PLACE = 'expressive-edit:bar';
 const MODE = 'expressive-edit:mode';
@@ -49,6 +51,9 @@ interface Draft {
   held?: boolean;
   error?: string;
 }
+
+/** The handles of the timeline: the version shown, and with a diff what it is compared with. */
+export type End = 'from' | 'to';
 
 interface Selected {
   block: string;
@@ -85,10 +90,12 @@ export class Editor extends Component {
   denied = false;
   message = '';
   at?: { x: number; y: number } = recall();
-  /** The version the timeline is on its way to. */
-  goal?: { file: string; at: number } = undefined;
-  /** The file whose timeline is held. */
-  scrubbing?: string = undefined;
+  /** What the page shows two versions of. */
+  compared?: Compared = undefined;
+  /** The stops the timeline is on its way to. */
+  goal?: { file: string; from?: string; to?: string } = undefined;
+  /** Its handle that is held. */
+  scrubbing?: { file: string; end: End } = undefined;
 
   private server!: Connection;
   private selected?: Selected;
@@ -108,10 +115,13 @@ export class Editor extends Component {
   private waiting = new Set<() => void>();
   private pages = '';
   private composing?: Composing;
+  private path = '';
+  private highlighter = new Highlighter(() => this.highlights());
 
   protected new() {
     const events = new AbortController();
     const { signal } = events;
+    const { draw } = this.highlighter;
     const on = (type: string, handler: (event: any) => void) =>
       document.addEventListener(type, handler, { capture: true, signal });
 
@@ -131,7 +141,10 @@ export class Editor extends Component {
     on('dragstart', (event) => {
       if (this.isInside(event.target)) event.preventDefault();
     });
-    on('selectionchange', () => this.track());
+    on('selectionchange', () => {
+      this.track();
+      draw();
+    });
     on('pointerdown', ({ target }) => {
       this.release();
       this.pressing = this.isInside(target);
@@ -139,7 +152,26 @@ export class Editor extends Component {
     });
     for (const type of ['pointerup', 'pointercancel', 'contextmenu'])
       on(type, () => this.release());
-    on('scroll', () => this.float());
+    on('scroll', (event) => {
+      this.float();
+      this.highlighter.scroll(event);
+    });
+    const { navigation } = window as { navigation?: EventTarget };
+
+    navigation?.addEventListener('currententrychange', () => this.checkPath(), {
+      signal
+    });
+    on('transitionend', draw);
+    on('load', draw);
+    addEventListener(
+      'focus',
+      () => {
+        const { compared } = this;
+        if (compared)
+          void this.server.ask({ do: 'compare', file: compared.file });
+      },
+      { signal }
+    );
     addEventListener('resize', () => (this.float(), this.fit()), { signal });
     addEventListener('pagehide', () => void this.flush(), { signal });
 
@@ -151,6 +183,12 @@ export class Editor extends Component {
         const others = this.files.filter((x) => x.file != status.file);
         this.files = [...others, status];
       },
+      compared: (data) => {
+        const isHere = !!data && this.isHere(data);
+
+        if (isHere && !this.compared) this.stop();
+        this.compared = isHere ? data : undefined;
+      },
       lost: () => {
         this.message = "The dev server is gone - what is typed now isn't kept.";
       },
@@ -158,10 +196,17 @@ export class Editor extends Component {
     });
     const observer = new MutationObserver((records) => {
       const isOurs = ({ target }: MutationRecord) =>
-        target instanceof Element && target.closest('[data-mdx-editor]');
+        target instanceof Element &&
+        target.closest('[data-mdx-editor], [data-mdx-highlights]');
 
-      if (!records.every(isOurs)) this.settle();
+      if (records.every(isOurs)) return;
+      this.settle();
+      draw();
     });
+    const resized = new ResizeObserver(draw);
+
+    resized.observe(document.body);
+    void document.fonts.ready.then(draw);
 
     observer.observe(document.body, {
       subtree: true,
@@ -173,6 +218,13 @@ export class Editor extends Component {
 
     this.get(({ isPicked, linking }) => {
       if (isPicked || linking) requestAnimationFrame(() => this.float());
+      draw();
+    });
+    this.get(({ compared }) => {
+      if (compared) this.path ||= location.pathname;
+      else this.path = '';
+
+      requestAnimationFrame(() => this.fit());
     });
 
     if (sessionStorage.getItem(MODE)) this.enter();
@@ -181,6 +233,8 @@ export class Editor extends Component {
     return () => {
       events.abort();
       observer.disconnect();
+      resized.disconnect();
+      this.highlighter.remove();
       unlisten();
       this.composing?.end();
       this.disable();
@@ -286,6 +340,14 @@ export class Editor extends Component {
     return target instanceof Node && !!this.host?.contains(target);
   }
 
+  /** Closes the diff once its page is left, which a router may say only after it shows the next. */
+  private checkPath() {
+    if (!this.path || this.path == location.pathname) return;
+
+    this.path = '';
+    void this.server.ask({ do: 'close' });
+  }
+
   /** Puts typing, the caret and what is editable back after the page renders. */
   private settle() {
     if (this.composing) return;
@@ -300,6 +362,8 @@ export class Editor extends Component {
         this.denied = !!error;
       });
     }
+
+    if (this.path) setTimeout(() => this.checkPath(), PAUSE);
 
     if (this.drafts.size)
       for (const el of all()) {
@@ -391,6 +455,7 @@ export class Editor extends Component {
 
   leave() {
     this.stop();
+    if (this.compared) this.diff();
     this.active = false;
     this.message = '';
     sessionStorage.removeItem(MODE);
@@ -398,10 +463,8 @@ export class Editor extends Component {
     requestAnimationFrame(() => this.fit());
   }
 
-  /** Puts the popover above what is selected, or below it where there is no room. */
-  private float() {
-    const { popover, isPicked } = this;
-    const span = popover && isPicked && this.span();
+  private rangeOf() {
+    const span = this.span();
 
     if (!span) return;
 
@@ -409,6 +472,16 @@ export class Editor extends Component {
 
     range.setStart(nodeOf(span.from.el), span.from.offset);
     range.setEnd(nodeOf(span.to.el), span.to.offset);
+
+    return range;
+  }
+
+  /** Puts the popover above what is selected, or below it where there is no room. */
+  private float() {
+    const { popover, isPicked } = this;
+    const range = popover && isPicked && this.rangeOf();
+
+    if (!range) return;
 
     const { left, top, bottom, width } = range.getBoundingClientRect();
     const { offsetWidth, offsetHeight, style } = popover;
@@ -418,6 +491,30 @@ export class Editor extends Component {
     style.left = `${Math.round(within(middle, offsetWidth, innerWidth))}px`;
     style.top = `${Math.round(isAbove ? top - offsetHeight - 10 : bottom + 10)}px`;
     popover.toggleAttribute('data-below', !isAbove);
+  }
+
+  /** Whether a file that is compared is on this page. */
+  private isHere({ file, page }: Compared) {
+    const now = this.files.find((x) => x.file == file)?.page;
+    const isShown = (x: string) =>
+      x == page || this.server.latestPage(x) == now;
+
+    return this.compared?.file == file || this.pages.split(',').some(isShown);
+  }
+
+  /** What to draw: the selection, also while its link's address has the focus, and what differs. */
+  private highlights() {
+    const selection = getSelection()!;
+    const range = this.linking
+      ? this.rangeOf()
+      : this.active && !selection.isCollapsed
+        ? selection.getRangeAt(0)
+        : undefined;
+
+    return [
+      ...(this.compared ? changesIn(document) : []),
+      ...(range ? selectionIn(range) : [])
+    ];
   }
 
   private fit() {
@@ -522,9 +619,19 @@ export class Editor extends Component {
         : placeOf(runs, { el, offset: el.textContent!.length });
     const focus = isDragged ? placeAt(now.focusNode!, now.focusOffset) : anchor;
 
+    this.enter();
+    this.begin(block, runs, anchor, focus);
+  }
+
+  /** Puts the caret in a block, or selects in it. */
+  private begin(
+    block: string,
+    runs: HTMLElement[],
+    anchor: Place,
+    focus = anchor
+  ) {
     const placed = this.placedIn(runs);
 
-    this.enter();
     this.act(() => {
       this.selected = {
         block: this.server.latest(block, 'blocks'),
@@ -544,6 +651,49 @@ export class Editor extends Component {
       this.host!.focus({ preventScroll: true });
       this.restore();
       this.track();
+    });
+  }
+
+  /** Leaves the diff for the text clicked in it, which stays where it is. */
+  private startFromDiff(el: HTMLElement, { clientX, clientY }: MouseEvent) {
+    const textIn = (runs: HTMLElement[]) =>
+      runs.map((x) => x.textContent!.replaceAll('\u200b', '')).join('');
+    const kept = () => {
+      const blocks = new Map<string, HTMLElement[]>();
+
+      for (const x of all())
+        if (!x.closest('mdx-del, [data-mdx-change=del]')) {
+          const { block } = idOf(x);
+          blocks.set(block, [...(blocks.get(block) ?? []), x]);
+        }
+
+      return [...blocks.values()];
+    };
+    const before = kept();
+    const nth = before.findIndex((runs) => runs.includes(el));
+    const from = before[nth];
+    const point = pointAt(clientX, clientY);
+    const { compared } = this;
+    const isShown =
+      !compared || compared.to == `version ${this.shownFile()!.at}`;
+
+    this.enter();
+    if (!from || !isShown) return this.diff();
+
+    const text = textIn(from);
+    const spot = point ? spotOf(from, ...point, false) : { el, offset: 0 };
+    const { offset } = placeOf(from, spot);
+    const top = topOf(spot);
+
+    this.diff(() => {
+      const runs = kept()[nth];
+
+      if (!runs || textIn(runs) != text) return;
+
+      const now = topOf(spotAt(runs, { offset }));
+
+      scrollBy({ top: now - top, behavior: 'instant' });
+      this.begin(idOf(runs[0]!).block, runs, { offset });
     });
   }
 
@@ -696,7 +846,9 @@ export class Editor extends Component {
     }
 
     this.stop();
-    if (el && (wanted || active)) this.start(el, event);
+    if (!el || !(wanted || active)) return;
+    if (this.isDiff()) this.startFromDiff(el, event);
+    else this.start(el, event);
   }
 
   private press(event: KeyboardEvent) {
@@ -728,7 +880,8 @@ export class Editor extends Component {
     const hasDialog = document.querySelector('dialog[open], [role=dialog]');
 
     if (event.key == 'Escape' && this.active && !hasDialog) {
-      this.leave();
+      if (this.compared) this.diff();
+      else this.leave();
       return true;
     }
 
@@ -1198,10 +1351,10 @@ export class Editor extends Component {
     this.select({ offset: from, after: true }, { offset: to });
   }
 
-  /** The file whose timeline is moving, or of the text being edited, or else of the first there is. */
+  /** The file whose timeline is moving or compared, or of the text being edited, or else of the first there is. */
   shownFile() {
-    const { goal, scrubbing } = this;
-    const file = goal?.file ?? scrubbing;
+    const { compared, goal, scrubbing } = this;
+    const { file } = goal ?? scrubbing ?? compared ?? {};
 
     if (file) return this.files.find((x) => x.file == file);
 
@@ -1212,40 +1365,95 @@ export class Editor extends Component {
     return this.files.find((x) => x.page == id);
   }
 
+  /** What the timeline can go to: the file's versions, and with a diff its commits. */
+  stops(): Stop[] {
+    const { versions } = this.shownFile()!;
+
+    return (
+      this.compared?.stops ??
+      versions.map((x, i) => ({ ...x, id: `version ${i}` }))
+    );
+  }
+
+  /** The stop a handle is at, or on its way to. */
+  indexOf(end: End) {
+    const { compared, goal } = this;
+    const id =
+      goal?.[end] ?? compared?.[end] ?? `version ${this.shownFile()?.at}`;
+    const stops = this.stops();
+    const index = stops.findIndex((x) => x.id == id);
+
+    return index < 0 ? stops.length - 1 : index;
+  }
+
   undo(step: number) {
+    if (this.compared) {
+      const { at } = this.shownFile()!;
+      const id = `version ${at + step}`;
+      const index = this.stops().findIndex((x) => x.id == id);
+
+      return index < 0 ? undefined : this.slide('to', index);
+    }
+
     this.go(({ at, versions, page }) => {
       const to = at + step;
       return versions[to] ? { do: 'travel', page, to } : undefined;
     });
   }
 
-  /** Goes to a version by way of as few others as it can, however fast the timeline is dragged. */
-  slide(to: number) {
-    const { file, at, versions } = this.shownFile()!;
-    const isMoving = !!this.goal;
+  /** Whether the page shows a diff, which after a reload it does before that is told. */
+  private isDiff() {
+    return (
+      !!this.compared || !!document.querySelector(`${DIFF}, [data-mdx-change]`)
+    );
+  }
 
-    to = Math.max(0, Math.min(versions.length - 1, to));
+  /** Shows what changed since the last save, or the page again. */
+  diff(then?: () => void) {
+    const isOpen = this.isDiff();
+    const ask: Ask = isOpen
+      ? { do: 'close' }
+      : { do: 'compare', file: this.shownFile()!.file };
 
-    if (to == (this.goal?.at ?? at)) return;
+    if (!isOpen) this.stop();
+    this.act(() =>
+      this.redraw(async () => {
+        const { error, page } = await this.server.ask(ask);
 
-    this.goal = { file, at: to };
-    if (isMoving) return;
+        if (page) await this.rendered(page);
+        if (!error && then) this.later.unshift(then);
+
+        return error;
+      })
+    );
+  }
+
+  /** Moves a handle to a stop, by way of as few others as it can however fast it is dragged. */
+  slide(end: End, to: number) {
+    const { file } = this.shownFile()!;
+    const { goal } = this;
+    const stops = this.stops();
+    const { id } = stops[Math.max(0, Math.min(stops.length - 1, to))]!;
+
+    if (id == stops[this.indexOf(end)]!.id) return;
+
+    this.goal = { ...goal, file, [end]: id };
+    if (goal) return;
 
     this.act(() =>
       this.redraw(async () => {
         try {
-          for (let at = -1; at != this.goal!.at;) {
-            at = this.goal!.at;
+          for (let sent; sent != this.goal;) {
+            sent = this.goal!;
 
-            const { page, versions } = this.shownFile()!;
-            const { error, page: next } = await this.server.ask({
-              do: 'travel',
-              page,
-              to: Math.min(at, versions.length - 1)
-            });
+            const ask = this.asked(sent);
+
+            if (!ask) return;
+
+            const { error, page } = await this.server.ask(ask);
 
             if (error) return error;
-            await this.rendered(next!);
+            if (page) await this.rendered(page);
           }
         } finally {
           this.goal = undefined;
@@ -1254,14 +1462,32 @@ export class Editor extends Component {
     );
   }
 
-  /** Drags the timeline's handle from anywhere on it. */
+  private asked(goal: NonNullable<Editor['goal']>): Ask | undefined {
+    if (this.compared) return { do: 'compare', ...goal };
+
+    const { page, versions } = this.shownFile()!;
+    const [, to] = /^version (\d+)$/.exec(goal.to ?? '') ?? [];
+
+    if (to)
+      return {
+        do: 'travel',
+        page,
+        to: Math.min(Number(to), versions.length - 1)
+      };
+  }
+
+  /** Drags a handle of the timeline, or the version shown from anywhere on it. */
   scrub(event: PointerEvent) {
     const track = event.currentTarget as HTMLElement;
+    const handle = (event.target as Element).closest<HTMLElement>(
+      '[data-handle]'
+    );
+    const end = (handle?.dataset.handle ?? 'to') as End;
     const move = ({ clientX }: PointerEvent) => {
       const { left, width } = track.getBoundingClientRect();
-      const last = this.shownFile()!.versions.length - 1;
+      const last = this.stops().length - 1;
 
-      this.slide(Math.round(((clientX - left) / width) * last));
+      this.slide(end, Math.round(((clientX - left) / width) * last));
     };
     const drop = () => {
       track.removeEventListener('pointermove', move);
@@ -1274,8 +1500,8 @@ export class Editor extends Component {
     track.setPointerCapture(event.pointerId);
     track.addEventListener('pointermove', move);
     document.addEventListener('lostpointercapture', drop, { once: true });
-    this.scrubbing = this.shownFile()!.file;
-    move(event);
+    this.scrubbing = { file: this.shownFile()!.file, end };
+    if (!handle) move(event);
   }
 
   discard() {
@@ -1293,7 +1519,7 @@ export class Editor extends Component {
         const { error, page } = await this.server.ask(ask);
 
         if (error) return error;
-        await this.rendered(page!);
+        if (page) await this.rendered(page);
       })
     );
   }
@@ -1333,7 +1559,16 @@ export class Editor extends Component {
   }
 
   render() {
-    const { active, at, denied, hasProse, files, message, is: self } = this;
+    const {
+      active,
+      at,
+      compared,
+      denied,
+      hasProse,
+      files,
+      message,
+      is: self
+    } = this;
     const isDirty = files.some((x) => x.at != x.saved);
 
     if (denied || (!hasProse && !active && !isDirty)) return null;
@@ -1361,6 +1596,7 @@ export class Editor extends Component {
           onPointerDown={(event: any) => self.grab(event)}
           onMouseDown={(event: any) => event.preventDefault()}>
           {message ? <p role="status">{message}</p> : null}
+          {active && compared ? <Changes /> : null}
           {active ? <Tools /> : <Enter />}
         </div>
       </div>
