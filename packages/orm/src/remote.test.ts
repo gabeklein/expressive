@@ -1170,6 +1170,57 @@ describe("rules", () => {
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "a" }]);
   })
 
+  it("will run update hooks for an upsert onto a row", async () => {
+    const { db, serve, all, Note } = notes();
+    const locked = new Error("Locked.");
+    const update = vi.fn();
+
+    await db.insert("note", { owner: 1, text: "a" });
+    Note.read = () => true;
+    Note.on({ update });
+
+    for (const rule of [true, mine]) {
+      const ask = (text: string) => serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text }, conflict: { on: ["id"], update: ["text"] } });
+
+      Note.write = () => rule;
+
+      await ask("b");
+      expect(update).toHaveBeenLastCalledWith({ id: 1, owner: 1, text: "a" }, { id: 1, owner: 1, text: "b" });
+
+      update.mockImplementationOnce(() => { throw locked });
+      await expect(ask("c")).rejects.toMatchObject({ code: "failed", cause: locked });
+      await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "b" }]);
+
+      await ask("a");
+    }
+  })
+
+  it("will refuse an upsert whose row is deleted meanwhile, under a rule", async () => {
+    class Note extends Ruled {
+      owner = num();
+      text = str();
+    }
+
+    class Store extends Memory {
+      async insert(...args: Parameters<Memory["insert"]>){
+        const stored = await super.insert(...args);
+
+        if (args[3])
+          await this.remove("note", 1);
+
+        return stored;
+      }
+    }
+
+    const db = Store.new({ Note });
+
+    Note.write = () => mine;
+    await db.insert("note", { owner: 1, text: "a" });
+
+    await expect(Remote.handle(db)({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "b" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toMatchObject({ code: "denied" });
+    await expect(db.select("note", [])).resolves.toEqual([]);
+  })
+
   it("will pass on what a hook throws under a rule", async () => {
     const { db, serve, all, Note } = notes();
     const locked = new Error("Locked.");

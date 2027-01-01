@@ -1,4 +1,4 @@
-import { Connection, tabled } from './Connection';
+import { Connection, merged, tabled } from './Connection';
 import { columns, Field, identify, match as constraints, present } from './Field';
 import type { Builder } from './query/Builder';
 import { evaluate, match, NULL, sort } from './query/evaluate';
@@ -375,10 +375,7 @@ class Memory extends Connection {
     if (!existing)
       row = this._add(name, data);
     else if (conflict!.update) {
-      const assign: Row = { ...conflict!.set };
-
-      for (const column of conflict!.update)
-        assign[column] = data[column] ?? null;
+      const assign: Row = merged(conflict!, data);
 
       Object.assign(existing, assign);
       this._rekey(name, assign);
