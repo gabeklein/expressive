@@ -72,7 +72,7 @@ export const filesOf = (dir: string) =>
  */
 export function highlighted(): Plugin {
   return {
-    name: 'examples:highlight',
+    name: 'site:highlight',
     enforce: 'pre',
     async load(id) {
       const [file, query] = id.split('?');
