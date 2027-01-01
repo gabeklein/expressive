@@ -4,6 +4,7 @@ import { toNode } from "@expressive/rpc/http";
 import type { App, AppOptions } from "../settings";
 import { layered } from "./env";
 import { served } from "./files";
+import { survive } from "./survive";
 
 export { layered } from "./env";
 export { staticFile } from "./files";
@@ -21,6 +22,8 @@ export function local(client: string, files: object, assetsDir = "assets"): Opti
 /** `app` as a Node request listener with the node target's options - it answers every request, an unreadable one with 400. */
 export function listener(app: App, options: Options): (req: IncomingMessage, res: ServerResponse) => void {
   const node = toNode(request => app(request, options()));
+
+  survive();
 
   return (req, res) => node(req, res);
 }

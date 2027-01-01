@@ -105,7 +105,12 @@ const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
 
-const ended = () => new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own. A timer or worker first started inside a session belongs to it - start it at module level.");
+/** On an error refusing a statement, what it was - `@expressive/dev` logs one nobody awaited rather than let it end the server. */
+const REFUSED = Symbol.for("@expressive/orm.refused");
+
+const ended = () => refusal("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own. A timer or worker first started inside a session belongs to it - start it at module level.");
+
+const refusal = (message: string) => Object.assign(new Error(message), { [REFUSED]: "statement" });
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
@@ -393,6 +398,25 @@ function removal(connection: Connection, { deletes }: Builder, statement: Builde
   });
 }
 
+/** `statement` naming its class and kind on an error that refuses it. */
+function naming({ deletes, inserts, tables, updates }: Builder, statement: Builder.Statement): Builder.Statement {
+  const name = (error: any) => {
+    if (error?.[REFUSED]) {
+      const [table] = [...inserts.keys(), ...updates.keys(), ...deletes, ...tables.values()];
+      const kind = inserts.size ? "insert" : updates.size ? "update" : deletes.size ? "delete" : "query";
+
+      error[REFUSED] = [table?.type?.name, kind].filter(Boolean).join(" ");
+    }
+
+    throw error;
+  };
+
+  return Object.assign(Object.create(statement), {
+    all: (params?: unknown[]) => statement.all(params).catch(name),
+    run: (params?: unknown[]) => statement.run(params).catch(name)
+  });
+}
+
 function hook(connection: Connection){
   const { insert, update, remove, prepare } = connection;
 
@@ -449,7 +473,8 @@ function hook(connection: Connection){
       configurable: true,
       writable: true,
       value: (from: Builder) => {
-        const statement = prepare.call(connection, from);
+        const made = prepare.call(connection, from);
+        const statement = typeof from == "object" ? naming(from, made) : made;
 
         return typeof from == "object" && from.deletes.size ? removal(connection, from, statement) : statement;
       }

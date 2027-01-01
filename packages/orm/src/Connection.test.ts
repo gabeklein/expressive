@@ -691,6 +691,46 @@ describe("session", () => {
     }
   }
 
+  it("will name a refused statement's class and kind on its error", async () => {
+    const REFUSED = Symbol.for("@expressive/orm.refused");
+
+    class Prepared extends Clients {
+      prepare(_builder: unknown){
+        const run = async () => {
+          this._lent();
+          throw new Error("other");
+        };
+
+        return { all: run, run, toString: () => "" };
+      }
+    }
+
+    const db = Prepared.new([User]);
+    const table = { type: User };
+    const none = { deletes: new Set(), inserts: new Map(), updates: new Map(), tables: new Map() };
+    const named = async (builder: object) => {
+      const error = await db.prepare({ ...none, ...builder } as any).run().catch(error => error);
+      return error[REFUSED];
+    };
+
+    let late!: Promise<unknown[]>;
+
+    await db.session(async () => {
+      late = new Promise(res => setTimeout(res)).then(() => Promise.all([
+        named({ tables: new Map([[{}, table]]) }),
+        named({ inserts: new Map([[table, new Map()]]) }),
+        named({ updates: new Map([[table, new Map()]]) }),
+        named({ deletes: new Set([table]) }),
+        db.prepare(none as any).all().catch(error => error[REFUSED])
+      ]));
+    }, {});
+
+    expect(await late).toEqual(["User query", "User insert", "User update", "User delete", "query"]);
+    expect(await named({})).toBeUndefined();
+    expect(`${db.prepare("raw")}`).toBe("");
+    await db.close();
+  })
+
   it("will keep its own identity map", async () => {
     const db = Store.new([User]);
     const outer = await User.new({ name: "Gabe" });
