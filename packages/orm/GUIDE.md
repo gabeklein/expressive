@@ -485,7 +485,7 @@ await User.query({ admin: true }, 20, first[19]); // the 20 after that row
 
 `query` takes `where`'s filter and order and gives plain rows: decoded values by property, a relation as its id, frozen. Nothing joins the identity map - it is the read for a response, an export, or more rows than are worth holding as entities. With a filter it needs only the driver's `select`, so it runs on any connection, a forwarding one included.
 
-`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short.
+`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later - one made in a transaction only until that ends. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short.
 
 A query can be narrowed, without selecting:
 
@@ -836,7 +836,7 @@ const ann = await db.transaction(async () => {
 
 On SQLite, PGlite and `Memory`, other statements on the connection wait until it ends, and transactions run one at a time. `pg` runs each on its own client from the pool, side by side. On `Memory` a rollback restores every table and the next id, and subscribers hear of changes once it commits. It needs `AsyncLocalStorage` from `process.getBuiltinModule` - Bun, Node 20.16+ or 22.3+, Deno, and edge runtimes with Node's `async_hooks` - and throws where that is missing, such as React Native, or PGlite or `Memory` in a browser. An [`Engine`](#sqlite-hosts) without interactive transactions refuses `transaction`.
 
-A statement begun in a transaction once `fn` has settled throws, as it would run outside the transaction, past any row security set in it. Await everything inside `fn`. Work meant to outlive the transaction, such as a background task, starts outside it. A timer, queue or worker first started inside belongs to it, so its later statements throw too - start one at module level. [Streams](#sessions) `fn` resolves to are read in the transaction, and a query in one throws once it ended.
+A statement begun in a transaction once `fn` has settled throws, as it would run outside the transaction, past any row security set in it. So does one called inside without `await` and not yet sent by then, and with nothing catching it, that rejection ends a Node process. Await everything inside `fn`. Work meant to outlive the transaction, such as a background task, starts outside it. A timer, queue or worker first started inside belongs to it, so its later statements throw too - start one at module level. [Streams](#sessions) `fn` resolves to are read in the transaction, and a query in one throws once it ended.
 
 ## Sessions
 
