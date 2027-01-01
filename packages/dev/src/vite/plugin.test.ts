@@ -2216,6 +2216,25 @@ describe("vite host", { timeout: 30_000 }, () => {
 
       expect(await status("")).toBe(500);
       expect(await status(files["app/(admin)/_index.ts"])).toBe(403);
+
+      setTimeout(() => writeFileSync(gate, files["app/(admin)/_index.ts"]), 30);
+      expect(await status("export async function save() {}")).toBe(403);
+
+      const again = (source: string, ms: number) => setTimeout(() => writeFileSync(gate, source), ms);
+      const list = async () => (await fetch(new URL("/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" })).status;
+
+      expect(await status("")).toBe(500);
+      writeFileSync(gate, files["app/(admin)/_index.ts"]);
+      expect(await list()).toBe(403);
+
+      rmSync(gate);
+      server.watcher.emit("unlink", gate);
+      again(files["app/(admin)/_index.ts"], 30);
+      expect(await list()).toBe(403);
+
+      rmSync(gate);
+      server.watcher.emit("unlink", gate);
+      expect(await list()).toBe(200);
     });
 
     it("will serve a _ module in a [name] folder at the param's path, its calls and gate reading the params on this, the gates above their own, in dev and a build", async () => {
@@ -3793,6 +3812,14 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await status("export type { default } from '../../lib/gate';")).toBe(500);
       expect(await status("export { default } from '../../lib/gate';")).toBe(403);
       expect(await status("export { missing as default } from '../../lib/gate';")).toBe(500);
+
+      setTimeout(() => writeFileSync(join(root, "api/admin/index.ts"), gate), 30);
+      expect(await status("export async function open() {}")).toBe(403);
+
+      rmSync(join(root, "api/admin/index.ts"));
+      server.watcher.emit("unlink", join(root, "api/admin/index.ts"));
+      setTimeout(() => writeFileSync(join(root, "api/admin/index.ts"), gate), 30);
+      expect((await fetch(new URL("/api/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(403);
     });
 
     it("will refuse in a build a folder whose gate comes from elsewhere as no function, and fail one left out by export *", async () => {

@@ -125,12 +125,23 @@ describe("reload", () => {
     await vi.waitFor(() => expect(logs).toEqual([expect.stringMatching(/^ran again notes.ts with 1 importing it in \d+ms$/)]));
   });
 
-  it("will run a file left empty", async () => {
-    const { load, edit } = await app({ "a.ts": `export const a = 1;` });
+  it("will fail for a file left empty, and keep what it held until it has code", async () => {
+    const counts = `${MVC}class Count extends Model { n = 0; } export const count = Count.new();`;
+    const { load, edit, emit, write, logs } = await app({ "a.ts": counts, "b.ts": "" });
 
-    await load("a.ts");
-    expect(await edit("a.ts", "export const a = 1;", "")).toBe("ran again a.ts in 0ms");
-    expect({ ...(await load("a.ts")) }).toEqual({});
+    const { count } = await load("a.ts");
+
+    count.n = 2;
+    expect({ ...(await load("b.ts")) }).toEqual({});
+    expect(await edit("a.ts", counts, "")).toContain("a.ts changed, and the server's code no longer runs. What it held stays. Error: ");
+    await expect(load("a.ts")).rejects.toThrow("a.ts is empty, and may not be saved yet.");
+    expect(count.get(null)).toBe(false);
+
+    write("a.ts", counts);
+    emit("a.ts");
+    await vi.waitFor(() => expect(logs.at(-1)).toContain("ran again a.ts"));
+    expect((await load("a.ts")).count.n).toBe(2);
+    expect(await edit("a.ts", counts, "export {}")).toBe("ran again a.ts in 0ms");
   });
 
   it("will run an app which has no mvc of its own", async () => {

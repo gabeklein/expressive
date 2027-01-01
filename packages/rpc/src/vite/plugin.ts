@@ -69,6 +69,21 @@ function renewed(last: unknown): unknown {
   return own;
 }
 
+/** Waits until `files` have gone unwritten for 100ms - one still being saved may be gone, or not have its gate yet. */
+async function unwritten(files: string[]) {
+  let last;
+
+  while (true) {
+    const found = files.map(file => statSync(file, { throwIfNoEntry: false }));
+    const now = found.map(stat => `${stat?.mtimeMs} ${stat?.size}`).join();
+
+    if (now === last || !found.some(stat => !stat || Date.now() - stat.mtimeMs < 100)) return;
+
+    last = now;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
 export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options = {}): Plugin {
   const base = path.split("/").filter(Boolean).map(part => "/" + part).join("");
   let root = "";
@@ -350,9 +365,18 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         return { bind, handler, route, scoped, serverFor, verify };
       };
 
+      /** Each folder's gate as last found - for a save that moves or deletes it first. */
+      const gated = new Map<string, string[]>();
+
       const loader = async (pattern: string[]) => {
         try {
+          const key = pattern.join("/");
+
+          await unwritten([...new Set([...(gated.get(key) ?? []), ...indexesAt(pattern).map(name => join(folder, ...pattern, name))])]);
+
           const gate = await gateAt(pattern, resolve);
+
+          gated.set(key, gate ? [gate.file] : []);
           return gate && (async () => {
             const { default: found } = await runner.import(gate.file);
 

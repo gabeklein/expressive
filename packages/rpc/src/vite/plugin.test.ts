@@ -1362,6 +1362,31 @@ describe("a gate from elsewhere", () => {
     expect([dev.status, await built()]).toEqual([200, 200]);
   });
 
+  it("will wait in dev for an index still being saved", async () => {
+    const gate = `export { default } from "../lib/guard";`;
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": gate });
+    const { server, post } = await listen(root);
+
+    await server.transformRequest("/api/todos.ts");
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    const save = (source: string) => {
+      writeFileSync(join(root, "api/index.ts"), source);
+      server.watcher.emit("change", join(root, "api/index.ts"));
+    };
+
+    save("export async function first() {}");
+    setTimeout(() => save(gate), 30);
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    rmSync(join(root, "api/index.ts"));
+    setTimeout(() => save(gate), 30);
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    rmSync(join(root, "api/index.ts"));
+    expect(await post("/todos", "list")).toMatchObject({ status: 200 });
+  });
+
   it("will leave an export * of a file with no default, or of another folder's index", async () => {
     const root = project({ "lib/plain.ts": `export const plain = 1;`, "api/index.ts": `export * from "../lib/plain"; export * from "./admin"; export * from "pathe"; export * from "../lib/nowhere"; export * from "../api/admin";` });
     const { server, post } = await listen(root);
