@@ -10,7 +10,7 @@ Each fact is stated once, where it is used: as an entity, a rule, a call or a fi
 npm install @expressive/web @expressive/mvc @expressive/sql && npm install -D typescript @types/node
 ```
 
-Scripts: `"dev": "expressive dev"`, `"build": "tsc && expressive dev build --no-html"`, `"start": "node dist/server/index.js"` (port from `PORT`). Drop `--no-html` where pages don't wait for a session. `tsconfig.json`: `"jsx": "react-jsx"`, `"jsxImportSource": "@expressive/web"`, `"module": "ESNext"`, `"moduleResolution": "bundler"`, `"strict"`, `"noEmit"`, `"skipLibCheck"`, `"types": ["node"]`, `"include": ["app", "api"]`. No Vite config or `index.html`.
+Scripts: `"dev": "expressive dev"`, `"build": "tsc && expressive dev build --no-html"`, `"start": "node dist/server/index.js"` (port from `PORT`). `--no-html` leaves every page to the browser - drop it to prerender pages that don't wait for a session. `tsconfig.json`: `"jsx": "react-jsx"`, `"jsxImportSource": "@expressive/web"`, `"module": "ESNext"`, `"moduleResolution": "bundler"`, `"strict"`, `"noEmit"`, `"skipLibCheck"`, `"types": ["node"]`, `"include": ["app", "api"]`. No Vite config or `index.html`.
 
 - `app/` is pages. Only names in parentheses are routes: `app/index.tsx` is `/`, `app/(about).tsx` is `/about`, `app/(tool)/[id].tsx` is `/tool/:id`. Any other file there is plain code.
 - `api/` is the server. A page imports from it directly: `async` functions become calls, entity classes query the database, `Error` subclasses stay catchable by class. Nothing else may be imported by a page, types aside.
@@ -76,7 +76,7 @@ export const db = await SQLiteConnection.new({ User, Login, Tool, Loan }, proces
 - Connecting creates the tables. No file name is an in-memory database.
 - A class with neither rule is never served. `read` and `write` return `true`, a filter or a list of filters, and hold for every request however it arrives. Server code ignores them. They are not `async`: what a rule needs, such as the ids of a user's teams, is loaded by the session (`{ team: isIn(Session.get().teams) }`).
 - A filter checks an insert, it does not fill it. Keep a column from pages with `internal`, or from their writes with `{ write: false }`.
-- Fields: `str num bool date json<T> key one many`, options `null`, `unique`, `index`, `{ fallback }`, `{ datatype: 'date' }`. Money is integer cents in `num()`. Declare `id = key()`, or its type is loose.
+- Fields: `str num bool date json<T> key one many`, options `null`, `unique`, `index`, `{ fallback }`, `{ datatype: 'date' }`. `num()` is a 32-bit integer - a fraction or a time in ms throws: money is cents, a time is `date()`. Declare `id = key()`, or its type is loose.
 
 ### Who is asking
 
@@ -511,11 +511,11 @@ export const style = App.use(($) => ({
 - `query` on a Route is the address: a write navigates and Back restores it. `this.go('/tool/3')` moves, `this.reset()` builds the page again.
 - `throw new Redirect('/sign-in')` (from `@expressive/web`) while rendering, in a page's `new()` or from a server call goes there instead. Read the session while rendering where signing out must move the page.
 - `<Link to="/tool/3">` is a link within the app.
-- Events are native: `onInput` for each key, `onChange` when done. `htmlFor`, `className` and `aria-*` as in React.
+- Events are native: `onInput` for each key, `onChange` when done. `value` and `checked` follow state, `<select value>` included. Attributes are DOM property names: `className`, `htmlFor`, `autocomplete`.
 
 **Style**
 - `style(X, map)` sits below `X`. Bare keys style its root, `_ul` every `<ul>` it writes, `_big` elements marked `_big` or `_big={condition}`. They stop at child components, `Link` included: `_a` misses it, so write `<Link _back …>` and style `_back`.
-- Lengths are numbers in px and lists are sequences: `padding: [8, 16]`, `border: [1, 'solid', $.line]`. `':hover'` and `'@media …'` nest. Methods of the `Css` class are your own shorthands, used as keys.
+- Lengths are numbers in px and lists are sequences: `padding: [8, 16]`, `border: [1, 'solid', $.line]`. `':hover'` and `'@media …'` nest - any other selector key (`'& input'`) throws when rendered, so nest `_input`. Methods of the `Css` class are your own shorthands, used as keys (`row: 12`), never called on `$`.
 - A value that changes per render goes in the `style` prop.
 
 ## Check it
