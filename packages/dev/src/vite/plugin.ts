@@ -26,7 +26,7 @@ import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import hot from "@expressive/dom/vite";
-import { hotRunner, resaved, SERVER_HOT, serverHot, type HotRunner } from "./hot";
+import { hotRunner, resaved, SERVER_HOT, serverHot, stampOf, unwritten, type HotRunner } from "./hot";
 import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
@@ -38,6 +38,7 @@ const APP = "app.ts";
 const FETCH_MODULE = "fetch.ts";
 const NODE = "node.ts";
 const LOCAL = "local.ts";
+const FOLDER = /\/index\.[^/]+$/;
 const BUILT = /^(.+)\/(fetch|node)$/;
 const UNBUILT = " is the built server app";
 
@@ -275,17 +276,16 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
   const ownsApi = (file: string) => !!apiRoute(file);
 
-  const scans = new Map<string, { read: Map<string, number | undefined>; scan: Promise<RouteScan> }>();
+  const scans = new Map<string, { read: Map<string, string | undefined>; scan: Promise<RouteScan> }>();
   const bases = new Set<string>();
-  const editedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
   const cached = (file: string, sources: Sources, scan: (source: string, sources: Sources) => Promise<RouteScan>) => {
     let known = scans.get(file);
 
-    if (!known || [...known.read].some(([file, at]) => editedAt(file) !== at)) {
-      const read = new Map([[file, editedAt(file)]]);
+    if (!known || [...known.read].some(([file, at]) => stampOf(file) !== at)) {
+      const read = new Map([[file, stampOf(file)]]);
       const watch = (file: string) => {
-        read.set(file, editedAt(file));
+        read.set(file, stampOf(file));
         bases.add(normalizePath(file));
       };
 
@@ -1120,7 +1120,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, ownsApi);
 
           if (!problems.length) into.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors, remotes: standing(apiPath(route), remotes) });
-          else if (/\/index\.[^/]+$/.test(route.file)) return { ...route, problem: `${route.name}: ${problems.join(" ")}` };
+          else if (FOLDER.test(route.file)) return { ...route, problem: `${route.name}: ${problems.join(" ")}` };
         } catch (error) {
           server.config.logger.error(`${route.name}: ${error}`);
         }
@@ -1159,22 +1159,47 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         }))];
       };
 
+      /** Those of the last table - for a save that moves or deletes one first. */
+      let indexes: string[] = [];
+
+      const tabled = () => {
+        const found = () => apiScanned().routes.filter(({ file }) => FOLDER.test(file)).map(({ file }) => file);
+
+        return unwritten([...new Set([...indexes, ...found()])])
+          .then(() => {
+            apiScan = undefined;
+            indexes = found();
+            return tableOf(apiFiles()!.routes);
+          })
+          .catch(error => {
+            table = undefined;
+            throw error;
+          });
+      };
+
       const routing: Api = {
         prefix: apiPrefix,
-        routes: () => (table ??= tableOf(apiFiles()!.routes)),
+        routes: () => (table ??= tabled()),
       };
 
       type ServerTable = { routes: ApiRoute[]; broken: ServerModule[]; paths: Map<string, string[][]> };
 
       let serverTable: Promise<ServerTable> | undefined;
       let lastTable: ServerTable | undefined;
+      let serverFound: string[] = [];
 
       /**
        * The `_` modules that serve as routes; those that break the rules serve nothing, each a gate refusing every call at or below it.
        * `paths` are each module's call paths - scanned, else read from its text with those `last` knew - which tell a call from any other POST.
        */
       const serverTableOf = async (last = new Map<string, string[][]>()): Promise<ServerTable> => {
+        await unwritten([...new Set([...serverFound, ...(await serverList()).map(({ file }) => file)])]);
+        serverListing = undefined;
+
         const checked = await serverChecked(sources);
+
+        serverFound = checked.map(({ file }) => file);
+
         const scanned = new Exposure();
         const paths = new Map<string, string[][]>();
 

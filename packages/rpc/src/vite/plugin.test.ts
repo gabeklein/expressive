@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1271,6 +1271,7 @@ describe("a gate from elsewhere", () => {
   });
 
   it.each([
+    ["\n", "It is empty"],
     [`export * from "../lib/guard";`, 'leaves out its default'],
     [`export default undefined;`, "An index's default is its folder's gate"],
     [`export * as default from "../lib/guard";`, "An index's default is its folder's gate"],
@@ -1359,6 +1360,50 @@ describe("a gate from elsewhere", () => {
     const { dev, built } = await answers(index);
 
     expect([dev.status, await built()]).toEqual([200, 200]);
+  });
+
+  it("will not wait in dev for an index dated ahead", async () => {
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": `export { default } from "../lib/guard";` });
+    const { server, post } = await listen(root);
+    const ahead = new Date(Date.now() + 3_600_000);
+
+    utimesSync(join(root, "api/index.ts"), ahead, ahead);
+    await server.transformRequest("/api/todos.ts");
+    await post("/todos", "list");
+
+    const waits = vi.spyOn(globalThis, "setTimeout");
+
+    await post("/todos", "list");
+
+    const waited = waits.mock.calls.filter(([, ms]) => ms === 100);
+
+    waits.mockRestore();
+    expect(waited).toEqual([]);
+  });
+
+  it("will wait in dev for an index still being saved", async () => {
+    const gate = `export { default } from "../lib/guard";`;
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": gate });
+    const { server, post } = await listen(root);
+
+    await server.transformRequest("/api/todos.ts");
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    const save = (source: string) => {
+      writeFileSync(join(root, "api/index.ts"), source);
+      server.watcher.emit("change", join(root, "api/index.ts"));
+    };
+
+    save("export async function first() {}");
+    setTimeout(() => save(gate), 30);
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    rmSync(join(root, "api/index.ts"));
+    setTimeout(() => save(gate), 30);
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    rmSync(join(root, "api/index.ts"));
+    expect(await post("/todos", "list")).toMatchObject({ status: 200 });
   });
 
   it("will leave an export * of a file with no default, or of another folder's index", async () => {

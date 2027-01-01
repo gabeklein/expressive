@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { styleText, types } from "node:util";
@@ -58,20 +59,45 @@ export interface HotRunner {
   close(): Promise<void>;
 }
 
+/** Tells one version of a file from the next. */
+export function stampOf(file: string) {
+  const stat = statSync(file, { throwIfNoEntry: false });
+
+  return stat && `${stat.mtimeMs} ${stat.size}`;
+}
+
+/** Waits until `files` have gone unwritten for 100ms, as one still being saved may be gone, or lack its gate. */
+export async function unwritten(files: string[]) {
+  const young = (file: string) => {
+    const found = statSync(file, { throwIfNoEntry: false });
+
+    return !found || Math.abs(Date.now() - found.mtimeMs) < 100;
+  };
+  let last;
+
+  while (files.some(young)) {
+    const now = files.map(stampOf).join();
+
+    if (now === last) break;
+
+    last = now;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
 /** Has a save within 50ms of the last seen, as by a formatter run on save - the watcher drops that one. */
 export function resaved({ watcher }: ViteDevServer) {
   const checks = new Map<string, NodeJS.Timeout>();
-  const saved = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
   watcher.on("change", file => {
-    const reported = saved(file);
+    const reported = stampOf(file);
 
     const check = (last = reported) => {
       clearTimeout(checks.get(file));
       checks.set(
         file,
         setTimeout(() => {
-          const now = saved(file);
+          const now = stampOf(file);
 
           checks.delete(file);
 
@@ -84,6 +110,17 @@ export function resaved({ watcher }: ViteDevServer) {
 
     check();
   });
+}
+
+/** A file's size, once it has text or has gone 100ms without - a save empties it before writing it. */
+async function written(file: string) {
+  for (let n = 0; ; n++) {
+    const found = await stat(file).catch(() => undefined);
+
+    if (!found?.isFile() || found.size || n == 10 || Math.abs(Date.now() - found.mtimeMs) >= 100) return found?.size;
+
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
 }
 
 /** Loads the copy of mvc the app's modules do, or else this package's. */
@@ -796,6 +833,8 @@ const makes = (type: Node): Node[] => [type.superClass, ...type.decorators, ...t
  * With it goes what tells whether its fields changed: the source of all they use in the module, and the values they import.
  */
 export function serverHot(): Plugin {
+  const full = new Set<string>();
+
   return {
     name: SERVER_HOT,
     apply: "serve",
@@ -805,7 +844,16 @@ export function serverHot(): Plugin {
       for (const plugin of plugins) if (/^@expressive\/\w+:hot$/.test(plugin.name)) plugin.applyToEnvironment = ({ config }) => config.consumer === "client";
     },
     resolveId: id => (id === ENTRY || id === FALLBACK ? id : undefined),
-    load: id => (id === ENTRY || id === FALLBACK ? `import * as mvc from "@expressive/mvc";import * as hot from "@expressive/mvc/hot";export { mvc, hot };` : undefined),
+    async load(id) {
+      if (id === ENTRY || id === FALLBACK) return `import * as mvc from "@expressive/mvc";import * as hot from "@expressive/mvc/hot";export { mvc, hot };`;
+
+      const file = id.split("?")[0];
+      const size = await written(file);
+
+      if (!/\.[cm]?[jt]sx?$/.test(file)) return;
+      if (size) full.add(file);
+      else if (size === 0 && full.has(file)) throw new Error(`${file} is empty, and may not be saved yet. To leave it with no code, write \`export {}\`.`);
+    },
     transform(code, id) {
       if (!/\.[cm]?[jt]sx?$/.test(id.split("?")[0]) || id.includes("/node_modules/")) return;
 
