@@ -175,7 +175,7 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
 
         const output = attempt(factory);
 
-        if (owned) config.get = argument !== false;
+        if (owned) config.get = argument === false ? false : undefined;
 
         function assign(next: any, silent?: boolean) {
           if (typeof argument == 'function') subject[key] = next;
