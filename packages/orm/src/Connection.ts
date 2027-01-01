@@ -110,7 +110,7 @@ let context: Storage<Scope> | undefined;
 let sessions: Storage<Sessions> | undefined;
 
 type Source = { next(): Promise<{ done: boolean; value?: any }>; stop(reason?: unknown): Promise<void> };
-type Reader = (body: ReadableStream) => Source;
+type Reader = (from: Response | ReadableStream) => Source | undefined;
 
 /** The sessions' storage - also gives `@expressive/rpc` and `/dev`, through a shared symbol, how to read a reply's body inside one holding a client. */
 function sessioned(){
@@ -119,7 +119,7 @@ function sessioned(){
     const shared = globalThis as { [SESSION]?: () => Reader | undefined };
     const other = shared[SESSION];
 
-    shared[SESSION] = () => Array.from(opened.getStore()?.values() || []).some(({ lease }) => lease) ? reading : other?.();
+    shared[SESSION] = () => Array.from(opened.getStore()?.values() || []).some(({ lease }) => lease) ? sourced : other?.();
   }
 
   return sessions;
@@ -157,10 +157,13 @@ function reading(body: ReadableStream): Source {
     next: () => new Promise((resolve, reject) => {
       finish = () => resolve({ done: true });
       reader.read(new Uint8Array(size)).then(result => {
-        if (result.value?.byteLength === size)
+        const length = result.value?.byteLength;
+        const small = length && length < size / 4;
+
+        if (length === size)
           size = Math.min(size * 2, MAX_READ);
 
-        resolve(result);
+        resolve(small ? { done: false, value: result.value!.slice() } : result);
       }, reject);
     }),
     stop: reason => reader.cancel(reason)
@@ -168,10 +171,23 @@ function reading(body: ReadableStream): Source {
 }
 
 /**
- * What a session given a client resolves to - a stream in it is read in that session, and so refused once it ended.
+ * Reads a stream, or the body of a `Response` - unless it has none free to read, or is a fetched one. That has a `url`, and runs none of the app's code.
  *
- * A fetched `Response`, which has a `url`, runs none of the app's code as it is read.
+ * Save a Bun `HTMLRewriter`'s, whose handlers run in no session however its body is read.
  */
+function sourced(from: Response | ReadableStream): Source | undefined {
+  const reply = from instanceof Response ? from : undefined;
+
+  if (reply && (reply.bodyUsed || reply.url))
+    return;
+
+  const body = reply ? reply.body : from as ReadableStream;
+
+  if (body && !body.locked)
+    return reading(body);
+}
+
+/** What a session given a client resolves to - a stream in it is read in that session, and so refused once it ended. */
 function carried<T>(result: T, within: <R>(run: () => R) => R): T {
   if (Object.prototype.toString.call(result) == "[object AsyncGenerator]") {
     const generator = result as any;
@@ -184,13 +200,12 @@ function carried<T>(result: T, within: <R>(run: () => R) => R): T {
     return result;
   }
 
-  const reply = result instanceof Response && !result.url && !(BOUND in result) ? result : undefined;
-  const body = reply ? reply.body : result;
+  const reply = result instanceof Response && result;
+  const source = (reply ? !(BOUND in reply) : result instanceof ReadableStream) && sourced(result as Response | ReadableStream);
 
-  if (!(body instanceof ReadableStream) || body.locked || reply?.bodyUsed)
+  if (!source)
     return result;
 
-  const source = reading(body);
   const stream = new ReadableStream({
     async pull(controller) {
       const { done, value } = await within(source.next);

@@ -1198,8 +1198,10 @@ describe("layer", () => {
     describe("in a database session", () => {
       const SESSION = Symbol.for("@expressive/orm.session");
       const flags = globalThis as { [SESSION]?: () => unknown };
-      const read = (body: ReadableStream) => {
-        const reader = body.getReader();
+      const read = (reply: Response) => {
+        if (reply.url) return;
+
+        const reader = reply.body!.getReader();
         return { next: () => reader.read(), stop: (reason?: unknown) => reader.cancel(reason) };
       };
 

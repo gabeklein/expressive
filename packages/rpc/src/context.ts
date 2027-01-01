@@ -426,14 +426,18 @@ const SESSION = Symbol.for("@expressive/orm.session");
 /**
  * `reply` - in a database session with a client, a body of the app's own read in that session, and in this scope.
  *
- * A fetched `Response`, which has a `url`, runs none of the app's code as it is read.
+ * Left as it is where the session has no need to read it, as with a fetched one.
  */
 function sending(reply: Response, frame: Frame): Response {
-  const read = (globalThis as { [SESSION]?: () => ((body: ReadableStream) => Source) | undefined })[SESSION]?.();
+  const read = (globalThis as { [SESSION]?: () => ((reply: Response) => Source | undefined) | undefined })[SESSION]?.();
 
-  if (!read || reply.url || RULED.has(reply) || !reply.body || TRACKED.has(reply.body)) return reply;
+  if (!read || RULED.has(reply) || !reply.body || TRACKED.has(reply.body)) return reply;
 
-  const stream = track(read(reply.body), frame);
+  const source = read(reply);
+
+  if (!source) return reply;
+
+  const stream = track(source, frame);
 
   TRACKED.set(stream, undefined);
   return new Response(stream, reply);

@@ -767,6 +767,10 @@ describe("session", () => {
 
       expect([bytes.length, bytes.every(byte => byte === 7)]).toEqual([size, true]);
 
+      const small = await db.session(() => pulled("bytes"), {});
+
+      expect((await small.getReader().read()).value.buffer.byteLength).toBe(1);
+
       const asked: number[] = [];
       let left = 8;
 
