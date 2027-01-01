@@ -214,7 +214,7 @@ Param changes do not remount: like `query`, `match` updates reactively and the p
 | `query`              | `map.Insert<string,string>` | Canonical query state - a reactive map (see below).                      |
 | `hash`               | `string`                    | Opaque fragment: `''` or a leading-`#` string. Assigning navigates.      |
 | `url`                | `string`                    | Full path + query + fragment, canonically serialized. Assigning navigates. |
-| `go(to, replace?)`   | -                           | Navigate to an absolute path - relative ones go through a Route; `replace` overwrites the current entry. A number moves by that many history entries. |
+| `go(to, replace?)`   | -                           | Navigate to an absolute path - relative ones go through a Route; `replace` overwrites the current entry, or a push still on its way. A number moves by that many history entries. |
 | `back()`             | -                           | Move back one history entry.                                             |
 
 ```tsx
