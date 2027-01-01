@@ -11,7 +11,7 @@ export function Brand() {
   return (
     <Link to="/">
       <Logo />
-      Expressive MVC
+      Expressive
     </Link>
   );
 }

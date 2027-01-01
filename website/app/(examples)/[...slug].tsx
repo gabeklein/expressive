@@ -50,10 +50,10 @@ export default class Example extends Route {
     return (
       files && (
         <article>
-          <title>{`${title} Example - Expressive MVC`}</title>
+          <title>{`${title} Example - Expressive`}</title>
           <meta
             name="description"
-            content={`${title} built with Expressive MVC - class-based reactive state for React, full source beside the running program.`}
+            content={`${title} built with Expressive, a framework made of classes - full source beside the running program.`}
           />
           <h1>{title}</h1>
           <Panes min={120} direction={stacked ? 'column' : 'row'}>
