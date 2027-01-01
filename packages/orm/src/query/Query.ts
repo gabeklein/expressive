@@ -20,7 +20,7 @@ declare namespace Query {
   };
 
   type Members<T> = {
-    [K in keyof T]-?: Stored<T[K]> extends true ? K : never
+    [K in keyof T]-?: Stored<T, K> extends true ? K : never
   }[keyof T];
 
   type Keys<T> = Exclude<Members<T>, Exclude<keyof Type, "id">>;

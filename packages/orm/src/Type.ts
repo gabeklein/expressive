@@ -11,22 +11,30 @@ import { given, held, narrow, type Order, type Source } from './list';
 import type { Many } from './many';
 import { buildConstraints, desc, distinct, equal, ordered, orders, Where, whole, within } from './where';
 
-export type Stored<V> =
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+
+/** Whether `K` can be assigned. Reads no property's type, as one may lead back to a class still being declared. */
+type Settable<T, K extends keyof T> = Same<Pick<{ [P in keyof T]-?: 0 }, K>, { -readonly [P in K]-?: 0 }>;
+
+/** Whether `K` may be a column - not a method, a list or a getter. */
+export type Stored<T, K extends keyof T> = Settable<T, K> extends true ? Storable<T[K]> : false;
+
+type Storable<V> =
   unknown extends V ? true :
   V extends Type.Class | Many<any, any> | ((...args: any[]) => any) ? false :
   NonNullable<V> extends string | number | bigint | boolean | Date | Type ? true :
   "~object" extends keyof NonNullable<V> ? true : false;
 
 type Own<T extends Type> = {
-  [K in Exclude<keyof T, keyof Type>]-?: Stored<T[K]> extends true ? K : never
+  [K in Exclude<keyof T, keyof Type>]-?: Stored<T, K> extends true ? K : never
 }[Exclude<keyof T, keyof Type>];
 
 type Compat<T extends Type> = {
-  [K in Exclude<keyof T, keyof Type> as Stored<T[K]> extends true ? K : never]?: T[K];
+  [K in Exclude<keyof T, keyof Type> as Stored<T, K> extends true ? K : never]?: T[K];
 }
 
 type Update<T extends Type> = {
-  [K in Exclude<keyof T, keyof Type>]?: Fixes<T[K]> extends true ? never : Inserts<T[K]> | Clears<T[K]>
+  [K in Exclude<keyof T, keyof Type> as Settable<T, K> extends true ? K : never]?: Fixes<T[K]> extends true ? never : Inserts<T[K]> | Clears<T[K]>
 }
 
 type Fields<T extends Type> = Own<T> | "id";
@@ -35,7 +43,7 @@ type Column<T> = T extends Type ? T["id"] : T;
 
 /** A row as statics resolve it - frozen, decoded by property, a relation as its id. */
 type Columns<T extends Type> = Pick<T, "id"> & {
-  [K in Exclude<keyof T, keyof Type> as Stored<T[K]> extends true ? K : never]: Column<T[K]>;
+  [K in Exclude<keyof T, keyof Type> as Stored<T, K> extends true ? K : never]: Column<T[K]>;
 }
 
 type Clears<T> = undefined extends T ? null : never;
@@ -191,7 +199,7 @@ declare namespace Type {
    * A relation takes an entity, an id, or an object of the related fields to match.
    */
   type Filter<T extends {}> = {
-    [K in Exclude<keyof T, Exclude<keyof Type, "id">>]?: Conds<Matches<T[K]>>;
+    [K in Exclude<keyof T, Exclude<keyof Type, "id">> as Settable<T, K> extends true ? K : never]?: Conds<Matches<T[K]>>;
   };
 
   /**
@@ -779,7 +787,7 @@ abstract class Type extends Model {
     if (typeof handler == "function" || !HOOKS.some(key => key in handler))
       return stop;
 
-    const entry = { type: this, handler };
+    const entry = { type: this as Type.Class, handler: handler as Type.On<any> };
 
     REGISTERED.add(entry);
 
