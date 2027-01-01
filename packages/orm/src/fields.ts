@@ -94,8 +94,12 @@ function field<T, F extends Field = Field>(
       const field = create(key, type);
 
       for (const other of fields.values())
-        if (other.column === field.column && !other.parts && !field.parts)
-          throw new Error(`${type.name}.${other.key} and ${type.name}.${key} both use column ${field.column}.`);
+        if (other.column === field.column && !other.parts && !field.parts) {
+          const relation = [other, field].filter(field => "entity" in field);
+          const hint = relation.length == 1 ? ` Read the id of ${relation[0].key} as columns.${relation[0].key}.` : "";
+
+          throw new Error(`${type.name}.${other.key} and ${type.name}.${key} both use column ${field.column}.${hint}`);
+        }
         else if (RECENT in other && RECENT in field)
           throw new Error(`${type.name}.${other.key} and ${type.name}.${key} are both created() - a class orders by one.`);
 

@@ -5,7 +5,7 @@ import type { Connection } from './Connection';
 import { Memory } from './memory';
 import { lazy, one } from './one';
 import { Type } from './Type';
-import { date, key, str } from './fields';
+import { date, key, num, str } from './fields';
 import { many } from './many';
 import { asc, desc, equal, isIn, notEqual, notIn } from './where';
 
@@ -928,7 +928,18 @@ describe("config", () => {
       writer = one(User, { column: "author_id" });
     }
 
-    expect(() => Post.fields).toThrow("Post.author and Post.writer both use column author_id.");
+    expect(() => Post.fields).toThrow(/^Post.author and Post.writer both use column author_id.$/);
+  })
+
+  it("will say how to read an id given a field of its own", () => {
+    class User extends connect() {}
+
+    class Post extends connect() {
+      authorId = num();
+      author = one(User);
+    }
+
+    expect(() => Post.fields).toThrow("Post.authorId and Post.author both use column author_id. Read the id of author as columns.author.");
   })
 
   it("will record referential actions", () => {
