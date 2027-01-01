@@ -415,3 +415,20 @@ it('will not send a page to itself once its file can be read again', async () =>
   expect(page.source).toBe('One.\n');
   expect(tell).not.toBeCalledWith('moved', expect.anything());
 });
+
+it('will add a block, and leave it out of the file while it is empty', async () => {
+  const page = await open('One.\n\nTwo.\n');
+
+  expect(
+    await page.change({ type: 'insert', after: 0, kind: 'ul' })
+  ).toMatchObject({ caret: { block: 1, offset: 0, to: 0 } });
+  expect(page.source).toBe(`One.\n\n- ${BLANK}\n\nTwo.\n`);
+  expect(page.status.versions.at(-1)!.label).toBe('New block');
+  expect(moved().blocks).toEqual([
+    [0, 0],
+    [1, 2]
+  ]);
+
+  await page.save();
+  expect(disk()).toBe('One.\n\nTwo.\n');
+});

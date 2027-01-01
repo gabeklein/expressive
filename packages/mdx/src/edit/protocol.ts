@@ -20,8 +20,8 @@ export interface Reply {
   error?: string;
   /** The page's id now. */
   page?: string;
-  /** Where the caret goes, if paragraphs were split or joined. */
-  caret?: { block: number; offset: number };
+  /** Where the caret goes, if blocks were split, joined or added, and what it selects up to. */
+  caret?: { block: number; offset: number; to?: number };
   /** What was typed as the file has it, which can't end in a space everywhere. */
   text?: string;
 }
