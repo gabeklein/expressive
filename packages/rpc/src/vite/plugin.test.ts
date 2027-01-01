@@ -1310,6 +1310,13 @@ describe("a gate from elsewhere", () => {
     ['import { guard } from "../lib/guard"; ((exports = module) => { exports.exports = guard; })();', "reads as CommonJS exports"],
     ['var exports; exports.default = () => {};', "reads as CommonJS exports"],
     ['const load = function(this: any) { return this; }; (() => { this.default = load; })();', "reads as CommonJS exports"],
+    ['import type { X } from "../lib/guard"; var module; module.exports = () => {};', "reads as CommonJS exports"],
+    ['import type { X } from "../lib/guard"; this.default = () => {};', "reads as CommonJS exports"],
+    ['import { type X } from "../lib/guard"; var exports; exports.default = () => {};', "reads as CommonJS exports"],
+    ['export type X = 1; function exports() {} exports.default = () => {};', "reads as CommonJS exports"],
+    ['export interface X {} var module; module.exports = () => {};', "reads as CommonJS exports"],
+    ['export declare const x: number; var module; module.exports = () => {};', "reads as CommonJS exports"],
+    ['const x = 1; export { type x }; var module; module.exports = () => {};', "reads as CommonJS exports"],
     [`export { type default } from "../lib/guard";`, "as a type alone"],
     [`export type { default } from "../lib/guard";`, "as a type alone"],
   ])("will refuse in dev and a build: %s", async (index, problem) => {
@@ -1347,6 +1354,7 @@ describe("a gate from elsewhere", () => {
     `import { guard } from "../lib/guard"; export { guard as exports }; export * as module from "../lib/guard";`,
     `export { guard as exports } from "../lib/guard";`,
     `class A { own = this; static { console.debug(this); } get() { return this.own; } } console.debug(new A());`,
+    `import { guard } from "../lib/guard"; switch (String(guard)) { case "": const module = 1; default: console.debug(module); }`,
   ])("will leave an index that exports nothing: %s", async index => {
     const { dev, built } = await answers(index);
 

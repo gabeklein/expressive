@@ -264,9 +264,9 @@ async function ungated(module: Module, sources: Sources, owned: (file: string) =
   return found.flat();
 }
 
-/** What a module may export with as CommonJS, if anything - `exports` or `module` where nothing it is within declares one, or `this` in a file with no `import` or `export`. */
+/** What a module may export with as CommonJS, if anything - `exports` or `module` where nothing it is within declares one, or `this` in a file with no `import` or `export` but of types. */
 function commonjs({ body }: Module): string | undefined {
-  const script = !body.some(isModule);
+  const script = !body.some(remains);
 
   const search = (node: any, own: string[], inner: boolean): string | undefined => {
     if (!node || typeof node != "object") return;
@@ -301,9 +301,17 @@ function commonjs({ body }: Module): string | undefined {
   return search({ type: "Program", body }, [], false);
 }
 
+/** Whether a statement is still an `import` or `export` with its types stripped. */
+function remains(node: any): boolean {
+  const { importKind, exportKind, declaration, specifiers } = node;
+
+  return isModule(node) && importKind !== "type" && exportKind !== "type" && !declaration?.declare && !/^TS(Interface|TypeAlias)/.test(declaration?.type)
+    && !(specifiers?.length && specifiers.every((spec: any) => spec.importKind === "type" || spec.exportKind === "type"));
+}
+
 /** Names a node declares for what is in it. A script runs in a function given `exports` and `module`, which a `var` or function there only declares again. */
-function declares({ type, body, params, param, init, left }: any, script: boolean): string[] {
-  const statements = (Array.isArray(body) ? body : [init, left]).map(node => node?.declaration ?? node);
+function declares({ type, body, params, param, init, left, cases }: any, script: boolean): string[] {
+  const statements = (cases?.flatMap((each: any) => each.consequent) ?? (Array.isArray(body) ? body : [init, left])).map((node: any) => node?.declaration ?? node);
   const declared = statements.flatMap((node: any) =>
     !node || node.declare ? []
       : node.type === "VariableDeclaration" ? (script && node.kind === "var" ? [] : node.declarations.flatMap((each: any) => bound(each.id)))
