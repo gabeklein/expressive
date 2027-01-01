@@ -6686,7 +6686,7 @@ describe('computed (getters)', () => {
         input = 0;
 
         get value() {
-          if (!this.input) throw new Error('empty');
+          if (this.input < 1) throw new Error(`bad ${this.input}`);
           return this.input;
         }
 
@@ -6707,14 +6707,17 @@ describe('computed (getters)', () => {
         }
       });
 
-      expect(() => test.value).toThrow('empty');
-      expect(() => test.value).toThrow('empty');
+      expect(() => test.value).toThrow('bad 0');
+      expect(() => test.value).toThrow('bad 0');
+
+      test.input = -1;
+      await expect(test).toHaveUpdated();
 
       test.input = 2;
       expect(test.value).toBe(2);
       await expect(test).toHaveUpdated();
 
-      expect(seen).toEqual(['empty', 4]);
+      expect(seen).toEqual(['bad 0', 'bad -1', 4]);
       expect(caught).toEqual([]);
     });
 
@@ -6740,6 +6743,20 @@ describe('computed (getters)', () => {
       expect(() => test.value).toThrow('offline');
       expect(caught).toEqual([]);
       expect(warn).not.toBeCalled();
+    });
+
+    it('will not throw once destroyed', () => {
+      class Test extends Model {
+        get value() {
+          throw new Error('never');
+        }
+      }
+
+      const test = Test.new();
+
+      expect(() => test.value).toThrow('never');
+      test.set(null);
+      expect(test.value).toBeUndefined();
     });
 
     it('will suspend where it waits after a throw', async () => {

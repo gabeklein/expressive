@@ -179,7 +179,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
 
         failed = { error: err };
 
-        if (suspended) event(target, key);
+        if (!initial) event(target, key);
 
         suspended = false;
         return;
@@ -218,7 +218,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
 
     refresh();
 
-    if (failed) {
+    if (failed && observer(target) !== null) {
       touch(source, key);
       throw failed.error;
     }
