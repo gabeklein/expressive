@@ -2,7 +2,7 @@
 
 /* Modern Docs theme — restrained neutrals, single indigo accent, hairline
    borders, flat surfaces, tight type scale. Tokens are the single source of
-   truth for both the example shell and the examples themselves. */
+   truth for the examples. */
 :root,
 :root[data-theme='light'] {
   color-scheme: light;
@@ -221,12 +221,6 @@ pre {
   overflow-x: auto;
 }
 
-hr {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: var(--s5) 0;
-}
-
 .container {
   display: flex;
   flex-direction: column;
@@ -267,10 +261,9 @@ hr {
   border-radius: var(--r-lg);
 }
 
-/* Example content (the dev iframe, the website's frame and exported projects add this class)
+/* Example content (index.html, the website's frame and exported projects add this class)
    sits in a centered, width-constrained column. Auto margins center it both
-   axes and collapse safely so tall content scrolls instead of clipping. The
-   dev shell omits the class, keeping its own grid layout. */
+   axes and collapse safely so tall content scrolls instead of clipping. */
 body.example {
   display: flex;
   flex-direction: column;
