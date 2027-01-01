@@ -7,7 +7,7 @@ import { unmountFiber } from './mount';
 import { place } from './portal';
 import { reconcile } from './reconcile';
 import { depth, pass } from './render';
-import { release, schedule, seal, transition } from '../core/scheduler';
+import { release, schedule, seal, take, transition } from '../core/scheduler';
 import { activeRoot, within } from './host';
 
 const dirty = new Set<Boundary>();
@@ -210,7 +210,7 @@ function suspend(fiber: Fiber, thrown: unknown, passive: boolean, empty: boolean
     if (!passive && !kept) wait(fiber, boundary!);
 
     const scope = fiber.scope!;
-    let held = scope.holds;
+    let held = passive ? take(scope) : scope.holds;
 
     scope.holds = undefined;
 

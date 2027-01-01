@@ -505,6 +505,43 @@ describe('suspense and recovery', () => {
     expect(settled()).toBe(true);
   });
 
+  it('will settle once every wrapper a transition updates has loaded', async () => {
+    const [First, first] = lazy();
+    const [Second, second] = lazy();
+
+    const Frame = ({ children }: { children?: Component.Node }) => <section>{children}</section>;
+
+    class App extends Component {
+      on = false;
+      fallback = <i>loading</i>;
+
+      render() {
+        return (
+          <>
+            <Frame>{this.on ? <First key="new" /> : <p>one</p>}</Frame>
+            <Frame>{this.on ? <Second key="new" /> : <p>two</p>}</Frame>
+          </>
+        );
+      }
+    }
+
+    const [app, root] = mount(App);
+    const settled = track(pending(() => (app.on = true)));
+
+    await until(() => expect(Second).toHaveBeenCalled());
+    await flushMicrotasks();
+    expect(root.textContent).toBe('onetwo');
+    expect(settled()).toBe(false);
+
+    first.resolve(() => <b>1</b>);
+    await until(() => expect(root.textContent).toBe('1two'));
+    expect(settled()).toBe(false);
+
+    second.resolve(() => <b>2</b>);
+    await until(() => expect(root.textContent).toBe('12'));
+    await until(() => expect(settled()).toBe(true));
+  });
+
   describe('a transition revealing a Model that loads', () => {
     let root: HTMLElement;
     let lives: string[];
