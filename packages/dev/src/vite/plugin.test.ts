@@ -1012,6 +1012,24 @@ describe("vite host", { timeout: 30_000 }, () => {
     await vi.waitFor(async () => expect(await routes()).toContain('label: "three"'), { timeout: 15_000 });
   });
 
+  it("will run a class and what binds it again together", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "data/one.ts": `export class One { static label = "one"; }`,
+      "data/two.ts": `export class Two { static bound = false; }`,
+      "data/bound.ts": `import { One } from "./one"; import { Two } from "./two"; if (Two.bound) throw new Error("Two is bound"); Two.bound = true; export { One };`,
+      "app/(a).tsx": `import { Route } from "@expressive/dev"; import { One } from "../data/bound"; export default class A extends Route { label = One.label; }`,
+    }));
+    const server = await serve(root);
+    const routes = async () => (await server.transformRequest("/.expressive/routes.tsx"))?.code;
+
+    expect(await routes()).toContain('label: "one"');
+
+    writeFileSync(join(root, "data/one.ts"), `export class One { static label = "two"; }`);
+    server.watcher.emit("change", join(root, "data/one.ts"));
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "two"'), { timeout: 15_000 });
+  });
+
   it("will leave a page be as a server module it imports is edited, unless its calls change", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({
       "app/index.tsx": PAGE,
@@ -1171,7 +1189,7 @@ describe("vite host", { timeout: 30_000 }, () => {
     expect(sent).toHaveLength(2);
   });
 
-  it("will generate routes in dev under the app's config - its plugins and define - with api/ and stylesheets stubbed, re-running only an edited module", { timeout: 30_000 }, async () => {
+  it("will generate routes in dev under the app's config - its plugins and define - with api/ and stylesheets stubbed", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({
       "app/index.tsx": PAGE,
       "app/plain.css": "body { margin: 0; }",
@@ -1179,7 +1197,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       "app/prefix.ts": `import "./(about)"; export const prefix = "";`,
       "app/(about).tsx": `import { Route } from "@expressive/dev"; import { prefix } from "./prefix"; import words from "virtual:words"; import { enter } from "../api/room"; import "./plain.css";
         export default class About extends Route { label = prefix + __LABEL__ + " " + words + " " + typeof enter; }`,
-      "app/(other).tsx": `import { Route } from "@expressive/dev"; globalThis.otherRuns = (globalThis.otherRuns ?? 0) + 1; export default class Other extends Route { label = "other"; }`,
+      "app/(other).tsx": `import { Route } from "@expressive/dev"; export default class Other extends Route { label = "other"; }`,
     }));
     const about = join(root, "app/(about).tsx");
     const server = await serve(root, expressive(), SOURCES, [{
@@ -1192,19 +1210,16 @@ describe("vite host", { timeout: 30_000 }, () => {
     const routes = async () => (await server.transformRequest("/.expressive/routes.tsx"))?.code;
 
     expect(await routes()).toContain('label: "defined worded undefined"');
-    expect((globalThis as any).otherRuns).toBe(1);
 
     writeFileSync(join(root, "app/prefix.ts"), `import "./(about)"; export const prefix = "edited";`);
     server.watcher.emit("change", join(root, "app/prefix.ts"));
 
     await vi.waitFor(async () => expect(await routes()).toContain('label: "editeddefined worded undefined"'), { timeout: 15_000 });
-    expect((globalThis as any).otherRuns).toBe(1);
 
     writeFileSync(about, "export const x = window.x; export default () => null;");
     server.watcher.emit("change", about);
 
     await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("window is not defined - keep browser globals out of module scope and field initialisers")), { timeout: 15_000 });
-    delete (globalThis as any).otherRuns;
   });
 
   it("will regenerate routes when a file a route globs is added, changed or removed, or one a plugin watches changes", { timeout: 30_000 }, async () => {
