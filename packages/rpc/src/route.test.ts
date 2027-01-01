@@ -44,3 +44,7 @@ describe("route", () => {
     expect(walk(tree, ["__proto__"], "toString")).toBeUndefined();
   });
 });
+
+it.each([undefined, null, 1, {}])("will throw for a gate that is %s", gate => {
+  expect(() => route(gate as never, {})).toThrow("A gate is a function or a Model class");
+});

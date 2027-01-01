@@ -79,7 +79,7 @@ const LIBRARY = /^@expressive\//;
 const RELATIVE = /^[./]/;
 const INDEX = /^index\.[cm]?[jt]sx?$/;
 
-export const DECLARED = "An index declares its gate itself - `export default () => guard()`, or a class extending an imported one.";
+const NO_GATE = "An index's default is its folder's gate - a function run before each call, or a Model subclass built for each request.";
 
 const isFunction = (value: Value): value is ESTree.Function | ESTree.ArrowFunctionExpression =>
   value?.type === "FunctionDeclaration" || value?.type === "FunctionExpression" || value?.type === "ArrowFunctionExpression";
@@ -110,6 +110,11 @@ export async function scanModule(file: string, source: string, sources: Sources,
     const problem = unsupported(node);
     if (problem) scan.problems.push(problem);
   }
+
+  scan.problems.push(...(await starred(module, sources, owned)));
+
+  // Re-exported, it isn't among the module's own - and is checked as it loads, being a gate only then.
+  if (!module.exports.has("default") && exportsDefault(module) && (!only || only.has("default"))) await gate(scan, undefined, module, sources, owned, modules);
 
   for (const [name, value] of module.exports) {
     if (name === "default") {
@@ -217,14 +222,36 @@ async function gate(scan: Scan, value: Value, module: Module, sources: Sources, 
 
   if (isFunction(value)) return void (scan.gate = true);
 
-  if (module.body.some(node => node.type === "ExportDefaultDeclaration" && node.declaration.type === "Identifier" && module.imports.has(node.declaration.name)))
-    return void scan.problems.push(DECLARED);
+  if (!value && forwarded(module, "default")) return void (scan.gate = true);
 
   const end = isClass(value) ? await endOf({ cls: value, module }, "default", sources, owned, modules) : undefined;
 
   if (end?.kind === "problem") scan.problems.push(end.problem);
   else if (end?.kind === "model") scan.gate = true;
-  else scan.problems.push("An index's default is its folder's gate - a function run before each call, or a Model subclass built for each request.");
+  else scan.problems.push(NO_GATE);
+}
+
+const exportsDefault = ({ body, exports }: Module) =>
+  exports.has("default") || body.some(node =>
+    node.type === "ExportAllDeclaration" ? node.exportKind !== "type" && !!node.exported && nameOf(node.exported) === "default"
+      : node.type === "ExportNamedDeclaration" && node.exportKind !== "type" && node.specifiers.some(spec => spec.exportKind !== "type" && nameOf(spec.exported) === "default"));
+
+/** What is wrong with a gate's module that has none, where an `export *` leaves out the default of a file outside the folder - likely meant as the gate. */
+async function starred(module: Module, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
+  if (!/^(index\.|_)/.test(basename(module.file)) || exportsDefault(module)) return [];
+
+  const beside = (from: string) => INDEX.test(basename(module.file)) && /^\.(\/|$)/.test(from);
+  const found = await Promise.all(stars(module, "*").filter(({ from }) => !beside(from)).map(async ({ from }) => {
+    const file = await sources.resolve(from, module.file);
+
+    if (!file || !isAbsolute(file) || owned(file) || !existsSync(file)) return [];
+
+    sources.watch?.(file);
+
+    return !exportsDefault(moduleOf(file, sources.read(file))) ? [] : [`\`export * from "${from}"\` leaves out its default, which gates nothing here - for a gate, \`export { default } from "${from}"\`; otherwise name what the module exports.`];
+  }));
+
+  return found.flat();
 }
 
 function unsupported(node: Statement): string | undefined {

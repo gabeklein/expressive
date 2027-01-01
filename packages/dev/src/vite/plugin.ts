@@ -1120,6 +1120,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, ownsApi);
 
           if (!problems.length) into.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors, remotes: standing(apiPath(route), remotes) });
+          else if (/\/index\.[^/]+$/.test(route.file)) return { ...route, problem: `${route.name}: ${problems.join(" ")}` };
         } catch (error) {
           server.config.logger.error(`${route.name}: ${error}`);
         }
@@ -1128,7 +1129,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
         const scanned = new Exposure();
 
-        await Promise.all(routes.map(route => route.kind !== "gate" && scan(route, scanned)));
+        const broken = (await Promise.all(routes.map(route => (route.kind === "gate" ? undefined : scan(route, scanned))))).filter(route => !!route);
+        // A wrong index may have meant a gate - its folder refuses, rather than answer without one.
+        const shut = broken.filter(({ file }) => !routes.some(route => route.kind === "gate" && route.file === file));
 
         const loading = ({ file, ...route }: ApiFile) => ({
           ...route,
@@ -1139,7 +1142,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           },
         });
 
-        return routes.map(({ file, ...route }) => route.kind === "gate" ? loading({ file, ...route }) : ({
+        return [...shut.map(({ name, path, problem }): ApiRoute => ({ name, path, kind: "gate", load: async () => { throw new Error(problem); } })), ...routes.map(({ file, ...route }) => route.kind === "gate" ? loading({ file, ...route }) : ({
           ...loading({ file, ...route }),
           get calls() {
             return openOf(file, scanned.idsOf(file).calls);
@@ -1153,7 +1156,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
             return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
           },
-        }));
+        }))];
       };
 
       const routing: Api = {

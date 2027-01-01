@@ -145,8 +145,7 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   const segments = (pathname === api.prefix ? [] : pathname.slice(api.prefix.length + 1).split("/")).map(decoded);
 
   const { gates, route, params, tail, below = [] } = match(treeOf(await api.routes()), segments);
-  const loaded = await Promise.all(gates.map(async gate => ({ ...gate, run: (await gate.route.load()).default as Function | undefined })));
-  const active = loaded.filter(gate => gate.run);
+  const active = await Promise.all(gates.map(async gate => ({ ...gate, run: await gateOf(gate.route) })));
   const exports = route && (await route.load());
   const verbs = exports ? VERBS.filter(verb => verb in exports) : [];
   const caught = await catchAll(below);
@@ -175,10 +174,19 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
 
     const { run, route, params } = active[at];
 
-    return layer(named(route, () => run!.call(thisOf(params))), () => chain(at + 1), { params, dev });
+    return layer(named(route, () => run.call(thisOf(params))), () => chain(at + 1), { params, dev });
   };
 
   return within(request, [], () => chain(0));
+}
+
+/** A folder's gate, loaded - throws where it is no function, rather than leave the folder open. */
+async function gateOf({ name, load }: ApiRoute): Promise<Function> {
+  const { default: run } = await load();
+
+  if (typeof run != "function") throw new Error(`${name}: its default is its folder's gate - a function, not ${typeof run}.`);
+
+  return run;
 }
 
 const pick = (names: string[], exports: Exports) => Object.fromEntries(names.map(name => [name, exports[name]]));
@@ -294,9 +302,8 @@ export async function callApi(request: Request, api: Api, dev: boolean): Promise
 
     const gates: Seats = async pattern => {
       const gate = routes.find(route => route.kind === "gate" && same(route.path, pattern.map(decoded)));
-      const run = gate && ((await gate.load()).default as () => unknown);
 
-      if (run) return named(gate, bound(run));
+      if (gate) return named(gate, bound(await gateOf(gate)));
     };
 
     return await dispatch(request, () => endpoints, dev, gates, skip);

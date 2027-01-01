@@ -6,7 +6,7 @@ import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
 import { toNode } from "../http/node";
 import { kebab } from "../kebab";
 import { guardScript } from "./guard";
-import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, type Located } from "./manifest";
+import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, notGate, type Located } from "./manifest";
 import { scanModule, type Sources } from "./scan";
 import { leaves, scanSurface } from "./surface";
 
@@ -335,7 +335,11 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       const loader = async (pattern: string[]) => {
         try {
           const gate = await gateAt(pattern, resolve);
-          return gate && (async () => (await runner.import(gate.file)).default);
+          return gate && (async () => {
+            const { default: found } = await runner.import(gate.file);
+
+            return typeof found == "function" ? found : () => { throw new TypeError(notGate(relative(root, gate.file))); };
+          });
         } catch (error) {
           return async () => () => { throw error; };
         }

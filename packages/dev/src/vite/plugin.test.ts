@@ -2163,7 +2163,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       "app/(admin)/(users)/index.tsx": "import { list } from './_index'; export default () => <h1>{String(list)}</h1>;",
       "app/(admin)/(users)/_index.ts": "export async function list() { return ['ann']; }",
       "app/(blog)/index.tsx": "import { read } from './_index'; export default () => <h1>{String(read)}</h1>;",
-      "app/(blog)/_index.ts": `export * from "../../server/gate"; export async function read() { return "read"; }`,
+      "app/(blog)/_index.ts": "export async function read() { return 'read'; }",
     });
 
     const gated = async (fetch: (request: Request) => Promise<Response>) => {
@@ -2189,7 +2189,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect((await call("//admin/save", "x-pass"))[0]).toBeGreaterThanOrEqual(400);
     };
 
-    it("will run a re-exported default as a gate in dev, outermost first over calls below it, but take none through export *", async () => {
+    it("will run a re-exported default as a gate in dev, outermost first over calls below it", async () => {
       const root = realpathSync(project(GATES("const { Current, Forbidden } = (globalThis as any).hostRpc;")));
       const server = await serve(root);
       await server.listen(0);
@@ -3742,7 +3742,7 @@ describe("vite host", { timeout: 30_000 }, () => {
 
     it("will refuse a folder's calls while its index looks to have lost its gate", async () => {
       const gate = "export default () => new Response('', { status: 403 });";
-      const root = realpathSync(project({ "app/index.tsx": "import { list } from '../api/admin/users'; export default () => list", "api/admin/index.ts": gate, "api/admin/users.ts": "export async function list() { return 'ada'; }" }));
+      const root = realpathSync(project({ "app/index.tsx": "import { list } from '../api/admin/users'; export default () => list", "api/admin/index.ts": gate, "api/admin/users.ts": "export async function list() { return 'ada'; }", "lib/plain.ts": "export async function plain() {}", "lib/gate.ts": "export const missing = undefined; " + gate }));
       const server = await serve(root);
       await server.listen(0);
       await server.transformRequest("/app/index.tsx");
@@ -3769,6 +3769,32 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await status("export type { Params } from './types';")).toBe(200);
       expect(await status("export const gate = () => { throw new Error('closed'); };")).toBe(500);
       expect(await status("export async function open() {}")).toBe(200);
+      expect(await status("export * from '../../lib/plain';")).toBe(200);
+      expect(await status("export * from '../../lib/gate';")).toBe(500);
+      expect(await status("export { default } from '../../lib/gate';")).toBe(403);
+      expect(await status("export { missing as default } from '../../lib/gate';")).toBe(500);
+    });
+
+    it("will refuse in a build a folder whose gate comes from elsewhere as no function, and fail one left out by export *", async () => {
+      const files = (index: string) => ({
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": "import { list } from '../api/users'; export default () => <h1>{String(list)}</h1>;",
+        "lib/gate.ts": "export const gate = () => new Response(null, { status: 403 }); export const missing = undefined; export default gate;",
+        "api/index.ts": index,
+        "api/users.ts": "export async function list() { return 'ada'; }",
+        "api/(open).ts": "export const GET = () => 'open';",
+      });
+      const statuses = async (index: string) => {
+        const { default: app } = await built(project(files(index)));
+        const call = { method: "POST", headers: { "content-type": "application/json" }, body: "[]" };
+
+        return [(await app.fetch(new Request("http://localhost/api/users/list", call), {}, {})).status, (await app.fetch(new Request("http://localhost/api/open"), {}, {})).status];
+      };
+
+      expect(await statuses("export { default } from '../lib/gate';")).toEqual([403, 403]);
+      expect(await statuses("import { gate } from '../lib/gate'; export { gate as default };")).toEqual([403, 403]);
+      expect(await statuses("export { missing as default } from '../lib/gate';")).toEqual([500, 500]);
+      await expect(statuses("export * from '../lib/gate';")).rejects.toThrow("leaves out its default");
     });
 
     it("will take a call added to the module an index re-exports it from", async () => {

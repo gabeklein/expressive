@@ -1226,3 +1226,65 @@ describe("remote classes", () => {
     expect(await post("/api/admin/notes/fill", undefined, "admin")).toMatchObject({ status: 500, body: { type: "Full" } });
   });
 });
+
+describe("a gate from elsewhere", () => {
+  const LIB = `
+    import { Current, Unauthorized } from "@expressive/rpc";
+    export const guard = () => { if (!Current.get().request.headers.get("authorization")) throw new Unauthorized("Sign in."); };
+    export const missing = undefined;
+    export default guard;
+  `;
+
+  async function answers(index: string, token?: string) {
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": index });
+    const { server, post } = await listen(root);
+
+    await server.transformRequest("/api/todos.ts");
+
+    const dev = await post("/todos", "list", [], token);
+    const built = async () => {
+      await (await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc()], resolve: SOURCES }, null)).buildApp();
+
+      const { default: app } = await import(pathToFileURL(join(root, "dist/server/index.js")).href);
+      const headers = { "content-type": "application/json", ...(token && { authorization: token }) };
+
+      return (await app.fetch(new Request("http://localhost/todos/list", { method: "POST", headers, body: "[]" }))).status;
+    };
+
+    return { dev, built };
+  }
+
+  it.each([
+    `export { default } from "../lib/guard";`,
+    `export { guard as default } from "../lib/guard";`,
+    `import { guard } from "../lib/guard"; export { guard as default };`,
+    `import guard from "../lib/guard"; export default guard;`,
+  ])("will gate the folder: %s", async index => {
+    const open = await answers(index, "a");
+    const shut = await answers(index);
+
+    expect([open.dev.status, await open.built()]).toEqual([200, 200]);
+    expect([shut.dev.status, await shut.built()]).toEqual([401, 401]);
+  });
+
+  it.each([
+    [`export * from "../lib/guard";`, 'leaves out its default'],
+    [`export default undefined;`, "An index's default is its folder's gate"],
+    [`export * as default from "../lib/guard";`, "An index's default is its folder's gate"],
+    [`export { missing as default } from "../lib/guard";`, "index.ts: its default is its folder's gate, and loaded as neither"],
+  ])("will refuse in dev and a build: %s", async (index, problem) => {
+    const { dev, built } = await answers(index, "a");
+
+    expect(dev.status).toBe(500);
+    expect(JSON.stringify(dev.body)).toContain(problem);
+    await expect(built()).rejects.toThrow(problem);
+  });
+
+  it("will leave an export * of a file with no default, or of one in the folder", async () => {
+    const root = project({ "lib/plain.ts": `export const plain = 1;`, "api/index.ts": `export * from "../lib/plain"; export * from "./admin"; export * from "pathe"; export * from "../lib/nowhere"; export * from "../api/admin";` });
+    const { server, post } = await listen(root);
+
+    await server.transformRequest("/api/todos.ts");
+    expect(await post("/todos", "list")).toMatchObject({ status: 200 });
+  });
+});
