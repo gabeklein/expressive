@@ -1,0 +1,7 @@
+---
+"@expressive/orm": minor
+"@expressive/sql": minor
+"@expressive/postgres": minor
+---
+
+An entity whose class name holds a `$`, as a bundler leaves on a clash, throws instead of using a table of that name. Give it `static table`, or bind it by key: `Connection.new({ Event })`. An earlier build may have left rows in a table such as `event$1` - move them to the one you name.

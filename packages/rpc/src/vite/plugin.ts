@@ -185,10 +185,17 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
     },
 
     configEnvironment(name, config) {
-      if (name === ENV) config.build!.rolldownOptions = { input: { index: ENTRY }, external: [/^cloudflare:/], output: { codeSplitting: false } };
+      if (name !== ENV) return;
+
+      config.build!.rolldownOptions = { input: { index: ENTRY }, external: [/^cloudflare:/], output: { codeSplitting: false, keepNames: true } };
+      config.build!.terserOptions = { ...config.build!.terserOptions, mangle: false, keep_classnames: true } as object;
     },
 
     configResolved(config) {
+      const serving = config.build.rolldownOptions === config.environments[ENV]?.build.rolldownOptions;
+
+      if (serving && config.esbuild) config.esbuild.keepNames = true;
+
       root = config.root;
       folder = join(realpathSync(root), dir);
       main = entry && resolvePath(root, entry);

@@ -712,6 +712,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     },
 
     configResolved(config) {
+      if (build === "server" && config.esbuild) config.esbuild.keepNames = true;
+
       root = config.root;
       mode = config.mode;
       types = routeTypes(config.plugins);
