@@ -1262,13 +1262,13 @@ describe("session", () => {
     await b.close();
   })
 
-  it("will not join a transaction that ended", async () => {
+  it("will refuse a statement begun after its transaction ended", async () => {
     const handle = {};
     const a = Clients.new();
     const b = Clients.new();
-    const order: string[] = [];
+    const other = Clients.new();
+    const ended = "This transaction has ended";
     let resume!: () => void;
-    let release!: () => void;
     let late!: Promise<unknown>;
 
     a._client = handle;
@@ -1276,27 +1276,93 @@ describe("session", () => {
 
     await a.transaction(async () => {
       late = new Promise<void>(res => resume = res).then(async () => {
-        expect(b._journal()).toBeUndefined();
-        await b.select("item", []);
-        order.push("late");
+        await expect(b.select("item", [])).rejects.toThrow(ended);
+        await expect(a.transaction(async () => {})).rejects.toThrow(ended);
+        await other.select("item", []);
+        await a.session(() => a.select("item", []), {});
       });
     });
 
-    const next = a.transaction(async () => {
-      resume();
-      await new Promise<void>(res => release = res);
-      order.push("next");
-    });
-
-    await new Promise(res => setTimeout(res));
-    expect(order).toEqual([]);
-
-    release();
-    await Promise.all([next, late]);
-    expect(order).toEqual(["next", "late"]);
+    resume();
+    await late;
+    await a.select("item", []);
 
     await a.close();
     await b.close();
+    await other.close();
+  })
+
+  it("will refuse a statement left to begin while its transaction commits", async () => {
+    class Slow extends Clients {
+      protected async transact<T>(fn: () => Promise<T>){
+        const result = await fn();
+
+        await new Promise(res => setTimeout(res, 5));
+        return result;
+      }
+    }
+
+    const db = Slow.new();
+    let late!: Promise<unknown>;
+
+    await db.transaction(async () => {
+      late = new Promise(res => setTimeout(res)).then(() => db.select("item", []));
+      late.catch(() => {});
+    });
+
+    await expect(late).rejects.toThrow("This transaction has ended");
+    await db.close();
+  })
+
+  it("will refuse a query in a stream read after its transaction ended", async () => {
+    class User extends Type { name = str(); }
+
+    const db = Memory.new({ User });
+    const pulled = () => new ReadableStream({
+      async pull(into) {
+        into.enqueue(await User.query());
+        into.close();
+      }
+    }, { highWaterMark: 0 });
+
+    const stream = await db.transaction(pulled);
+    const reply = await db.transaction(() => new Response(pulled(), { status: 201 }));
+    const rows = await db.transaction(async function* () { yield User.query(); });
+    const nested = await db.transaction(() => db.transaction(pulled));
+
+    expect(reply.status).toBe(201);
+
+    for (const read of [stream.getReader().read(), reply.text(), rows.next(), nested.getReader().read()])
+      await expect(read).rejects.toThrow("This transaction has ended");
+
+    await db.close();
+  })
+
+  it("will read a changed row heard in the context of a transaction that ended", async () => {
+    let hear!: (change: Connection.Change) => void;
+    let resume!: () => void;
+    let late!: Promise<unknown>;
+
+    class Live extends Clients {
+      subscribe(listener: typeof hear){
+        hear = listener;
+        return () => {};
+      }
+    }
+
+    class User extends Type { name = str(); }
+
+    const db = Live.new({ User });
+    const user = await db.transaction(async () => {
+      late = new Promise<void>(res => resume = res).then(() => hear({ table: "user", op: "update", id: 1 }));
+      return User.new({ name: "Gabe" });
+    });
+
+    await db.update("user", 1, { name: "Bob" });
+    resume();
+    await late;
+    await vi.waitFor(() => expect(user.name).toBe("Bob"));
+    await db.close();
   })
 
   it("will run transactions one at a time on a driver that ignores the client", async () => {

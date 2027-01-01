@@ -103,30 +103,43 @@ const BOUND = Symbol.for("@expressive/orm.bound");
 const MAX_READ = 256 * 1024;
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
+/** Transactions whose function has settled - before the commit, so no statement slips in between. */
+const SETTLED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
 
 const ended = () => new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own. A timer or worker first started inside a session belongs to it - start it at module level.");
+
+const settled = () => new Error("This transaction has ended, and a statement begun in it would run outside it. Await what it starts inside, or start it outside. A timer or worker first started inside a transaction belongs to it - start it at module level.");
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
 let context: Storage<Scope> | undefined;
 let sessions: Storage<Sessions> | undefined;
+let shared = false;
 
 type Source = { next(): Promise<{ done: boolean; value?: any }>; stop(reason?: unknown): Promise<void> };
 type Reader = (from: Response | ReadableStream) => Source | undefined;
 
-/** The sessions' storage - also gives `@expressive/rpc` and `/dev`, through a shared symbol, how to read a reply's body inside one holding a client. */
 function sessioned(){
-  if (!sessions) {
-    const opened = sessions = local<Sessions>("Sessions");
-    const shared = globalThis as { [SESSION]?: () => Reader | undefined };
-    const other = shared[SESSION];
-
-    shared[SESSION] = () => Array.from(opened.getStore()?.values() || []).some(({ lease }) => lease) ? sourced : other?.();
-  }
-
-  return sessions;
+  share();
+  return sessions ??= local<Sessions>("Sessions");
 }
+
+/** Gives `@expressive/rpc` and `/dev`, through a shared symbol, how to read a reply's body in the transaction or session holding a client around it. */
+function share(){
+  if (shared)
+    return;
+
+  const scope = globalThis as { [SESSION]?: () => Reader | undefined };
+  const other = scope[SESSION];
+
+  shared = true;
+  scope[SESSION] = () => (
+    context?.getStore()?.size || Array.from(sessions?.getStore()?.values() || []).some(({ lease }) => lease) ? sourced : other?.()
+  );
+}
+
+const snapshot = (storage: Storage<any>) => (storage.constructor as typeof import('node:async_hooks').AsyncLocalStorage).snapshot();
 
 function local<T>(what: string): Storage<T> {
   const hooks: typeof import('node:async_hooks') | undefined =
@@ -190,7 +203,7 @@ function sourced(from: Response | ReadableStream): Source | undefined {
     return reading(body);
 }
 
-/** What a session given a client resolves to - a stream in it is read in that session, and so refused once it ended. */
+/** What a transaction, or a session given a client, resolves to - a stream in it is read in that, and so a query in it refused once it ended. */
 function carried<T>(result: T, within: <R>(run: () => R) => R): T {
   if (Object.prototype.toString.call(result) == "[object AsyncGenerator]") {
     const generator = result as any;
@@ -225,7 +238,13 @@ function carried<T>(result: T, within: <R>(run: () => R) => R): T {
 }
 
 function scope(){
+  share();
   return context ??= local<Scope>("Transactions");
+}
+
+/** Runs `run` in no transaction - a change is heard in the context of whichever began listening or wrote it. */
+export function outside<T>(run: () => T): T {
+  return context ? context.run(new Map(), run) : run();
 }
 
 /**
@@ -679,12 +698,17 @@ abstract class Connection extends Model {
     return sessions?.getStore()?.get(this);
   }
 
-  /** The current session's client, for a statement about to start - call again right before sending one, as the session may end meanwhile. */
+  /** The current session's client, for a statement about to start - call again right before sending one, as the session or transaction may end meanwhile. */
   _lent(){
     const { client, lease } = this._session() || {};
 
     if (lease?.ended)
       throw ended();
+
+    const journal = context?.getStore()?.get(this._holder());
+
+    if (journal && SETTLED.has(journal))
+      throw settled();
 
     return client;
   }
@@ -761,7 +785,7 @@ abstract class Connection extends Model {
 
     try {
       return await storage.run(new Map(outer).set(this, session), async () => {
-        const within = (storage.constructor as typeof import('node:async_hooks').AsyncLocalStorage).snapshot();
+        const within = snapshot(storage);
         const result = await fn();
 
         return client == null ? result : carried(result, within);
@@ -813,7 +837,7 @@ abstract class Connection extends Model {
    * Run `fn` in a transaction - commit when it resolves, roll back and rethrow when it throws.
    *
    * Every statement inside joins without a handle - statics, `Query`, instance writes. A nested call joins the open one.
-   * A statement left running after it ends runs on its own, as one outside would.
+   * A statement begun in it after it ends throws - await everything inside `fn`, or start that work outside. So does one in a stream, or a `Response` with a stream as its body, that `fn` resolves to.
    * A transaction belongs to the client it opened on - inside it, a nested `session` with another client runs on that client, outside the transaction.
    * Rollback restores entities changed inside and destroys those created; entities deleted inside are destroyed on commit.
    * Other statements on the connection wait until it ends, unless the driver pools.
@@ -860,12 +884,21 @@ abstract class Connection extends Model {
 
     try {
       this._check();
-      result = await storage.run(new Map(outer).set(this._holder(), journal), () => this.transact!(() => Promise.race([replaced, (async () => {
-        const result = await fn();
+      result = await storage.run(new Map(outer).set(this._holder(), journal), () => {
+        const within = snapshot(storage);
 
-        this._check();
-        return result;
-      })()])));
+        return this.transact!(() => Promise.race([replaced, (async () => {
+          try {
+            const result = carried(await fn(), within);
+
+            this._check();
+            return result;
+          }
+          finally {
+            SETTLED.add(journal);
+          }
+        })()]));
+      });
       effects = journal.done.map(apply => apply());
     }
     catch (error) {
@@ -927,7 +960,7 @@ abstract class Connection extends Model {
     this._check();
   }
 
-  /** Throws where an edit replaced this connection or one whose transaction this runs in, or the session's client was given back. */
+  /** Throws where an edit replaced this connection or one whose transaction this runs in, the session's client was given back, or the transaction ended. */
   _check(){
     const journals = Array.from(context?.getStore()?.values() || []);
     const error = this._retired || journals.map(journal => REPLACED.get(journal)).find(Boolean);
