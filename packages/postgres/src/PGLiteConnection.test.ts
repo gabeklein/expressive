@@ -217,6 +217,93 @@ describe("raw", () => {
 })
 
 describe("session", () => {
+  it("will refuse work left behind on a client lent again, or given back", async () => {
+    class Note extends Type { owner = str(); }
+
+    const db = await PGLiteConnection.new([Note]);
+    const client = new PGlite();
+    const wait = (ms: number) => new Promise(res => setTimeout(res, ms));
+    const left: Promise<unknown>[] = [];
+
+    await client.exec(`
+      CREATE TABLE note (id SERIAL PRIMARY KEY, owner TEXT NOT NULL);
+      INSERT INTO note (owner) VALUES ('ann'), ('bob');
+      ALTER TABLE note ENABLE ROW LEVEL SECURITY;
+      CREATE ROLE app; GRANT SELECT ON note TO app;
+      CREATE POLICY own ON note USING (owner = current_setting('app.who', true));
+    `);
+
+    const as = async <T>(who: string, fn: () => T | Promise<T>) => {
+      await client.exec(`SET ROLE app; SET app.who = '${who}'`);
+
+      try {
+        return await db.session(fn, client);
+      }
+      finally {
+        await client.exec("RESET ROLE; RESET app.who");
+      }
+    };
+
+    let lent!: () => void, idle!: () => void;
+
+    await as("ann", () => {
+      for (const start of [new Promise<void>(res => lent = res), new Promise<void>(res => idle = res)])
+        left.push(start.then(() => Note.query(row => row.owner)));
+    });
+
+    const refused = Promise.all(left.map(work => expect(work).rejects.toThrow("This session has ended")));
+
+    await expect(as("bob", async () => {
+      lent();
+      await wait(5);
+      return Note.query(row => row.owner);
+    })).resolves.toEqual(["bob"]);
+
+    idle();
+    await refused;
+    await client.close();
+    await db.close();
+  })
+
+  it("will finish a write already sent as its session ends, and roll back an open transaction", async () => {
+    class Note extends Type { owner = str(); }
+
+    const db = await PGLiteConnection.new([Note]);
+    const client = new PGlite();
+    const query = client.query.bind(client);
+    let sent!: () => void;
+    let write!: Promise<unknown>;
+
+    await client.exec(db.schema);
+
+    client.query = ((...args: Parameters<typeof query>) => {
+      sent();
+      return query(...args);
+    }) as typeof client.query;
+
+    const start = (fn: () => Promise<unknown>) => db.session(async () => {
+      const sending = new Promise<void>(res => sent = res);
+
+      write = fn();
+      write.catch(() => {});
+      await sending;
+    }, client);
+
+    await start(() => Note.insert({ owner: "sent" }));
+    await expect(write).resolves.toBeDefined();
+
+    await start(() => db.transaction(async () => {
+      await Note.insert({ owner: "first" });
+      await Note.insert({ owner: "second" });
+    }));
+
+    await expect(write).rejects.toThrow("This session has ended");
+    expect((await query("SELECT owner FROM note")).rows).toEqual([{ owner: "sent" }]);
+
+    await client.close();
+    await db.close();
+  })
+
   it("will hold statements outside a session for a transaction on its own PGlite", async () => {
     class Item extends Type {
       name = str();

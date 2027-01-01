@@ -1017,6 +1017,39 @@ describe("vite host", { timeout: 30_000 }, () => {
     await vi.waitFor(async () => expect(await routes()).toContain('label: "three"'), { timeout: 15_000 });
   });
 
+  it("will leave a page be as a server module it imports is edited, unless its calls change", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "api/orders.ts": `export async function list() { return "one"; }`,
+      "lib/orders.ts": `import { list } from "../api/orders"; export const load = () => list(); import.meta.hot.accept();`,
+    }));
+    const server = await serve(root);
+    const client = server.environments.client;
+    const sent: { type: string }[] = [];
+
+    const logged = vi.spyOn(client.logger, "error").mockImplementation(() => {});
+    client.hot.send = ((payload: { type: string }) => void sent.push(payload)) as any;
+    await server.listen(0);
+    await client.transformRequest("/lib/orders.ts");
+    await client.transformRequest("/api/orders.ts");
+
+    const edit = async (file: string, source: string) => {
+      sent.length = 0;
+      writeFileSync(join(root, file), source);
+      server.watcher.emit("change", join(root, file));
+      await new Promise(resolve => setTimeout(resolve, 400));
+
+      return sent.map(({ type }) => type);
+    };
+
+    expect(await edit("api/orders.ts", `export async function list() { return "two"; }`)).toEqual([]);
+    expect(await edit("api/orders.ts", `export async function = list() {}`)).toEqual([]);
+    expect(logged.mock.calls.flat()).toContainEqual(expect.stringContaining("api/orders.ts no longer loads"));
+    expect(await edit("api/orders.ts", `export async function list() { return "three"; }`)).toEqual([]);
+    expect(await edit("api/orders.ts", `export async function list() {} export async function more() {}`)).toEqual(["update"]);
+    expect(await edit("lib/orders.ts", `export const load = 1; import.meta.hot.accept();`)).toEqual(["update"]);
+  });
+
   it("will regenerate routes once a server module a route imports exports another class", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({
       "app/index.tsx": PAGE,

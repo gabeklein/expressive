@@ -79,7 +79,8 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 
 - `target`: `"node"` (default) or `"fetch"`, which bundles every dependency.
 - `port`: dev and the default node server.
-- `handle({ request, env, ctx, next })`: middleware around every request. Return a `Response`, or nothing to pass. One that wraps the app returns the wrapper's result, with `next()` called inside.
+- `handle({ request, env, ctx, next, settle })`: middleware around every request. Return a `Response`, or nothing to pass. One that wraps the app returns the wrapper's result, with `next()` called inside.
+- `settle(next())` in `handle` sends the reply at once and resolves when its body and all after-work (`send`, `Current.get().background(task)`, `ctx.waitUntil`) are done. Use it wherever the session gets its own client: `db.session(() => settle(next()), client)`.
 - `env` from `@expressive/dev` reads `.env` files. `expressive env` writes its types to `env.d.ts`. `index.dev.ts` sets `settings.env`, the bindings `handle` gets in dev.
 
 ## Commands

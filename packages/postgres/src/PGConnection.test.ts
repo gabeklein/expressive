@@ -382,6 +382,61 @@ describe('PGConnection', () => {
     await conn.close();
   });
 
+  it('will refuse a statement whose turn on the client comes after its session ended', async () => {
+    const pool = new pg.Pool();
+    let sent!: () => void;
+    const client = {
+      query: vi.fn((sql: string) => {
+        sent();
+        return new Promise(res => setTimeout(() => res({ rows: [{ sql }], rowCount: 1 }), 5));
+      })
+    };
+
+    vi.spyOn(pool, 'end').mockResolvedValue();
+
+    const conn = PGConnection.new([TestType], pool);
+    let work!: Promise<PromiseSettledResult<unknown>[]>;
+
+    await conn.session(async () => {
+      const sending = new Promise<void>(res => sent = res);
+
+      work = Promise.allSettled([
+        conn.exec('SELECT 1'),
+        conn.exec('SELECT 2'),
+        conn.prepare('SELECT 3').all(),
+      ]);
+      await sending;
+    }, client);
+
+    expect((await work).map(result => result.status)).toEqual(["fulfilled", "rejected", "rejected"]);
+
+    await conn.session(async () => {
+      const sending = new Promise<void>(res => sent = res);
+      const first = conn.exec('SELECT 4');
+
+      work = Promise.allSettled([first, conn.transaction(async () => {})]);
+      await sending;
+    }, client);
+
+    expect((await work).map(result => result.status)).toEqual(["fulfilled", "rejected"]);
+
+    expect(client.query.mock.calls.map(([sql]) => sql)).toEqual(["SELECT 1", "SELECT 4"]);
+    client.query.mockClear();
+
+    await conn.session(async () => {
+      work = Promise.allSettled([conn.transaction(async () => {
+        await conn.exec('SELECT 5');
+        await new Promise(() => {});
+      })]);
+      await vi.waitFor(() => expect(client.query).toHaveBeenCalledWith('SELECT 5'));
+    }, client);
+
+    expect(client.query.mock.calls.map(([sql]) => sql)).toEqual(["BEGIN", "SELECT 5", "ROLLBACK"]);
+    expect((await work).map(result => result.status)).toEqual(["rejected"]);
+
+    await conn.close();
+  });
+
   it('will run sessions on separate clients side by side', async () => {
     const pool = new pg.Pool();
     const log: string[] = [];

@@ -76,6 +76,9 @@ try {
   for (const name of [...PACKAGES, 'compat'])
     process.stdout.write(run(['node', `probes/${name}.mjs`], fixture));
 
+  for (const name of ['orm', 'sql'])
+    process.stdout.write(run(['bun', `probes/${name}.mjs`], fixture));
+
   const consumer = join(fixture, 'consumer');
 
   run(['node', '../node_modules/typescript/bin/tsc', '-p', '.'], consumer);
