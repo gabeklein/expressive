@@ -517,6 +517,8 @@ await Session.delete({ expires: lessThan(sql.now) });
 await Image.update({ model: from }, { model: to });              // resolves the rows changed
 ```
 
+`insert`, `new` and `update` throw for a key that isn't a column, unless its value is `undefined` - pick the columns out of form values rather than spread them all. `entity.set(patch)` skips such a key, as a component's props arrive through it.
+
 A query object in place of an id writes every matching row, settling into or destroying loaded instances; an empty one throws.
 
 ```ts

@@ -511,6 +511,12 @@ function evict(loaded: Map<unknown, Type>, key: unknown, entity: Type) {
   entity.set(null);
 }
 
+function known({ fields, name }: Type.Class, data: object) {
+  for (const [key, value] of Object.entries(data))
+    if (value !== undefined && !fields.has(key))
+      throw new Error(`${name}.${key} isn't a column, so it can't be written.`);
+}
+
 function exists(entity: Type) {
   const { name } = entity.constructor;
 
@@ -858,6 +864,7 @@ abstract class Type extends Model {
    * Insert a row and return its entity at once.
    *
    * Columns suspend until the row lands; await it for the entity with `id` and defaults. A failed insert destroys it and rejects.
+   * Rejects for a key that isn't a column.
    * Inside a transaction a rollback destroys it. For the row alone use `insert`.
    *
    * @example
@@ -874,6 +881,9 @@ abstract class Type extends Model {
 
       try {
         const row = await type.prepare(values as Type.Update<Type>);
+
+        known(type, values);
+
         const inserted = await type.connection.insert(type.ref, row, true);
 
         settle(entity, await decode(type, inserted));
@@ -892,17 +902,19 @@ abstract class Type extends Model {
   /**
    * Update one row by id.
    *
-   * Settles the change into every loaded entity of the row, views included. Columns with an `update` option are written too. Throws for a fixed column.
+   * Settles the change into every loaded entity of the row, views included. Columns with an `update` option are written too. Throws for a fixed column, or a key that isn't a column.
    * A missing row is not an error.
    */
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T>, data: Type.Update<T>): Promise<void>;
   /**
    * Update every row matching a filter, resolving how many changed.
    *
-   * Throws on an empty filter or a fixed column. Loaded entities among them settle the change.
+   * Throws on an empty filter, a fixed column, or a key that isn't a column. Loaded entities among them settle the change.
    */
   static async update<T extends Type>(this: Type.Class<T>, where: Type.Filter<T>, data: Type.Update<T>): Promise<number>;
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Filter<T>, data: Type.Update<T>): Promise<void | number> {
+    known(this, data);
+
     if (isQuery(id))
       return updateWhere(this, id, data);
 
@@ -923,6 +935,7 @@ abstract class Type extends Model {
    * With `conflict: "update"` an existing row takes the columns given; with `"replace"` every column, omitted ones reset.
    * Fixed and `keep` columns stay; columns with an `update` option take that value. `on` names the properties identifying the row.
    * The change settles into a loaded entity.
+   * Throws for a key that isn't a column.
    *
    * @example
    * await User.insert({ name: "Ann", email: "ann@example.com" });
@@ -934,6 +947,9 @@ abstract class Type extends Model {
   static async insert<T extends Type>(this: Type.Class<T>, data: Type.Insert<T>, options?: Type.Conflict<T>){
     const { connection, fields, ref } = this;
     const given = data as Type.Update<T>;
+
+    known(this, given);
+
     const input = await this.prepare(given);
     const set = options && options.conflict != "ignore" ? await this.prepare({}, true) : {};
 
