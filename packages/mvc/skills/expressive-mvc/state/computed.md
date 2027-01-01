@@ -34,6 +34,15 @@ At bootstrap Model walks the prototype for class-syntax getters (`configurable: 
 
 `this` inside the getter is a **tracking proxy** while it computes; reads through it subscribe. Opt out per read via `this.is` (the un-proxied instance):
 
+Read dependencies in the getter itself. A method called by a getter or render runs on the instance and never subscribes; return a function when the derived value is a predicate:
+
+```ts
+get matches() {
+  const term = this.term.toLowerCase();
+  return (row: Row) => row.name.toLowerCase().includes(term);
+}
+```
+
 ```ts
 get value() {
   const tracked = this.input;        // subscribes

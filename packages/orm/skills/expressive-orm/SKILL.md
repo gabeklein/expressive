@@ -148,6 +148,7 @@ const serve = Remote.handle(host, { expose: { User: ["name"], Post: ["author", "
 - `expose` names the classes served and the properties each shares - read, filter, write. `id` and key parts are always shared. A hidden field with a default is dropped quietly so the server fills it.
 - `check(request, context)` refuses by throwing, or narrows a select by pushing onto `where`.
 - Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which), `denied`, `referenced` (a delete of a row others refer to through a foreign key) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included). Errors from `check` or a rule pass through as thrown.
+- For a hook's message to reach a remote client, throw `new Remote.Error('invalid', 'Explain the rejected value')`; an ordinary hook error becomes `failed` on the client.
 - Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
 
 ### From a server module

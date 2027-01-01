@@ -61,6 +61,8 @@ Events are native `addEventListener` listeners (`onClick`, `onKeyDown`, `onClick
 
 `className`, `style`, `dangerouslySetInnerHTML`, callback/object refs, DOM properties, `data-*`, and `aria-*` are supported. `class` is not accepted, and is ignored through untyped spreads. `data-*`, `aria-*`, `draggable`, `spellcheck` and `contenteditable` write booleans as `"true"`/`"false"` - pass `undefined` to omit one for presence selectors. `autofocus` (or `autoFocus`) focuses the element when it is inserted into the document (browsers honor the attribute only at page load).
 
+SVG attributes are written as in SVG (`stroke-width`, `viewBox`). `value` is controlled; `defaultValue` leaves the input to the DOM after its first value.
+
 ## Styles
 
 One module defines the app's pack - a subclass of `Css` - and components import its `style`:

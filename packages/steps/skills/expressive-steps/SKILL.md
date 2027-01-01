@@ -7,6 +7,8 @@ description: Multi-step processes as Expressive Models (@expressive/steps) - cla
 
 `@expressive/steps` - multi-step processes as Models. `class X extends Steps`: every method is a step, a step schedules the next by calling it, fields carry data between steps. Each step is atomic and registers its own reset; a failure unwinds what committed. Runs repeat, queue, and park on waits answered from outside; status, queue and open waits are reactive. `0.1`, in-process only - nothing persists across a restart.
 
+Use ordinary fields for a page whose next action waits on a person, and a database transaction for one atomic write. Steps fits work that runs between those actions and needs retry, wait or unwind.
+
 ```bash
 npm install @expressive/steps @expressive/mvc
 ```
