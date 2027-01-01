@@ -277,7 +277,7 @@ paths.
 | Getter   | Type                        | Meaning                                                            |
 | -------- | --------------------------- | ------------------------------------------------------------------ |
 | `href`   | `string`                    | Resolved absolute path for the `<a>`.                              |
-| `match`  | `boolean \| undefined`      | `true` exact match, `false` prefix match, `undefined` no match.    |
+| `match`  | `boolean \| undefined`      | `true` exact match, `false` prefix match, `undefined` no match. Ignores a trailing slash. |
 | `active` | `boolean`                   | Whether the current path matches the target at all (`match !== undefined`). |
 
 Both `match`/`active` are **lazy**: a `Link` whose render reads neither stays inert across navigation (no re-render on route changes). Reading either subscribes that instance to navigation.
