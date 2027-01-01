@@ -282,16 +282,16 @@ function tabled(type: Query.Table) {
 /**
  * Takes the table `name` comes to for `type`, and throws where another of `claimed` has it. One set with `static table` may be shared.
  *
- * With `again`, a class of the same name takes it over, as one a hot reload made anew does.
+ * With `using`, the connection's own classes, one of the same name takes it over from a class not among them - assigned, as one a hot reload made anew is.
  */
-function claim(claimed: Map<string, Query.Table>, type: Query.Table, name: string, again?: boolean) {
+function claim(claimed: Map<string, Query.Table>, type: Query.Table, name: string, using?: ReadonlySet<Query.Table>) {
   if (!name || tabled(type))
     return;
 
   const table = (type.schema ? `${type.schema}.` : "") + underscore(name);
   const other = claimed.get(table);
 
-  if (other && other !== type && !(again && other.name === type.name))
+  if (other && other !== type && !(using && !using.has(other) && other.name === type.name))
     throw new Error(other.name === type.name
       ? `Two classes named ${type.name} would share table "${table}", each reading the other's rows. Give each its own connection, or one a \`static table\`.`
       : `${other.name} and ${type.name} would share table "${table}", each reading the other's rows - their names come to the same one. Bind them by different keys: Connection.new({ User, Person }), or give one \`static table\`.`);

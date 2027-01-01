@@ -88,7 +88,10 @@ describe("using", () => {
 
     class ta extends Type { static connection = db; name = str(); }
 
+    const twin = (() => class Ta extends Type { static connection = db; name = str(); })();
+
     await expect((async () => ta.query())()).rejects.toThrow('Ta and ta would share table "ta"');
+    await expect((async () => twin.query())()).rejects.toThrow('Two classes named Ta would share table "ta"');
     await db.close();
   })
 

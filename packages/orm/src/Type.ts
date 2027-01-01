@@ -708,7 +708,7 @@ abstract class Type extends Model {
       connection?._named(this);
 
     if (connection)
-      claim(CLAIMED.get(connection)!, this, key ?? this.name, true);
+      claim(CLAIMED.get(connection)!, this, key ?? this.name, connection.using);
 
     return underscore(key ?? this.name);
   }
