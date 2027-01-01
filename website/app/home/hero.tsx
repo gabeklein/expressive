@@ -249,8 +249,21 @@ style(Aurora, ($) => ({
   _glow: {
     position: 'absolute',
     margin: -REACH,
+    willChange: 'transform',
+    animationName: 'drift',
+    animationDuration: '18s, auto',
+    animationTimingFunction: 'ease-in-out, linear',
+    animationIterationCount: 'infinite, 1',
+    animationDirection: 'alternate, normal',
+    animationFillMode: 'none, both',
     opacity: 0.4,
-    $sm: { opacity: 1 }
+    $sm: { opacity: 1 },
+    '@supports (animation-timeline: scroll())': {
+      animationName: 'drift, recede',
+      animationTimeline: 'auto, scroll(root)',
+      animationRange: 'normal, 0 90vh'
+    },
+    $still: { animationName: 'none' }
   },
   _first: {
     top: -192,
@@ -264,14 +277,16 @@ style(Aurora, ($) => ({
     right: -160,
     width: 672 + REACH * 2,
     height: 672 + REACH * 2,
-    background: light(10)
+    background: light(10),
+    animationDelay: '-9s, 0s'
   },
   _third: {
     bottom: -224,
     left: '33%',
     width: 512 + REACH * 2,
     height: 512 + REACH * 2,
-    background: light(15)
+    background: light(15),
+    animationDelay: '-17s, 0s'
   },
   /** Ends the lights with the hero, where a mask would cost every frame. */
   _veil: {
