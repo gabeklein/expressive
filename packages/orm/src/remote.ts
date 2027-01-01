@@ -1,4 +1,4 @@
-import { Connection, HOOKED, LISTED, NAMED, PLACE, REFERENCED, undo } from './Connection';
+import { Connection, HOOKED, LISTED, merged, NAMED, PLACE, REFERENCED, undo } from './Connection';
 import { daily, daylong } from './day';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
@@ -477,19 +477,28 @@ async function answer(
         const onto = keyed ? await upsert(type, conflict!) : undefined;
         const held = !!onto?.update && scope.length > 0;
 
+        const { around, insert } = HOOKED.get(type.connection)!;
+
         const merge = async () => {
           const given = own(request.data, true);
           const column = (name: string) => type.fields.get(name)!.column;
           const names = conflict!.update!.filter(name => onto!.update!.includes(column(name)));
           const data = Object.fromEntries(names.map(name => [name, given[name] ?? prepared![column(name)] ?? null]));
 
-          if (!await rewrite(type, [...existing, ...scope], data as any))
-            throw outside();
+          const act = async () => {
+            if (!await rewrite(type, [...existing, ...scope], data as any))
+              throw outside();
+          };
+
+          const [before] = await select(type, existing, 1);
+
+          await (before
+            ? around("update", type.ref, act, undefined, merged(onto!, prepared!), before)
+            : act());
 
           return (await select(type, existing, 1))[0];
         };
 
-        const { around, insert } = HOOKED.get(type.connection)!;
         const stored = await (held
           ? around("insert", type.ref, async () => await insert(type.ref, prepared!, true, { on: onto!.on }) ?? merge(), undefined, prepared)
           : type.connection.insert(type.ref, prepared!, request.returns, onto));

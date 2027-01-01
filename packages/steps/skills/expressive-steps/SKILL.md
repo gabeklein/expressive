@@ -71,7 +71,7 @@ const { orderId } = await order;       // runs run(), typed by its return
 order.then.status;                     // reactive
 ```
 
-Inputs are fields (`X.new({ cart })`) or `run`'s arguments. Nothing starts on its own; `new()` stays mvc's setup hook.
+Inputs are fields (`X.new({ cart })`) or `run`'s arguments. Nothing starts on its own - to run on creation, `new() { this.run(); }`, mvc's setup hook. Fields persist across runs.
 
 ## `run` - the entry
 
@@ -94,6 +94,7 @@ Inputs are fields (`X.new({ cart })`) or `run`'s arguments. Nothing starts on it
 - Step arguments are journaled: pass only need-to-know handoffs - what differs between calls, or a value one step found and hands the next. State shared across steps or read from outside is a field. Secrets are neither - pass a reference and resolve it in the step that uses it (`const token = await vault.get(cardRef)`).
 - **The first call ends the step's work.** After its first token a step may only issue tokens and return. A write after it fails the run; settling more than a few microtasks after the last token fails it too. A sync side effect after scheduling is invisible to the guard - side effects are steps.
 - Loops are plain loops, or a step scheduling itself.
+- A step reading a pending value - an unset `set<T>()`, an async factory - waits for it, then runs again from the top: its `reset`s run, its writes are restored, no retry counts. A rejection is the step's failure; so is the wait itself past `commit()`.
 
 `this.then` inside a step, by argument:
 
@@ -117,7 +118,7 @@ A step returns nothing - a value fails the run. `this.then.on({ … })` register
 
 ```ts
 this.then.on({
-  reset: () => stripe.refund(chargeId),      // the step is taken back - reset its effect
+  reset: () => stripe.refund(chargeId),      // the step is taken back - reset its effect; not on stop()
   catch: (error) => {                        // a failure below - return recovers, throw passes on
     if (!(error instanceof Busy)) throw error;
     this.later();
@@ -129,22 +130,15 @@ this.then.on({
 });
 ```
 
-| key | fires (deepest step first, newest first) | function gets |
-| --- | --- | --- |
-| `catch` | a step below failed, no `.catch` closer took it - return recovers, throw passes on | the error |
-| `abort` | ended without completing - a failure no `catch` recovered, `abort()`, a lost race, `stop()`; `commit()`'s counterpart | the error of a failure; nothing for a cancellation (`then.status` tells `aborted` from `stopped`) |
-| `reset` | the step is taken back - a failure leaving the subtree, `abort()`, a lost race; not `stop()` | nothing |
-| `close` | subtree ended any way, last - a finally; alone on a clean finish | nothing |
-
-- One step's order: `catch` → `abort` → `reset` → `close`. `abort` skips a clean end, a recovered failure and `then.end()`; it reaches a subtree still unfinished - a step that completed earlier and is taken back gets `reset` only.
-- `reset` takes back the step's effects; `this.then.restore()` puts a caught branch's fields back now.
-- `catch` returning recovers at its step: the failed part of the subtree unwinds, the step's effects stay, its `reset` does not run; steps it schedules replace the rest. It covers from registration on, the rest of the step's own body included (a throw there runs its resets, then `catch` sees the failed values, restored once it returns); one per step; it runs before a `.catch` on the step's call (inner first); `this.then.retry()` replays the step.
+- Deepest step first, newest first; on one step `catch` → `abort` → `reset` → `close`. `abort` skips a clean end, a recovered failure and `then.end()`; it reaches a subtree still unfinished - a step that completed earlier and is taken back gets `reset` only.
+- `catch` returning recovers at its step: the failed part of the subtree unwinds, the step's effects stay, its `reset` does not run; steps it schedules replace the rest. It covers from registration on, the rest of the step's own body included; one per step, before a `.catch` on the step's call.
 - Every step is atomic: one that throws or is aborted has its own writes restored, fields and `has`/`map` changes alike.
 - Unwind order: failure → handlers newest first back to the nearest catch holding it → that catch's handler → no catch, the run fails. Then the fields of every step taken back are restored, a parallel sibling's writes staying; `run`'s never are.
-- Registered before its step fails, handlers run for that failure too and see the step's partial writes. They run before fields are restored; keys they write are kept. An unknown key throws. `run` registers none - clean up in its tail.
+- Registered before its step fails, handlers run for that failure too and see the step's partial writes. They run before fields are restored; keys they write are kept. `run` registers none - clean up in its tail.
 - Durable runs (future): a handler whose external effect must survive a restart is a step: a method uncalled - `{ catch: this.fallback, abort: this.settle }`, run with the error as its only argument (recorded as `{ name, message, cause }`; a cancellation, `reset` and `close` get none) - or one called for it, `{ reset: this.release(hold) }`, an array a group, with args recorded. Claimed, not scheduled; reaching `before`/`after`. `end`, gates and waits throw in handlers.
 - `this.then.commit()` - the step's failure is not caught and the unwind stops at it (`halted`): what came before stands - e.g. a transcript the run is building. A run holds each step's prior values until a step it leads to commits - commit periodically in a long run. Steps released so stay applied, even if a caught failure unwinds past the commit.
-- Removing a pool member or destroying a map value the step did not add is irreversible: the unwind stops there and warns.
+- `has`/`map` changes are undone per step, by identity - a parallel sibling's stay. A factory map restores exactly only keys the step added.
+- Removing a pool member or destroying a map value the step did not add is irreversible - the unwind stops there and warns - unless the step registers a `reset`.
 - Whole-run undo is `abort()`; partial is a [catch](#catch-and-retry).
 - Plain arrays/objects mutated in place are invisible - assign, or use `has`/`map`.
 
@@ -168,11 +162,10 @@ async deny(call: ToolCall) { this.messages.push(denied(call)); }
 ```
 
 - Status `waiting`; `then.waiting` lists `{ id, step, args, answers, until? }`, reactive - durations included.
-- Answering steps are public and read `undefined` from outside unless an open wait accepts them - the read tracks, so a view shows a button only while it applies: `agent.allow && <button onClick={() => agent.allow(call)} />`.
+- Answering steps are public and read `undefined` from outside unless an open wait accepts them - the read tracks, so a view shows a button only while it applies: `agent.allow && <button onClick={() => agent.allow(call)} />`. The type stays non-optional: a bare `if (agent.allow)` trips TS2774.
 - An outside call answers the wait whose opening step's first argument `===` its own, else the oldest. Its Promise resolves when that answer's subtree is done.
-- A step called beside the answers is a racer: claimed, started when the plan reaches the wait. Inside it, a call to an answer answers that wait. The first answer closes the wait; the racer that answered keeps all it did. The rest lose: signals aborted, unscheduled work dropped, gates released; a step in flight settles, then each losing branch unwinds - resets run, fields restored. Effects without a reset stay. One settling without answering leaves the wait open (a nudge).
-- `this.then({ ms, sec, min, hr, day })` - a duration: a wait nothing answers, journaled `wait#n` with `args: [ms]`. Backoff, timeouts, nudges.
-- Nothing is buffered: an outside call no wait accepts throws.
+- A step called beside the answers is a racer: claimed, started when the plan reaches the wait. Inside it, a call to an answer answers that wait. The first answer closes the wait; the racer that answered keeps all it did. The rest lose and unwind once steps in flight settle; effects without a reset stay. One settling without answering leaves the wait open (a nudge); one throwing fails the run, or the wait's `.catch`.
+- Nothing is buffered: an outside call no wait accepts throws. A call a settled step left behind, in a timer, answers that step's own wait first, and throws once its run has ended.
 
 ## Catch and retry
 
@@ -194,9 +187,10 @@ protected async scan(site: string) {                     // backoff lives in the
   - `.catch(this.noCourier)` - a step method, for a durable run whose recovery must survive a restart: runs given the error; recorded with it as `{ name, message, cause }` (an Error; anything else as thrown).
 - The handler sees the branch's failed state; once its body returns, the branch's fields are restored except keys it wrote, then what it scheduled runs. `this.then.restore()` restores early.
 - It recovers by scheduling, or throws to keep failing - an expected failure is a typed error (`throw new NoCourier()`) the handler checks, rethrowing the rest. A wait in a handler asks for another try; put it under a caught step to catch the next failure too.
-- `this.then.retry()` in a handler replays what the catch is attached to - the failed step or the whole group - with its recorded args, under the same handler. The handler holds the policy; past it, throw or fall back. Throws outside a handler; `.catch(this.then.retry)` throws.
-- `this.then.retried` - replays so far, `0` on a first run; a handler reads the failed one's. Calling a step again from a handler is a new step - `0`.
-- Not caught: rule violations, past `commit()`/irreversible, aborts, failures while stopping or ending.
+- `this.then.retry()` replays what the catch is attached to; the handler holds the policy - past it, throw or fall back. Calling the step again instead is a new step, `then.retried` back at `0`.
+- The nearest enclosing catch takes a failure; a handler's own goes to the one around it.
+- An arrow's `this` is the step that issued it, so with two of its handlers in flight - parallel members each caught by a function with an `await` - writes go unmanaged and step calls throw. Use a step method there.
+- Not caught: rule violations, past `commit()`/irreversible, a throw in a hook or `reset`, aborts, failures while stopping or ending.
 - `catch` replaces a failed attempt; its resets have already run. To keep partial work, handle the error inside the step with `try`/`catch`.
 - Choosing a catch form: a called step (`on({ catch })` only) - a fixed fallback, args known now, recorded, never sees the error, always recovers unless it fails; a step method - a fallback depending on the error, recorded; a function - judgement, may rethrow or `retry()`, process-local.
 
@@ -204,7 +198,11 @@ protected async scan(site: string) {                     // backoff lives in the
 
 `then.stop()` halts keeping what was done; `then.abort()` halts and unwinds - `commit`'s counterpart - even after `stop()`, while steps in flight settle; `then.end()` ends early, keeping everything. Contracts on each.
 
-A failed run nobody awaited throws uncaught two microtasks later.
+A failed run nobody awaited throws uncaught two microtasks later; a stopped or aborted one does not.
+
+## Steering
+
+A field written from outside reaches the next step to read it, unmanaged: `agent.mode = 'yolo'`. Input for a run in progress goes in a `has()` list its loop empties - `this.inbox.pop(0, this.inbox.size)` in a step; `run()` queues a whole run instead.
 
 ## Hooks
 
@@ -212,10 +210,10 @@ Only `before` and `after` are hooks - any other name is a step; `then`, `end`, `
 
 ## Conventions
 
-- Steps are `protected async`; `run` and answering steps public. `_`-prefixed methods are helpers, not steps - they run on the instance, unmanaged.
+- Steps are `protected async`; `run` and answering steps public. `_`-prefixed methods are helpers, not steps - they run on the instance, unmanaged, and cannot schedule.
 - **Coordination first.** A `Steps` class is the process's template. Each step awaits the one call doing its work, then schedules, groups, gates or catches what follows. Request building, stream handling, parsing, choosing between sources go in functions or in a Model the run owns, finds with `get()`, or reports to.
 - Report fields (progress, a status line) are ordinary fields written in steps; the UI subscribes. A failed try restores them - that try did not happen. To keep a value across a failed try write it unmanaged (`this.is.progress = p`, a `_` helper, an owned Model), in a handler of `then.on` or a catch, or in `run`'s tail. UI text is derived from state, not stored.
-- A class already extending another Model or a `Component` holds a `Steps` model as a field (`pull = new Pull()`), which reaches its owner with `get(Owner)`.
+- A class already extending another Model or a `Component` holds a `Steps` model as a field (`pull = new Pull()`), which reaches its owner with `get(Owner)` - writes to the owner are unmanaged.
 - Effects on `then` wait for the instance to be ready (and a component's host to commit); runs do not.
 
 ## Testing

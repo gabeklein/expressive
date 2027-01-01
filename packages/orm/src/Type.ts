@@ -226,7 +226,7 @@ declare namespace Type {
     /**
      * Runs before a row is inserted, receiving its values as `query` would resolve them - a throw cancels the insert.
      *
-     * Covers `new`, `insert` and an upsert, which may leave or update an existing row. Values the database fills, such as an incrementing id, are absent.
+     * Covers `new`, `insert` and an upsert, which may leave or update an existing row - updating one runs `update` hooks too. Values the database fills, such as an incrementing id, are absent.
      * A function it returns runs after the insert - see `delete`.
      */
     insert?: (row: Omit<Columns<T>, "id"> & Partial<Pick<T, "id">>) => unknown;
@@ -234,7 +234,7 @@ declare namespace Type {
     /**
      * Runs before a row is updated by id, receiving it as it is and as it will be - a throw cancels the update.
      *
-     * Covers instance `set` and static `update(id)`; an update by filter skips it. A missing row skips it.
+     * Covers instance `set`, static `update(id)` and an upsert onto an existing row; an update by filter skips it. A missing row skips it.
      * A function it returns runs after the update - see `delete`.
      */
     update?: (row: Columns<T>, next: Columns<T>) => unknown;
@@ -407,6 +407,8 @@ function entities(type: typeof Type){
   return map;
 }
 
+/** Classes whose fields are all in `FIELDS` - an entity which failed to start leaves only some. */
+const READ = new WeakSet<typeof Type>();
 const VIEWS = new WeakMap<typeof Type, boolean>();
 
 function adds(type: typeof Type, parent: typeof Type) {
@@ -794,14 +796,19 @@ abstract class Type extends Model {
   }
 
   static get fields(): Map<string, Field> {
-    let fields = FIELDS.get(this);
+    if (!READ.has(this)) {
+      READ.add(this);
 
-    if (!fields) {
-      (Model.new as Function).call(this).set(null);
-      fields = FIELDS.get(this)!;
+      try {
+        (Model.new as Function).call(this).set(null);
+      }
+      catch (error) {
+        READ.delete(this);
+        throw error;
+      }
     }
 
-    return fields;
+    return FIELDS.get(this)!;
   }
 
   /** Model's context lookup - the instance of this class in context; throws when there is none. */

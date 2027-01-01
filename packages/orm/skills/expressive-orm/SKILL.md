@@ -418,7 +418,7 @@ Upload.on({                                                   // returns a remov
 
 `Class.on(handler)` covers the class and every class extending it, beside Model's lifecycle stages. Register in server code - a module the browser loads ships the handler.
 
-- `insert(row)` runs for `new`, `insert` and upserts, whatever the upsert ends up doing; `update(row, next)` for `set` and `update(id)`; `delete(row)` for instance `delete()` and `delete(id)`. The floor called directly, for a class the connection lists or has used, and a client's requests run them too - so prefer `delete` over `onDelete` for rules that must hold wherever a delete was called.
+- `insert(row)` runs for `new`, `insert` and upserts, whatever the upsert ends up doing; `update(row, next)` for `set`, `update(id)` and an upsert onto a row; `delete(row)` for instance `delete()` and `delete(id)`. The floor called directly, for a class the connection lists or has used, and a client's requests run them too - so prefer `delete` over `onDelete` for rules that must hold wherever a delete was called.
 - A write by filter, a `Query` write or a cascade skips them.
 - A throw cancels the write. A returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback.
 

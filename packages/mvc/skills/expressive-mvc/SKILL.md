@@ -25,6 +25,7 @@ Pre-1.0, breaking changes only in minors. Each has a skill, `expressive-<pkg>`.
 | `postgres` | The same on Postgres or PGlite, rows live over `LISTEN`/`NOTIFY` |
 | `orm` | Their base, re-exported by both - install directly only for the in-memory driver or to write one |
 | `steps` | Multi-step processes - each method a step, with rollback, waits, retries. In-process, not durable |
+| `ui` | Forms, tables, dialogs, selects, dates, on `dom` or React 19. Released separately |
 | `email` | Emails as `dom` JSX, to inlined HTML and plain text |
 | `cli` | Commands from Models, argv onto fields |
 | `env` | Typed `.env` access |
