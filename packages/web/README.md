@@ -479,6 +479,8 @@ export default config({
   ```
 - `next(request)` forwards a rewritten request. Anything other than a `Request` throws, so a wrapper
   that calls back with its own value (`db.transaction(next)`) fails loudly - wrap it: `() => next()`.
+  A transaction so wrapped rolls back when a gate, route or call below throws, a `Redirect` included, and
+  the error reply is still sent. A returned `Response` commits, whatever its status.
   To read the body and still pass it on, read `request.clone()`.
 - `next()` resolves a `Response` with mutable headers (a 101 upgrade as is); a throw below resolves
   its error reply rather than rejecting. A reply `handle` discards has its body cancelled.

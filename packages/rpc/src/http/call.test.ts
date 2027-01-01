@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Model } from "@expressive/mvc";
 
 import type { Endpoint, Seats } from "../call";
-import { Current, install } from "../context";
+import { Current, install, layer } from "../context";
 import { Cookies } from "../cookies";
 import { Forbidden, MethodNotAllowed } from "../errors";
 import { registry } from "../registry";
@@ -32,6 +32,34 @@ async function send(endpoints: Endpoint[], req: ReturnType<typeof request>, dev 
 }
 
 let error: ReturnType<typeof vi.spyOn>;
+
+it("will roll back a database transaction open around a throw, and not a returned status", async () => {
+  const FAILED = Symbol.for("@expressive/orm.failed");
+  const failed = vi.fn();
+  const run = (fn: () => unknown) => scoped({ fetch: (_: Request) => layer(fn) }).fetch(new Request("http://localhost/"));
+
+  (globalThis as any)[FAILED] = failed;
+
+  try {
+    await run(() => new Response("bad", { status: 500 }));
+    await handler({ add: () => 1 })(fetched(request("", "add", "[]")));
+    expect(failed).not.toHaveBeenCalled();
+
+    await run(() => { throw new Forbidden("no"); });
+    expect(failed).toHaveBeenCalledTimes(1);
+
+    await handler({ add: () => { throw new Error("no"); } })(fetched(request("", "add", "[]")));
+    expect(failed).toHaveBeenCalledTimes(2);
+
+    const reply = await run(() => (async function* () { yield "a"; throw new Error("mid"); })());
+
+    expect(failed).toHaveBeenCalledTimes(2);
+    await expect(reply!.text()).rejects.toThrow("mid");
+    expect(failed).toHaveBeenCalledTimes(3);
+  } finally {
+    delete (globalThis as any)[FAILED];
+  }
+});
 
 beforeEach(() => {
   error = vi.spyOn(console, "error").mockImplementation(() => {});

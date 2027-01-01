@@ -100,9 +100,12 @@ const COLLECT = Symbol.for("@expressive/orm.collect");
 const RETIRE = Symbol.for("@expressive/mvc.retire");
 const SESSION = Symbol.for("@expressive/orm.session");
 const BOUND = Symbol.for("@expressive/orm.bound");
+const FAILED = Symbol.for("@expressive/orm.failed");
 const MAX_READ = 256 * 1024;
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
+/** Transactions a request failed in, its error already a reply. */
+const UNDONE = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
 
 const ended = () => new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own. A timer or worker first started inside a session belongs to it - start it at module level.");
@@ -224,8 +227,23 @@ function carried<T>(result: T, within: <R>(run: () => R) => R): T {
   return (reply ? new Response(stream, reply) : stream) as T;
 }
 
+/** Roll back the transactions open here once their function settles - for an error answered rather than thrown. */
+export const undo = () => (globalThis as { [FAILED]?: () => void })[FAILED]?.();
+
+/** The transactions' storage - also lets `@expressive/rpc` and `/dev`, through a shared symbol, roll back those open around a throw they answer. */
 function scope(){
-  return context ??= local<Scope>("Transactions");
+  if (!context) {
+    const opened = context = local<Scope>("Transactions");
+    const shared = globalThis as { [FAILED]?: () => void };
+    const other = shared[FAILED];
+
+    shared[FAILED] = () => {
+      opened.getStore()?.forEach(journal => UNDONE.add(journal));
+      other?.();
+    };
+  }
+
+  return context;
 }
 
 /**
@@ -817,6 +835,7 @@ abstract class Connection extends Model {
    * A transaction belongs to the client it opened on - inside it, a nested `session` with another client runs on that client, outside the transaction.
    * Rollback restores entities changed inside and destroys those created; entities deleted inside are destroyed on commit.
    * Other statements on the connection wait until it ends, unless the driver pools.
+   * Around a request `@expressive/rpc` or `/dev` answers, a throw in its gate, route or call rolls back too, and this still resolves to what `fn` did - the error reply. An error status returned commits.
    * Throws when the driver has no `transact`, or the runtime no `AsyncLocalStorage`.
    *
    * @example
@@ -855,22 +874,25 @@ abstract class Connection extends Model {
     this._transactions.set(abort, closed);
     open?.set(abort, closed);
 
-    let result: T;
-    let effects: unknown[];
+    let result!: T;
+    let effects: unknown[] = [];
 
     try {
       this._check();
-      result = await storage.run(new Map(outer).set(this._holder(), journal), () => this.transact!(() => Promise.race([replaced, (async () => {
-        const result = await fn();
-
+      await storage.run(new Map(outer).set(this._holder(), journal), () => this.transact!(() => Promise.race([replaced, (async () => {
+        result = await fn();
         this._check();
-        return result;
+
+        if (UNDONE.has(journal))
+          throw journal;
       })()])));
       effects = journal.done.map(apply => apply());
     }
     catch (error) {
       journal.undo.reverse().forEach(apply => apply());
-      throw error;
+
+      if (error !== journal)
+        throw error;
     }
     finally {
       CLOSED.add(journal);

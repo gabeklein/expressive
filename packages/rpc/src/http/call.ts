@@ -4,6 +4,7 @@ import { bodyOf } from "../body";
 import { addressesOf } from "../remote";
 import { ensureInstalled, pass, within } from "../context";
 import { ERRORS, MethodNotAllowed, NotFound } from "../errors";
+import { undo } from "../reply";
 import { reserved, walk, type Tree } from "../route";
 
 export interface HandlerOptions {
@@ -156,6 +157,8 @@ export function failure(error: unknown, endpoints: Endpoint[], dev: boolean, hea
 }
 
 async function failed(error: unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
+  undo();
+
   try {
     return respond(await fault(error, endpoints, dev, errors), headers);
   } catch (cause) {

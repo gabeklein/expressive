@@ -361,7 +361,7 @@ const ann = await db.transaction(async () => {
 });
 ```
 
-Commits when `fn` resolves, rolls back and rethrows when it throws. Every statement inside - statics, `Query`, instance writes, effects they trigger - joins without a handle. A nested `transaction` joins the open one. Rollback restores what instances changed, destroys entities created inside, keeps entities deleted inside. Other statements on the connection wait until it ends, except on a pooled driver. Needs `AsyncLocalStorage` from `process.getBuiltinModule` (Bun, Node 20.16+/22.3+, Deno, edge runtimes with Node's `async_hooks`); throws without it - in a browser and on React Native.
+Commits when `fn` resolves, rolls back and rethrows when it throws. Every statement inside - statics, `Query`, instance writes, effects they trigger - joins without a handle. A nested `transaction` joins the open one. Around an rpc or web request, a throw below - `HttpError` and `Redirect` included - rolls back and still resolves its error reply; a returned error status commits. Rollback restores what instances changed, destroys entities created inside, keeps entities deleted inside. Other statements on the connection wait until it ends, except on a pooled driver. Needs `AsyncLocalStorage` from `process.getBuiltinModule` (Bun, Node 20.16+/22.3+, Deno, edge runtimes with Node's `async_hooks`); throws without it - in a browser and on React Native.
 
 ## Sessions
 
