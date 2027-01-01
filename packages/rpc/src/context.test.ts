@@ -1197,9 +1197,13 @@ describe("layer", () => {
 
     describe("in a database session", () => {
       const SESSION = Symbol.for("@expressive/orm.session");
-      const flags = globalThis as { [SESSION]?: () => boolean };
+      const flags = globalThis as { [SESSION]?: () => unknown };
+      const read = (body: ReadableStream) => {
+        const reader = body.getReader();
+        return { next: () => reader.read(), stop: (reason?: unknown) => reader.cancel(reason) };
+      };
 
-      beforeEach(() => void (flags[SESSION] = () => true));
+      beforeEach(() => void (flags[SESSION] = () => read));
       afterEach(() => void delete flags[SESSION]);
 
       it("will read and stop a Response's own body in the scope and async context it was returned in", async () => {
@@ -1255,7 +1259,12 @@ describe("layer", () => {
         expect([await res.text(), res.headers.get("x-gate")]).toEqual(["text", "1"]);
         expect(await open(() => empty)).toBe(empty);
 
-        flags[SESSION] = () => false;
+
+        const fetched = Object.defineProperty(new Response("x"), "url", { value: "http://x/" });
+
+        expect(await open(() => fetched)).toBe(fetched);
+
+        flags[SESSION] = () => undefined;
         expect(await open(() => own)).toBe(own);
       });
 

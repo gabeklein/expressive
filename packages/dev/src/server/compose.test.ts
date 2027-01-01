@@ -526,6 +526,36 @@ describe("settle", () => {
     expect(log).toEqual(["after in session", "closed"]);
   });
 
+  it("will read it as the database session open around it does", async () => {
+    const SESSION = Symbol.for("@expressive/orm.session");
+    const stop = vi.fn();
+    const chunks = ["a", "b"];
+    const read = vi.fn((_body: ReadableStream) => ({
+      next: async () => (chunks.length ? { done: false, value: new TextEncoder().encode(chunks.shift()) } : { done: true }),
+      stop,
+    }));
+    const { app, log } = session(() => new Response(new ReadableStream()));
+
+    (globalThis as any)[SESSION] = () => read;
+
+    try {
+      const reply = await app(page("/api/work"));
+
+      expect([await reply.text(), stop.mock.calls.length]).toEqual(["ab", 0]);
+      await vi.waitFor(() => expect(log).toEqual(["closed"]));
+    } finally {
+      delete (globalThis as any)[SESSION];
+    }
+  });
+
+  it("will mark what next resolves, for the session not to read it again", async () => {
+    let marked: unknown;
+    const app = compose({ handle: async ({ next }) => void (marked = (await next() as any)[Symbol.for("@expressive/orm.bound")]) });
+
+    await app(page("/"), { assets: { fetch: async () => new Response("file") } });
+    expect(marked).toBe(true);
+  });
+
   it("will read a reply's own stream inside, and stay open until it ends, fails or is cancelled", async () => {
     let pulls = 0;
 

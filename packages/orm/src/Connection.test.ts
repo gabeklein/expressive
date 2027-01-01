@@ -658,23 +658,164 @@ describe("session", () => {
     await db.close();
   })
 
-  it("will tell a server whether one is open, so it reads a reply's body in it", async () => {
-    const open = () => (globalThis as any)[Symbol.for("@expressive/orm.session")]();
+  it("will give a server what reads a body in it, where one holds a client", async () => {
+    const open = () => !!(globalThis as any)[Symbol.for("@expressive/orm.session")]();
 
-    await Memory.new().session(async () => {
+    await Store.new().session(async () => {
       await null;
       expect(open()).toBe(true);
-    });
+      await Store.new().session(() => expect(open()).toBe(true));
+    }, {});
 
+    await Store.new().session(() => expect(open()).toBe(false));
     expect(open()).toBe(false);
 
     vi.resetModules();
 
     const copy = await import("./memory");
 
-    await copy.Memory.new().session(() => expect(open()).toBe(true));
-    await Memory.new().session(() => expect(open()).toBe(true));
+    await copy.Memory.new().session(() => expect(open()).toBe(true), {});
+    await Store.new().session(() => expect(open()).toBe(true), {});
     expect(open()).toBe(false);
+  });
+
+  describe("returning a stream", () => {
+    class User extends Type { name = str(); }
+
+    const count = async () => String((await User.query()).length);
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const pulled = (type?: "bytes") => new ReadableStream({
+      type: type as undefined,
+      async pull(controller) { controller.enqueue(encode(await count())); }
+    }, { highWaterMark: 0 });
+
+    async function* generated(){
+      while (true)
+        yield await count();
+    }
+
+    it("will refuse a query made as it is read, once the session ended", async () => {
+      const db = Clients.new([User]);
+      const ended = "This session has ended";
+
+      const first = async (fn: () => unknown) => {
+        const made: any = await db.session(fn, {});
+        const body = made instanceof Response ? made.body! : made;
+
+        return body instanceof ReadableStream ? body.getReader().read() : body.next();
+      };
+
+      for (const fn of [() => pulled(), () => pulled("bytes"), async () => new Response(pulled()), generated, () => db.session(generated), () => db.transaction(pulled)])
+        await expect(first(fn)).rejects.toThrow(ended);
+
+      const made = await db.session(generated, {});
+
+      await expect(made.return(undefined)).resolves.toEqual({ done: true, value: undefined });
+
+      await expect(db.session(async () => {
+        const inner = await db.session(generated);
+        return (await inner.next()).value;
+      }, {})).resolves.toBe("0");
+    });
+
+    it("will keep the rest of a Response, and read and cancel its body as before", async () => {
+      const db = Store.new();
+      const cancel = vi.fn();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encode("a"));
+          controller.enqueue(encode("b"));
+          controller.close();
+        }
+      });
+
+      const reply = await db.session(() => new Response(body, { status: 201, statusText: "Made", headers: { "content-length": "2" } }), {});
+
+      expect([reply.status, reply.statusText, reply.headers.get("content-length"), await reply.text()]).toEqual([201, "Made", "2", "ab"]);
+
+      for (const type of [undefined, "bytes"] as undefined[]) {
+        const open = await db.session(() => new ReadableStream({ type, cancel }), {});
+
+        await open.cancel("left");
+        expect(cancel).toHaveBeenLastCalledWith("left");
+      }
+    });
+
+    it("will leave what it need not or can not read", async () => {
+      const db = Store.new();
+      const fetched = Object.defineProperty(new Response("x"), "url", { value: "http://x/" });
+      const bound = Object.assign(new Response("x"), { [Symbol.for("@expressive/orm.bound")]: true });
+      const used = new Response("x");
+      const locked = new ReadableStream();
+
+      await used.text();
+      locked.getReader();
+
+      for (const value of [fetched, bound, used, locked, new Response(null, { status: 204 }), { body: pulled() }, null])
+        expect(await db.session(() => value, {})).toBe(value);
+
+      const plain = pulled();
+
+      expect(await db.session(() => plain)).toBe(plain);
+    });
+
+    it("will read bytes in growing chunks, each as soon as it comes", async () => {
+      const db = Store.new();
+      const size = 1024 * 1024 + 10;
+      const whole = await db.session(() => new Response(new Blob([new Uint8Array(size).fill(7)]).stream()), {});
+      const bytes = new Uint8Array(await whole.arrayBuffer());
+
+      expect([bytes.length, bytes.every(byte => byte === 7)]).toEqual([size, true]);
+
+      const asked: number[] = [];
+      let left = 8;
+
+      const filled = await db.session(() => new ReadableStream({
+        type: "bytes",
+        pull(controller) {
+          const { byobRequest } = controller;
+          const { byteLength } = byobRequest!.view!;
+
+          if (left--) {
+            asked.push(byteLength / 1024);
+            return byobRequest!.respond(byteLength);
+          }
+
+          controller.close();
+        }
+      }), {});
+
+      await new Response(filled).arrayBuffer();
+      expect(asked).toEqual([16, 32, 64, 128, 256, 256, 256, 256]);
+
+      for (const type of [undefined, "bytes"] as undefined[]) {
+        let send!: ReadableStreamDefaultController;
+        const slow = await db.session(() => new ReadableStream({ type, start: controller => void (send = controller) }), {});
+        const reader = slow.getReader();
+
+        for (const tick of ["one", "two"]) {
+          const read = reader.read();
+
+          send.enqueue(encode(tick));
+          expect(new TextDecoder().decode((await read).value)).toBe(tick);
+        }
+
+        const last = reader.read();
+
+        send.close();
+        expect((await last).done).toBe(true);
+      }
+    });
+
+    it("will pass on an error from it", async () => {
+      const db = Store.new();
+
+      for (const type of [undefined, "bytes"] as undefined[]) {
+        const broken = await db.session(() => new ReadableStream({ type, pull() { throw new Error("broke"); } }, { highWaterMark: 0 }), {});
+
+        await expect(broken.getReader().read()).rejects.toThrow("broke");
+      }
+    });
   });
 
   it("will share entities within a session", async () => {

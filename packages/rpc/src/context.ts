@@ -3,7 +3,7 @@ import { Context, Model } from "@expressive/mvc";
 import { resolver } from "@expressive/mvc/host";
 
 import { bodyOf, capped, originOf, parsed } from "./body";
-import { refusal, RULED, sourceOf, toReply, withHeaders, type Source } from "./reply";
+import { refusal, RULED, toReply, withHeaders, type Source } from "./reply";
 
 interface Layer {
   context: Context;
@@ -420,17 +420,20 @@ export function pass<T>(run: () => T): Promise<Awaited<T> | undefined> {
   return stage(frame(), run, async () => undefined, {}, rethrow) as Promise<Awaited<T> | undefined>;
 }
 
-/** Whether a database session is open here - set by `@expressive/orm` as it opens its first. */
+/** How to read a body in the database session open here, where it holds a client - set by `@expressive/orm` as it opens its first. */
 const SESSION = Symbol.for("@expressive/orm.session");
 
-/** `reply` - in a database session, a body of the app's own read in that session, and in this scope. */
+/**
+ * `reply` - in a database session with a client, a body of the app's own read in that session, and in this scope.
+ *
+ * A fetched `Response`, which has a `url`, runs none of the app's code as it is read.
+ */
 function sending(reply: Response, frame: Frame): Response {
-  const inSession = (globalThis as { [SESSION]?: () => boolean })[SESSION]?.();
-  const body = inSession && reply.body;
+  const read = (globalThis as { [SESSION]?: () => ((body: ReadableStream) => Source) | undefined })[SESSION]?.();
 
-  if (!body || RULED.has(reply) || TRACKED.has(body)) return reply;
+  if (!read || reply.url || RULED.has(reply) || !reply.body || TRACKED.has(reply.body)) return reply;
 
-  const stream = track(sourceOf(body), frame);
+  const stream = track(read(reply.body), frame);
 
   TRACKED.set(stream, undefined);
   return new Response(stream, reply);

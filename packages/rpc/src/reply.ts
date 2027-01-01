@@ -13,7 +13,7 @@ const isRaw = (body: object) =>
 
 const isIterable = (body: object): body is AsyncIterable<Chunk> => Symbol.asyncIterator in body;
 
-export function sourceOf(body: ReadableStream<Chunk> | AsyncIterable<Chunk>): Source {
+function sourceOf(body: ReadableStream<Chunk> | AsyncIterable<Chunk>): Source {
   if (body instanceof ReadableStream) {
     const reader = body.getReader();
     return { next: () => reader.read() as Promise<IteratorResult<Chunk>>, stop: reason => reader.cancel(reason) };
