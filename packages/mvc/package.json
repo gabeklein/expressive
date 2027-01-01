@@ -60,7 +60,6 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "devDependencies": {
-    "@types/node": "^18.19.0",
     "tsdown": "^0.20.1"
   }
 }

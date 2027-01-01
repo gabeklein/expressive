@@ -8,14 +8,11 @@ const apps = import.meta.glob<{ default: () => Component.Node }>(
 
 const KEY = 'expressive-examples-page';
 
-/** The example a frame renders: its iframe's `data-example`, or `?page=<path>` standalone - kept for a reload. */
+/** The example a frame renders: `?page=<path>`, kept for a reload. */
 export const loadFrame = () => {
   const page = new URLSearchParams(location.search).get('page');
 
   if (page) sessionStorage.setItem(KEY, page);
 
-  return apps[
-    window.frameElement?.getAttribute('data-example') ??
-      `${BASE}${page ?? sessionStorage.getItem(KEY) ?? home}/App.tsx`
-  ];
+  return apps[`${BASE}${page ?? sessionStorage.getItem(KEY) ?? home}/App.tsx`];
 };
