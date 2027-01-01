@@ -2,7 +2,7 @@ import { Model } from '@expressive/mvc';
 
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
-import { Field, match, row, scoped } from './Field';
+import { Field, match, row, scoped, underscore } from './Field';
 import type { Type } from './Type';
 
 declare namespace Connection {
@@ -90,6 +90,9 @@ const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
 const LISTED = new WeakSet<Query.Table>();
+
+/** Classes of each connection, by the table their key or name comes to. */
+const CLAIMED = new WeakMap<Connection, Map<string, Query.Table>>();
 const PLACE = new WeakMap<Connection, string>();
 const PLACES = new Set<string>();
 const VIEW = {} as { of(type: Query.Table): boolean };
@@ -276,6 +279,26 @@ function tabled(type: Query.Table) {
   return "table" in Object.getPrototypeOf(type);
 }
 
+/**
+ * Takes the table `name` comes to for `type`, and throws where another of `claimed` has it. One set with `static table` may be shared.
+ *
+ * With `using`, the connection's own classes, one of the same name takes it over from a class not among them - assigned, as one a hot reload made anew is.
+ */
+function claim(claimed: Map<string, Query.Table>, type: Query.Table, name: string, using?: ReadonlySet<Query.Table>) {
+  if (!name || tabled(type))
+    return;
+
+  const table = (type.schema ? `${type.schema}.` : "") + underscore(name);
+  const other = claimed.get(table);
+
+  if (other && other !== type && !(using && !using.has(other) && other.name === type.name))
+    throw new Error(other.name === type.name
+      ? `Two classes named ${type.name} would share table "${table}", each reading the other's rows. Give each its own connection, or one a \`static table\`.`
+      : `${other.name} and ${type.name} would share table "${table}", each reading the other's rows - their names come to the same one. Bind them by different keys: Connection.new({ User, Person }), or give one \`static table\`.`);
+
+  claimed.set(table, type);
+}
+
 function ambient(type: Query.Table): Connection | undefined {
   const into = latest;
 
@@ -286,6 +309,10 @@ function ambient(type: Query.Table): Connection | undefined {
     into._named(type);
 
   check(into.constructor, type);
+
+  if (!VIEW.of(type))
+    claim(CLAIMED.get(into)!, type, type.name);
+
   (into.using as Set<Query.Table>).add(type);
   type.connection = into;
 
@@ -496,6 +523,11 @@ abstract class Connection extends Model {
       check(new.target, type);
     }
 
+    const claimed = new Map<string, Query.Table>();
+
+    for (const [key, type] of entries)
+      claim(claimed, type, Array.isArray(using) ? type.name : key);
+
     for (const type of seen)
       for (let of = type; !of.hasOwnProperty("table") && VIEW.of(of);) {
         of = Object.getPrototypeOf(of);
@@ -505,6 +537,7 @@ abstract class Connection extends Model {
       }
 
     super();
+    CLAIMED.set(this, claimed);
 
     this.using = new Set(entries.map(([key, type]) => {
       if (!Array.isArray(using))
@@ -927,4 +960,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, bound, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };
+export { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };

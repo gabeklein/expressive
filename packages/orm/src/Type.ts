@@ -1,6 +1,6 @@
 import { Context, Model } from '@expressive/mvc';
 
-import { ambient, bound, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { daily, daylong } from './day';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
@@ -702,8 +702,13 @@ abstract class Type extends Model {
     if (!key && /.\$\d+$/.test(this.name))
       throw new Error(`${this.name} can't name its table - a bundler adds "$" and a number to a class name already taken, and may choose another in the next build. Give it \`static table\`, or bind it by key: Connection.new({ User }). An earlier build may have left rows in "${underscore(this.name)}" - move them to the table you name.`);
 
+    const connection = bound(this);
+
     if (!key)
-      bound(this)?._named(this);
+      connection?._named(this);
+
+    if (connection)
+      claim(CLAIMED.get(connection)!, this, key ?? this.name, connection.using);
 
     return underscore(key ?? this.name);
   }

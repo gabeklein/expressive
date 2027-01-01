@@ -50,6 +50,71 @@ describe("using", () => {
     expect(db.using).toEqual(new Set([Foo]));
   })
 
+  it("will refuse two classes whose names come to one table", async () => {
+    class Ta extends Type { name = str(); }
+    class ta extends Type { name = str(); }
+    class Own extends Type { static table = "ta"; name = str(); }
+    class Kept extends Type { static schema = "other"; name = str(); }
+
+    expect(() => Store.new([Ta, ta])).toThrow('Ta and ta would share table "ta", each reading the other\'s rows - their names come to the same one. Bind them by different keys: Connection.new({ User, Person }), or give one `static table`.');
+    expect(() => Store.new({ noteBook: Ta, note_book: ta })).toThrow('would share table "note_book"');
+
+    await Store.new([Ta, Own]).close();
+    await Store.new({ Ta, other: ta }).close();
+
+    const db = Memory.new({ Ta: Kept });
+    class View extends Ta {}
+
+    await Ta.query();
+    await View.query();
+    await expect((async () => ta.query())()).rejects.toThrow('Ta and ta would share table "ta"');
+    expect(db.using).toEqual(new Set([Kept, Ta]));
+    await db.close();
+  })
+
+  it("will refuse a second class of one name on a shared connection", async () => {
+    const db = Memory.new();
+    const made = () => class User extends Type { name = str(); };
+
+    await made().query();
+    await expect((async () => made().query())()).rejects.toThrow('Two classes named User would share table "user", each reading the other\'s rows. Give each its own connection, or one a `static table`.');
+    await db.close();
+  })
+
+  it("will refuse a class assigned a connection whose name comes to another's table", async () => {
+    class Ta extends Type { name = str(); }
+
+    const db = Memory.new([Ta]);
+
+    class ta extends Type { static connection = db; name = str(); }
+
+    const twin = (() => class Ta extends Type { static connection = db; name = str(); })();
+
+    await expect((async () => ta.query())()).rejects.toThrow('Ta and ta would share table "ta"');
+    await expect((async () => twin.query())()).rejects.toThrow('Two classes named Ta would share table "ta"');
+    await db.close();
+  })
+
+  it("will let a class made anew take its table on an assigned connection", async () => {
+    const db = Memory.new();
+    const made = () => class User extends Type { static connection = db; name = str(); };
+
+    await made().insert({ name: "a" });
+    expect(await made().count()).toBe(1);
+    await db.close();
+  })
+
+  it("will join a class after a view of it", async () => {
+    class User extends Type { name = str(); }
+    class View extends User {}
+
+    const db = Memory.new();
+
+    await View.query();
+    await User.query();
+    await db.close();
+  })
+
   it("will bind types by key", () => {
     class Foo extends Type {}
 
