@@ -222,6 +222,17 @@ export function write(units: Unit[]) {
   return out;
 }
 
+/** The source of a block, then the same with what would start something else escaped. */
+export function spellings(units: Unit[]) {
+  const source = write(units);
+  const number = /^\d+(?=[.)])/.exec(source)?.[0];
+
+  return [
+    source,
+    number ? `${number}\\${source.slice(number.length)}` : `\\${source}`
+  ];
+}
+
 /** An address to put in a link, or nothing if it isn't one to put in a page. */
 export function address(href: string) {
   href = href.trim();
@@ -458,29 +469,26 @@ export async function apply(
     const tried = new Set<string>();
 
     for (const escape of [undefined, SYNTAX, PUNCTUATION]) {
-      const spelled =
-        source.slice(0, block.start) +
-        write(
-          wanted.map((x) =>
-            x.fresh && escape
-              ? { ...x, source: x.text.replace(escape, '\\$&') }
-              : x.fresh
-                ? { ...x, source: x.text }
-                : x
-          )
-        ) +
-        source.slice(block.end);
+      const escaped = wanted.map((x) =>
+        x.fresh
+          ? { ...x, source: escape ? x.text.replace(escape, '\\$&') : x.text }
+          : x
+      );
 
-      if (tried.has(spelled)) continue;
-      tried.add(spelled);
+      for (const text of spellings(escaped)) {
+        if (tried.has(text)) continue;
+        tried.add(text);
 
-      const found = await read(spelled).catch(() => undefined);
+        const spelled =
+          source.slice(0, block.start) + text + source.slice(block.end);
+        const found = await read(spelled).catch(() => undefined);
 
-      if (
-        found?.shape == page.shape &&
-        flatsOf(found, spelled).join('\n') == expected
-      )
-        return { source: spelled, page: found, block: index };
+        if (
+          found?.shape == page.shape &&
+          flatsOf(found, spelled).join('\n') == expected
+        )
+          return { source: spelled, page: found, block: index };
+      }
     }
   }
 

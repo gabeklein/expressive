@@ -9,6 +9,7 @@ import {
   keyOf,
   normalize,
   Refused,
+  spellings,
   trimmed,
   unitsOf,
   write,
@@ -104,16 +105,6 @@ function count({ outline }: Ranges) {
   walk(outline);
 
   return counts;
-}
-
-function spellings(units: Unit[]) {
-  const source = write(units);
-  const number = /^\d+(?=[.)])/.exec(source)?.[0];
-
-  return [
-    source,
-    number ? `${number}\\${source.slice(number.length)}` : `\\${source}`
-  ];
 }
 
 function split(

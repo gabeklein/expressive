@@ -1,0 +1,312 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import mdx from '../vite';
+import edit from './plugin';
+import type { Ask, Reply } from './protocol';
+
+let root: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'edit-'));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true });
+});
+
+const LOCAL = { origin: 'http://localhost:5173', host: 'localhost:5173' };
+
+function start() {
+  const plugin = edit() as any;
+  const pages = mdx() as any;
+  const httpServer = new EventEmitter();
+  const events = new EventEmitter();
+  const clients = new Set<any>();
+  const reloadModule = vi.fn();
+  const modules = new Map<string, Set<unknown>>();
+  const config = {
+    root,
+    command: 'serve',
+    plugins: [{}, { api: { expressiveRanges: async () => {} } }, plugin, pages]
+  };
+
+  pages.configResolved(config);
+  plugin.configResolved(config);
+  plugin.configureServer({
+    httpServer,
+    ws: { clients, on: events.on.bind(events) },
+    environments: {
+      client: {
+        reloadModule,
+        moduleGraph: { getModulesByFile: (x: string) => modules.get(x) }
+      }
+    }
+  });
+
+  function connect(
+    headers: Record<string, string> = LOCAL,
+    remoteAddress = '127.0.0.1'
+  ) {
+    const _socket = { remoteAddress };
+    const client = { socket: { _socket }, send: vi.fn() };
+
+    httpServer.emit('upgrade', { headers, socket: _socket });
+    clients.add(client);
+
+    return {
+      client,
+      told: (event: string) =>
+        client.send.mock.calls.flatMap(([name, data]) =>
+          name == `expressive-edit:${event}` ? [data] : []
+        ),
+      ask: (ask: Ask) =>
+        new Promise<Reply>((done) => {
+          const rid = Math.random();
+
+          client.send.mockImplementation(
+            (_, data) => data.rid == rid && done(data)
+          );
+          events.emit('expressive-edit:ask', { rid, ...ask }, client);
+        })
+    };
+  }
+
+  const context = (consumer = 'client') => ({
+    environment: { config: { consumer } }
+  });
+
+  async function open(name: string, source: string, consumer?: string) {
+    const file = join(root, name);
+
+    writeFileSync(file, source);
+    await plugin.transform.handler.call(context(consumer), source, file);
+    modules.set(file, new Set([file]));
+
+    return file;
+  }
+
+  const load = (file: string, consumer?: string) =>
+    plugin.load.call(context(consumer), file);
+
+  const remove = (file: string) => {
+    rmSync(file);
+
+    return plugin.hotUpdate.handler.call(context(), { type: 'delete', file });
+  };
+
+  function update(file: string, source: string, consumer?: string) {
+    writeFileSync(file, source);
+
+    return plugin.hotUpdate.handler.call(context(consumer), {
+      file,
+      modules: [{ file }, { file: 'other' }],
+      read: () => readFileSync(file, 'utf8')
+    });
+  }
+
+  return { connect, open, load, update, remove, events, modules, reloadModule };
+}
+
+/** Opens a page and asks for its id. */
+async function page(app: ReturnType<typeof start>, source = 'One.\n') {
+  const file = await app.open('page.mdx', source);
+  const { ask, told } = app.connect();
+
+  await ask({ do: 'hello', pages: [] });
+  expect(told('status')).toEqual([]);
+
+  const { page } = await ask({
+    do: 'apply',
+    page: '',
+    op: { type: 'text', run: 0, text: '' }
+  });
+
+  expect(page).toBeUndefined();
+
+  const id = (await import('./ranges')).idOf('page.mdx', source);
+
+  await ask({ do: 'hello', pages: [id] });
+  expect(told('status')).toHaveLength(1);
+
+  return { file, id, ask, told };
+}
+
+it('will serve a page as edited, and write it when saved', async () => {
+  const app = start();
+  const { file, id, ask } = await page(app);
+  const reply = await ask({
+    do: 'apply',
+    page: id,
+    op: { type: 'text', run: 0, text: 'Two.' }
+  });
+
+  expect(reply.page).not.toBe(id);
+  expect(app.load(file)).toBe('Two.\n');
+  expect(app.load(file, 'server')).toBeUndefined();
+  expect(app.reloadModule).toBeCalledWith(file);
+  expect(readFileSync(file, 'utf8')).toBe('One.\n');
+
+  const stale = await ask({ do: 'travel', page: id, to: 0 });
+
+  expect(stale.error).toBe('stale');
+  expect(await ask({ do: 'save' })).toMatchObject({ error: undefined });
+  expect(readFileSync(file, 'utf8')).toBe('Two.\n');
+
+  const { page: first } = await ask({
+    do: 'travel',
+    page: reply.page!,
+    to: 0
+  });
+
+  expect(first).toBe(id);
+  expect(app.load(file)).toBe('One.\n');
+
+  const { page: last } = await ask({ do: 'discard', page: id });
+
+  expect(last).toBe(reply.page);
+  expect(await ask({ do: 'tidy' })).toEqual({ rid: expect.any(Number) });
+});
+
+it('will say what it refuses', async () => {
+  const app = start();
+  const { file, id, ask } = await page(app, '`a`\n');
+  const op = { type: 'text', run: 0, text: 'a ` b' } as const;
+  const { error } = await ask({ do: 'apply', page: id, op });
+
+  expect(error).toContain("Markdown can't hold this");
+
+  const other = app.connect({});
+
+  app.modules.clear();
+  await ask({ do: 'apply', page: id, op: { ...op, text: 'b' } });
+  expect(other.told('status')).toEqual([]);
+  writeFileSync(file, 'Unseen.\n');
+  expect((await ask({ do: 'save' })).error).toContain('page.mdx also changed');
+});
+
+it('will hold only pages a browser asks for', async () => {
+  const app = start();
+
+  expect(app.load(await app.open('a.mdx', 'One.\n', 'server'))).toBeUndefined();
+  expect(app.load(await app.open('a.mdx', '<Broken\n'))).toBeUndefined();
+  expect(app.load(await app.open('a.ts', 'One.\n'))).toBeUndefined();
+
+  const file = await app.open('a.mdx', 'One.\n');
+
+  await app.open('a.mdx', 'Two.\n');
+  expect(app.load(file)).toBe('One.\n');
+});
+
+it('will update a page changed elsewhere, but not for its own save', async () => {
+  const app = start();
+  const file = await app.open('page.mdx', 'One.\n');
+
+  expect(await app.update(file, 'Two.\n', 'server')).toBeUndefined();
+  expect(await app.update(join(root, 'a.mdx'), 'One.\n')).toBeUndefined();
+  expect(await app.update(file, 'One.\n')).toEqual([{ file: 'other' }]);
+  expect(await app.update(file, 'Two.\n')).toHaveLength(2);
+  expect(app.load(file)).toBe('Two.\n');
+});
+
+it('will answer only a browser here, or at EDIT_ORIGIN', async () => {
+  vi.stubEnv('EDIT_ORIGIN', 'https://edit.example');
+
+  const app = start();
+  const { told } = app.connect();
+  const isRefused = async (...args: Parameters<typeof app.connect>) => {
+    const client = app.connect(...args);
+    const { error } = await client.ask({ do: 'tidy' });
+
+    expect(client.told('status')).toEqual([]);
+
+    return !!error;
+  };
+  const remote = { origin: 'https://edit.example', host: 'edit.example' };
+  const local = LOCAL;
+
+  await app.open('page.mdx', 'One.\n');
+
+  expect(await isRefused(local)).toBe(false);
+  expect(
+    await isRefused({ origin: 'http://[::1]:5173', host: '[::1]:5173' }, '::1')
+  ).toBe(false);
+  expect(await isRefused(remote)).toBe(false);
+  expect(await isRefused({ ...remote, 'x-forwarded-for': '1.2.3.4' })).toBe(
+    false
+  );
+
+  expect(await isRefused(local, '192.168.0.2')).toBe(true);
+  expect(await isRefused(remote, '192.168.0.2')).toBe(true);
+  expect(await isRefused({ ...local, 'x-forwarded-for': '1.2.3.4' })).toBe(
+    true
+  );
+  expect(await isRefused({})).toBe(true);
+  expect(await isRefused({ ...local, host: 'localhost:8080' })).toBe(true);
+  expect(await isRefused({ origin: 'https://other.example' })).toBe(true);
+  expect(await isRefused({ ...remote, host: 'other.example' })).toBe(true);
+  expect(await isRefused({ ...remote, origin: 'http://edit.example' })).toBe(
+    true
+  );
+  expect(told('reply')).toEqual([]);
+});
+
+it.each(['http://edit.example', 'https://edit.example/docs', 'https://'])(
+  'will throw if EDIT_ORIGIN is %s',
+  (origin) => {
+    vi.stubEnv('EDIT_ORIGIN', origin);
+    expect(start).toThrow('one https address');
+  }
+);
+
+it('will survive a message it cannot read', async () => {
+  const { connect, events } = start();
+
+  for (const headers of [LOCAL, {}] as Record<string, string>[]) {
+    const { client } = connect(headers);
+
+    events.emit('expressive-edit:ask', undefined, client);
+    await vi.waitFor(() =>
+      expect(client.send).toBeCalledWith('expressive-edit:reply', {
+        rid: undefined,
+        error: expect.any(String)
+      })
+    );
+  }
+});
+
+it('will keep unsaved work when the server restarts', async () => {
+  const { file, id, ask } = await page(start(), 'One.\n\nTwo.\n');
+  const op = { type: 'text', run: 0, text: 'Uno.' } as const;
+
+  await ask({ do: 'apply', page: id, op });
+  writeFileSync(file, 'One.\n\nDos.\n');
+
+  const app = start();
+
+  await app.connect().ask({ do: 'tidy' });
+  expect(app.load(file)).toBe('Uno.\n\nDos.\n');
+
+  rmSync(file);
+  expect(start().load(file)).toBe('Uno.\n\nDos.\n');
+});
+
+it('will let go of a deleted page, unless it has changes to undo or redo', async () => {
+  const app = start();
+  const { file, id, ask } = await page(app);
+  const op = { type: 'text', run: 0, text: 'Uno.' } as const;
+  const other = await app.open('other.mdx', 'Two.\n');
+
+  const { page: next } = await ask({ do: 'apply', page: id, op });
+
+  await ask({ do: 'travel', page: next!, to: 0 });
+  await app.remove(file);
+  await app.remove(other);
+  expect(app.load(file)).toBe('One.\n');
+  expect(app.load(other)).toBeUndefined();
+});
