@@ -1280,6 +1280,23 @@ describe("a gate from elsewhere", () => {
     [`import { guard } from "../lib/guard"; export = guard;`, "Its exports are CommonJS"],
     [`module.exports = () => { throw new Error("no"); };`, "Its exports are CommonJS"],
     [`"use strict"; exports.default = () => {};`, "Its exports are CommonJS"],
+    ['Object.defineProperty(exports, "default", { value: () => {} });', "Its exports are CommonJS"],
+    ['Object.assign(exports, { default: () => {} });', "Its exports are CommonJS"],
+    ['Object.assign(module.exports, { default: () => {} });', "Its exports are CommonJS"],
+    ['module["exports"] = () => {};', "Its exports are CommonJS"],
+    ['module[`exports`] = () => {};', "Its exports are CommonJS"],
+    ['const gate = (module.exports = () => {});', "Its exports are CommonJS"],
+    ['if (true) module.exports = () => {};', "Its exports are CommonJS"],
+    ['(() => { exports.default = () => {}; })();', "Its exports are CommonJS"],
+    ['__exportStar(require("./guard"), exports);', "Its exports are CommonJS"],
+    ['const own = module; own.exports = () => {};', "Its exports are CommonJS"],
+    ['const { exports: own } = module; own.default = () => {};', "Its exports are CommonJS"],
+    ['this.default = () => {};', "Its exports are CommonJS"],
+    ['import { guard } from "../lib/guard"; module.exports = guard;', "Its exports are CommonJS"],
+    ['import { guard } from "../lib/guard"; module["exports"] = guard;', "Its exports are CommonJS"],
+    ['import { guard } from "../lib/guard"; Object.assign(exports, { default: guard });', "Its exports are CommonJS"],
+    ['import { guard, type guard as exports } from "../lib/guard"; exports.default = guard;', "Its exports are CommonJS"],
+    ['import { guard } from "../lib/guard"; import type module from "../lib/guard"; module.exports = guard;', "Its exports are CommonJS"],
     [`export { type default } from "../lib/guard";`, "as a type alone"],
     [`export type { default } from "../lib/guard";`, "as a type alone"],
   ])("will refuse in dev and a build: %s", async (index, problem) => {
@@ -1307,8 +1324,12 @@ describe("a gate from elsewhere", () => {
     await expect(built()).rejects.toThrow(problem);
   });
 
-  it("will leave an index with no exports that only mentions them", async () => {
-    const { dev, built } = await answers(`// exports nothing = no gate\nconsole.debug("exports", "é");`);
+  it.each([
+    `// exports nothing = no gate\nconsole.debug("module.exports", { exports: 1 }.exports);`,
+    `import * as module from "../lib/guard"; import { guard as exports } from "../lib/guard"; console.debug(module.exports, exports);`,
+    `import { guard } from "../lib/guard"; const load = (module: any) => module.guard ?? module["guard"]; console.debug(load({ guard }));`,
+  ])("will leave an index that exports nothing: %s", async index => {
+    const { dev, built } = await answers(index);
 
     expect([dev.status, await built()]).toEqual([200, 200]);
   });

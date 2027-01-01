@@ -111,7 +111,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
     if (problem) scan.problems.push(problem);
   }
 
-  scan.problems.push(...(await ungated(module, source, sources, owned)));
+  scan.problems.push(...(await ungated(module, sources, owned)));
 
   // Re-exported, it isn't among the module's own - and is checked as it loads, being a gate only then.
   if (!module.exports.has("default") && exportsDefault(module) && (!only || only.has("default"))) await gate(scan, undefined, module, sources, owned, modules);
@@ -237,12 +237,12 @@ const exportsDefault = ({ body, exports }: Module) =>
       : node.type === "ExportNamedDeclaration" && node.exportKind !== "type" && node.specifiers.some(spec => spec.exportKind !== "type" && nameOf(spec.exported) === "default"));
 
 /** What is wrong with a gate's module that has none, but reads as though it does. */
-async function ungated(module: Module, source: string, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
+async function ungated(module: Module, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
   const { file, body } = module;
   const name = basename(file);
 
   if (!/^(index\.|_)/.test(name) || exportsDefault(module)) return [];
-  if (body.some(node => node.type === "TSExportAssignment" || (node.type === "ExpressionStatement" && /^(module\.)?exports\b[^=]*=/.test(source.slice(node.start, node.end))))) return ["Its exports are CommonJS, which gates nothing here - a gate is `export default`."];
+  if (commonjs(module)) return ["Its exports are CommonJS, which gates nothing here - a gate is `export default`."];
 
   if (body.some(node => node.type === "ExportNamedDeclaration" && node.specifiers.some(spec => nameOf(spec.exported) === "default")))
     return ["Its default is exported as a type alone, which gates nothing - drop `type` for a gate."];
@@ -259,6 +259,27 @@ async function ungated(module: Module, source: string, sources: Sources, owned: 
   }));
 
   return found.flat();
+}
+
+/** Whether a module may export as CommonJS - by any use of `exports` or `module.exports`, or with no `import` or `export`, of `module` or `this`. */
+function commonjs({ body }: Module): boolean {
+  const script = !body.some(isModule);
+  const imported = body.flatMap(node => node.type === "ImportDeclaration" && node.importKind !== "type" ? node.specifiers.filter(spec => spec.type !== "ImportSpecifier" || spec.importKind !== "type").map(spec => spec.local.name) : []);
+  const free = (node: any, name: string) => node?.type === "Identifier" && node.name === name && !imported.includes(name);
+
+  const uses = (node: any): boolean => {
+    if (!node || typeof node != "object") return false;
+    if (Array.isArray(node)) return node.some(uses);
+
+    const { type, object, property, computed } = node;
+
+    if (type === "TSExportAssignment" || free(node, "exports") || (script && (type === "ThisExpression" || free(node, "module")))) return true;
+    if (type === "MemberExpression" && free(object, "module") && (computed ? property.type !== "Literal" || property.value === "exports" : property.name === "exports")) return true;
+
+    return Object.entries(node).some(([key, value]) => (computed || node.shorthand || (key !== "key" && key !== "property")) && uses(value));
+  };
+
+  return body.some(node => node.type !== "ImportDeclaration" && uses(node));
 }
 
 const beside = (path: string) => ["", ".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"].map(ext => path.replace(ext && /\.[cm]?jsx?$/, "") + ext).find(file => statSync(file, { throwIfNoEntry: false })?.isFile());
