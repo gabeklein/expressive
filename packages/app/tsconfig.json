@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "useDefineForClassFields": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@expressive/app",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true,
+    "skipDefaultLibCheck": true,
+    "noUnusedLocals": true,
+    "sourceMap": true,
+    "strict": true,
+    "types": ["node"],
+    "paths": {
+      "@expressive/app": ["./src"],
+      "@expressive/app/*": ["./src/*"],
+      "@expressive/dev": ["../dev/src"],
+      "@expressive/dev/*": ["../dev/src/*"],
+      "@expressive/jsx/*": ["../jsx/src/*"],
+      "@expressive/url/*": ["../url/src/*"],
+      "@expressive/inspect/*": ["../inspect/src/*"],
+      "@expressive/rpc/*": ["../rpc/src/*"],
+      "@expressive/env/*": ["../env/src/*"],
+      "@expressive/dom/*": ["../dom/src/*"],
+      "@expressive/mvc/*": ["../mvc/src/*"],
+      "@expressive/*": ["../*/src"]
+    }
+  },
+  "exclude": ["node_modules", "dist", "vitest.config.ts"]
+}

@@ -1,9 +1,9 @@
 import { Model, type Component } from "@expressive/mvc";
-import { BrowserRouter, Route } from "@expressive/url";
+import { BrowserRouter, Route, Router as Memory } from "@expressive/url";
 import { NotFound, Redirect } from "@expressive/rpc";
 
 import { calledAt } from "./call";
-import { catches, files, hostOf, load, report, resolved } from "./route";
+import { catches, files, hostOf, load, rendering, report, resolved, updated } from "./route";
 
 declare module "@expressive/url" {
   /**
@@ -81,7 +81,8 @@ export class Router extends BrowserRouter {
       },
     });
     const router = this.is;
-    const release = super.new();
+    const browser = typeof window != "undefined" || rendering();
+    const release = browser ? super.new() : (Reflect.get(Memory.prototype, "new", this) as () => void).call(this);
     return () => { stop(); release?.(); };
   }
 
@@ -90,7 +91,7 @@ export class Router extends BrowserRouter {
   }
 
   protected next(url: string, replace?: boolean) {
-    if (typeof window == "undefined") return Promise.resolve(this.locate(url));
+    if (rendering()) return Promise.resolve(this.locate(url));
 
     return super.next(url, replace);
   }
@@ -99,3 +100,4 @@ export class Router extends BrowserRouter {
 Object.defineProperty(Router, Symbol.for("@expressive/dev#route"), { value: load });
 Object.defineProperty(Router, Symbol.for("@expressive/dev#files"), { value: files });
 Object.defineProperty(Router, Symbol.for("@expressive/dev#call"), { value: calledAt });
+Object.defineProperty(Router, Symbol.for("@expressive/dev#updated"), { value: updated });

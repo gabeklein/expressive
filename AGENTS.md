@@ -23,6 +23,7 @@ packages/cli    - Commands from Models, one bin across packages (@expressive/cli
 packages/env    - Typed .env access and the `expressive env` command (@expressive/env)
 packages/dev    - App base over Vite: api/, rpc, file routes for a platform to show (@expressive/dev)
 packages/web    - Web apps: the browser platform on /dev, all an app installs (@expressive/web)
+packages/app    - Native apps: the NativeScript platform on /dev, unreleased (@expressive/app)
 packages/mdx    - MDX pages for /web apps, unstyled or on Prose and Docs (@expressive/mdx)
 packages/email  - Email components and rendering on dom (@expressive/email)
 packages/orm    - Entities on Model, driver contract, Query, memory driver (@expressive/orm)

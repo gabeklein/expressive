@@ -10,6 +10,8 @@ export class BrowserRouter extends Router {
   path = typeof window == 'undefined' ? '/' : window.location.pathname;
 
   protected async next(url: string, replace?: boolean) {
+    if (typeof window == 'undefined') return super.next(url, replace);
+
     await navigate(
       this,
       (work) => this.navigate(work),
@@ -29,11 +31,15 @@ export class BrowserRouter extends Router {
 
   // The browser owns the history stack; popstate synchronizes its location.
   protected step(delta: number) {
-    if (delta) history.go(delta);
+    if (typeof window == 'undefined') super.step(delta);
+    else if (delta) history.go(delta);
   }
 
   protected new() {
-    if (typeof window == 'undefined') return () => {};
+    if (typeof window == 'undefined') {
+      this.entries = [this.url];
+      return () => {};
+    }
 
     this.locate(current());
     bindLocation(this);

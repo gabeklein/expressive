@@ -176,7 +176,7 @@ Not supported by the public contract:
 Do not simulate these by relying on current normalization accidents - use the
 host/framework router until the feature lands.
 
-On React Native use Router directly. BrowserRouter binds to nothing without `window`;
+On React Native use Router directly. Its `window` has no `location`, so BrowserRouter throws;
 Link and NavLinks render DOM elements, so native buttons call `go` instead.
 
 ## Accessibility ownership

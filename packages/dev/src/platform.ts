@@ -47,6 +47,14 @@ export abstract class Platform extends Model {
   page?(url: string, document: () => Promise<unknown>): Promise<Response>;
 
   /**
+   * Runs `expressive dev` in place of this package's own server, for a platform whose tools bring one. Resolves once it ends.
+   *
+   * `port` is `--port`, unset where not given. `--no-inspect` and `--no-env` are refused.
+   * On SIGINT and SIGTERM it ends what it started, then raises SIGINT again or resolves, to exit as this package's server does. An error exits non-zero.
+   */
+  dev?(options: { port?: number }): Promise<void>;
+
+  /**
    * Called when `dist/client` and `dist/server` are written, if the project has pages.
    *
    * An error fails the build.

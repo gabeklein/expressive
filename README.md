@@ -118,6 +118,7 @@ The [complete app](https://expressive.dev/llm/stack.md#the-whole-app) is two fil
 | Package | Description |
 | --- | --- |
 | [`@expressive/web`](packages/web) | Web apps in one install, on `dom`: pages from files, server calls, `api/` routes, prerendering, over Vite. |
+| `@expressive/app` | Native apps on `dev`: pages from files and server calls, rendered to NativeScript views. Experimental and unreleased. |
 | [`@expressive/mdx`](packages/mdx) | `.mdx` pages for a `web` app, unstyled or on ready-made article and documentation layouts with search. |
 | [`@expressive/rpc`](packages/rpc) | Typed server calls for any Vite client build. Included in `web`. |
 | [`@expressive/dev`](packages/dev) | The base under `web`; on its own, an `api/` server with no pages. |

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'url', 'inspect', 'steps', 'rpc', 'env', 'dev', 'web', 'cli', 'orm', 'sql', 'postgres'];
+const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'app', 'url', 'inspect', 'steps', 'rpc', 'env', 'dev', 'web', 'cli', 'orm', 'sql', 'postgres'];
 
 /**
  * Guarantee the `@expressive` scope under node_modules so bare specifiers

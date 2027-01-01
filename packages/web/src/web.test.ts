@@ -148,7 +148,7 @@ it("will open pages in the document the root layout writes, with its scripts", {
 
   expect(script.headers.get("content-type")).toBe("text/javascript");
   expect(await script.text()).toMatch(/^\(function/);
-  expect(await (await at(".expressive/module/app/theme.ts")).text()).toMatch(/^\/\/#region|^\/\/ app|^console/);
+  expect(await (await at(".expressive/module/app/theme.ts")).text()).toMatch(/^\/\/#region|^\/\/ \S*app\/|^console/);
   expect(await (await at(".expressive/script/api/secret.ts")).text()).toContain("<title>One</title>");
 
   const send = vi.spyOn(server.ws, "send");

@@ -150,6 +150,44 @@ describe('BrowserRouter', () => {
     });
   });
 
+  it('will leave its path as given without a window', () => {
+    withWindow(undefined, () => {
+      for (const path of ['/café', '/a b', '/x/../y', '//other/z', '/p?q=1']) {
+        const server = BrowserRouter.new({ path });
+
+        expect(server.path).toBe(path);
+        server.set(null);
+      }
+    });
+  });
+
+  it('will keep history in memory without a window', async () => {
+    const saved = window;
+    const server = withWindow(undefined, () => BrowserRouter.new());
+
+    delete (globalThis as any).window;
+
+    try {
+      server.go('/a?q=1');
+      await server.set();
+      server.go('/b');
+      await server.set();
+      expect(server.url).toBe('/b');
+
+      server.back();
+      await server.set();
+      expect(server.url).toBe('/a?q=1');
+
+      server.go(1);
+      await server.set();
+      expect(server.url).toBe('/b');
+      expect(saved.location.pathname).toBe('/');
+    } finally {
+      (globalThis as any).window = saved;
+      server.set(null);
+    }
+  });
+
   it('will throw where window has no location (React Native)', () => {
     withWindow(Object.create(null), () => {
       expect(typeof window).not.toBe('undefined');

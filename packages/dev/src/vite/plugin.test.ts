@@ -725,6 +725,7 @@ describe("vite host", { timeout: 30_000 }, () => {
     const Note = clientFor(Table, "/order/:id", "Note");
     const sent = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
     const page = { document: {}, location: { pathname: "/order", href: "http://localhost/order" } };
+    const live = Symbol.for("@expressive/dev#live");
     const refused = "total() is served at /order/:id/total, its params filled from the page that calls it - only a page has them; call it from one.";
 
     try {
@@ -736,6 +737,10 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await load(worker)).not.toContain("@expressive/dev");
       await expect(call("/order/:id", "total")).rejects.toThrow(refused);
       await expect(fromWorker("/order/:id", "total")).rejects.toThrow(refused);
+      Object.assign(globalThis, { [live]: () => "/order/6" });
+      await expect(call("/order/:id", "archive")).rejects.toThrow("Cannot send to /order/6/archive");
+      Object.assign(globalThis, { [live]: () => undefined });
+      await expect(call("/order/:id", "total")).rejects.toThrow(refused);
       Object.assign(globalThis, page);
 
       const pending = call("/order/:id", "total");
@@ -754,7 +759,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       await workerClientFor(Table, "/admin", "Note").send(2);
       expect(sent.mock.calls.map(([url, init]) => [url, init!.body])).toEqual([["/order/7/archive", undefined], ["/admin/save", undefined], ["/admin/save", undefined], ["/order/8/note", '[{"add":1}]'], ["/admin/note", "[2]"]]);
     } finally {
-      for (const key of Object.keys(page)) delete (globalThis as Record<string, unknown>)[key];
+      for (const key of [...Object.keys(page), live]) delete (globalThis as Record<string | symbol, unknown>)[key];
       sent.mockRestore();
     }
   });
@@ -1682,10 +1687,10 @@ describe("vite host", { timeout: 30_000 }, () => {
     expect(await (await handler.fetch(new Request("http://localhost/"), env)).json()).toEqual({ same: true });
     expect([...new Set(imports)].sort()).toEqual(["node:async_hooks"]);
     expect(code).not.toContain("index-dev-only");
-    expect(code).toMatch(/\/\/#region \S*rpc\/src\//);
+    expect(code).toMatch(/\/\/(?:#region)? \S*rpc\/src\//);
     expect(code).not.toMatch(/(from|import)\s*"node:(fs|path|util)"/);
     expect(code).not.toMatch(/octet-stream|immutable|function (layered|served|fileResponse|staticFile|local)\b|getBuiltinModule/);
-    expect(code).not.toMatch(/\/\/#region \S*(router|dom|env)\/src\/|\/\/#region \S*dev\/src\/client\//);
+    expect(code).not.toMatch(/\/\/(?:#region)? \S*(router|dom|env)\/src\/|\/\/(?:#region)? \S*dev\/src\/client\//);
     delete (globalThis as any).hostEnv;
   });
 

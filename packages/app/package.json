@@ -1,0 +1,101 @@
+{
+  "name": "@expressive/app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Native apps on Expressive: pages from files and server calls, rendered to NativeScript views. Experimental.",
+  "license": "MIT",
+  "author": {
+    "name": "Gabe Klein",
+    "email": "gabe@expressive.dev",
+    "url": "https://github.com/gabeklein"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabeklein/expressive.git"
+  },
+  "files": [
+    "dist",
+    "nativescript.config.ts",
+    "skills"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./fetch": {
+      "types": "./dist/fetch.d.ts",
+      "default": "./dist/fetch.js"
+    },
+    "./nativescript": {
+      "types": "./dist/nativescript.d.ts",
+      "default": "./dist/nativescript.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./jsx-runtime": {
+      "types": "./dist/jsx-runtime.d.ts",
+      "default": "./dist/jsx-runtime.js"
+    },
+    "./jsx-dev-runtime": {
+      "types": "./dist/jsx-dev-runtime.d.ts",
+      "default": "./dist/jsx-dev-runtime.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "default": "./dist/config.js"
+    }
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit --incremental",
+    "coverage": "vitest run --coverage",
+    "test": "bun run typecheck && bun run coverage"
+  },
+  "dependencies": {
+    "@expressive/cli": "^0.5.0",
+    "@expressive/dev": "^0.10.0",
+    "@expressive/jsx": "^0.3.0",
+    "@expressive/rpc": "^0.7.0",
+    "@expressive/url": "^0.14.0",
+    "@nativescript/vite": "^8.4.1",
+    "vite": "^8.3.0"
+  },
+  "peerDependencies": {
+    "@expressive/mvc": "^0.101.0",
+    "@nativescript/core": ">=9.2"
+  },
+  "devDependencies": {
+    "@expressive/mvc": "workspace:^",
+    "@nativescript/core": "~9.2.2",
+    "@types/node": "^25.2.0",
+    "tsdown": "^0.20.1"
+  },
+  "bin": {
+    "expressive": "dist/cli.js"
+  }
+}
