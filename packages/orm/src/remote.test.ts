@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { bool, date, internal, key, num, str, unique } from './fields';
+import { HOOKED } from './Connection';
 import { Memory } from './memory';
 import { one } from './one';
 import { Query } from './query/Query';
@@ -1168,6 +1169,53 @@ describe("rules", () => {
     await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "x" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toMatchObject({ code: "denied" });
     expect(after).not.toHaveBeenCalled();
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "a" }]);
+  })
+
+  it("will run update hooks for an upsert onto a row", async () => {
+    const { db, serve, all, Note } = notes();
+    const locked = new Error("Locked.");
+    const update = vi.fn();
+
+    await db.insert("note", { owner: 1, text: "a" });
+    Note.read = () => true;
+    Note.on({ update });
+
+    for (const rule of [true, mine]) {
+      const ask = (text: string) => serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text }, conflict: { on: ["id"], update: ["text"] } });
+
+      Note.write = () => rule;
+
+      await ask("b");
+      expect(update).toHaveBeenLastCalledWith({ id: 1, owner: 1, text: "a" }, { id: 1, owner: 1, text: "b" });
+
+      update.mockImplementationOnce(() => { throw locked });
+      await expect(ask("c")).rejects.toMatchObject({ code: "failed", cause: locked });
+      await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "b" }]);
+
+      await ask("a");
+    }
+  })
+
+  it("will refuse an upsert whose row is deleted meanwhile, under a rule", async () => {
+    const { db, serve, all, Note } = notes();
+
+    await db.insert("note", { owner: 1, text: "a" });
+    Note.write = () => mine;
+
+    const keep = HOOKED.get(db)!;
+
+    HOOKED.set(db, {
+      ...keep,
+      insert: async (...args) => {
+        const stored = await keep.insert(...args);
+
+        await db.remove("note", 1);
+        return stored;
+      }
+    });
+
+    await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "b" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toMatchObject({ code: "denied" });
+    await expect(all()).resolves.toEqual([]);
   })
 
   it("will pass on what a hook throws under a rule", async () => {

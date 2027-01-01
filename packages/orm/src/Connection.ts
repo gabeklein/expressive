@@ -2,7 +2,7 @@ import { Model } from '@expressive/mvc';
 
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
-import { Field, match, row, scoped, underscore } from './Field';
+import { Field, identify, match, row, scoped, underscore } from './Field';
 import type { Type } from './Type';
 
 declare namespace Connection {
@@ -81,6 +81,11 @@ type Hook = "insert" | "update" | "delete";
 interface Hooked {
   around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>): Promise<R>;
   insert: Connection["insert"];
+}
+
+/** What an upsert writes to the row it lands on, by column. */
+function merged({ set, update }: Connection.Conflict, data: Record<string, any>): Record<string, any> {
+  return { ...set, ...Object.fromEntries(update!.map(column => [column, data[column] ?? null])) };
 }
 
 const HOOKED = new WeakMap<object, Hooked>();
@@ -508,6 +513,27 @@ function hook(connection: Connection){
     return result;
   }
 
+  /** The driver's insert, with `update` hooks around an upsert that lands on a row. */
+  async function write(table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict){
+    const act = () => insert.call(connection, table, data, returns, conflict);
+    const [found] = conflict?.update ? hooked(connection, table, "update") : [];
+
+    if (!found)
+      return act();
+
+    const { on } = conflict!;
+    const stored = await insert.call(connection, table, data, true, { on });
+
+    if (stored)
+      return returns ? stored : undefined;
+
+    const [existing] = await connection.select(table, on.map(column => [column, "=", data[column]]), 1);
+
+    return existing
+      ? around("update", table, act, identify(found[1].fields.get("id")!, existing), merged(conflict!, data))
+      : act();
+  }
+
   if (prepare)
     Object.defineProperty(connection, "prepare", {
       configurable: true,
@@ -527,7 +553,7 @@ function hook(connection: Connection){
       configurable: true,
       writable: true,
       value: (table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict) => (
-        around("insert", table, () => insert.call(connection, table, data, returns, conflict), undefined, data)
+        around("insert", table, () => write(table, data, returns, conflict), undefined, data)
       )
     },
     update: {
@@ -1047,4 +1073,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };
+export { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, merged, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };

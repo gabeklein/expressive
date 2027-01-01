@@ -1009,10 +1009,10 @@ Hooks run around an insert and around an update or delete by id, whoever makes t
 | Hook | Runs before | Receives |
 |---|---|---|
 | `insert(row)` | `new`, `insert`, an upsert | the values, less any the database fills |
-| `update(row, next)` | `entity.set`, `Type.update(id)` | the row as it is, and as it will be |
+| `update(row, next)` | `entity.set`, `Type.update(id)`, an upsert onto a row | the row as it is, and as it will be |
 | `delete(row)` | `entity.delete()`, `Type.delete(id)` | the row |
 
-The connection's `insert`, `update` and `remove` called directly run them too, as a remote client's requests do - for a class the connection lists or has already used. An upsert runs `insert` hooks whether it inserts, updates or leaves the row, and never `update` hooks. A write by filter, a `Query` write or a database cascade skips them. With `update` or `delete` registered, the write selects its row first; a missing row skips the hook.
+The connection's `insert`, `update` and `remove` called directly run them too, as a remote client's requests do - for a class the connection lists or has already used. An upsert runs `insert` hooks whether it inserts, updates or leaves the row, then `update` hooks if it updates one. A write by filter, a `Query` write or a database cascade skips them. With `update` or `delete` registered, the write selects its row first; a missing row skips the hook.
 
 A hook is a gate: handlers run in order before the write, inside the `transaction` when there is one. A throw or rejection cancels it and reaches the caller.
 
