@@ -1,5 +1,13 @@
 # @expressive/sql
 
+## 0.23.1
+
+### Patch Changes
+
+- Updated dependencies [[`200a522`](https://github.com/gabeklein/expressive/commit/200a522a7b666a1a3ce89559cea10e759a351656), [`2fa8d88`](https://github.com/gabeklein/expressive/commit/2fa8d885c307a76e6074b479adb71245c0a4d906), [`8130a31`](https://github.com/gabeklein/expressive/commit/8130a3175fc0b3ed004ce8c1d0b60f5e2017f984), [`c34052c`](https://github.com/gabeklein/expressive/commit/c34052c11d35fe71209baa97f447dc56d858c90a), [`07ceb7d`](https://github.com/gabeklein/expressive/commit/07ceb7d3d241f70563a495d4a7b1000e7a25d938)]:
+  - @expressive/cli@0.5.2
+  - @expressive/orm@0.33.0
+
 ## 0.23.0
 
 ### Minor Changes

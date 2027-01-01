@@ -1,5 +1,11 @@
 # @expressive/rpc
 
+## 0.8.1
+
+### Patch Changes
+
+- [#1155](https://github.com/gabeklein/expressive/pull/1155) [`07ceb7d`](https://github.com/gabeklein/expressive/commit/07ceb7d3d241f70563a495d4a7b1000e7a25d938) `db.transaction(() => next())` in `handle` or a gate rolls back when a gate, route or call below throws. Its writes were committed before, as the throw reached the transaction as an error reply. The client gets the same reply as before. A query in the transaction after that throws. A thrown `Redirect` still commits, and so does a returned `Response`, whatever its status.
+
 ## 0.8.0
 
 ### Minor Changes

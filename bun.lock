@@ -43,7 +43,7 @@
     },
     "packages/cli": {
       "name": "@expressive/cli",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "devDependencies": {
         "@expressive/mvc": "workspace:*",
         "@expressive/steps": "workspace:*",
@@ -58,16 +58,16 @@
     },
     "packages/dev": {
       "name": "@expressive/dev",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "bin": {
         "expressive": "dist/cli.js",
       },
       "dependencies": {
-        "@expressive/cli": "^0.5.1",
+        "@expressive/cli": "^0.5.2",
         "@expressive/env": "^0.4.0",
         "@expressive/inspect": "^0.7.0",
         "@expressive/jsx": "^0.3.1",
-        "@expressive/rpc": "^0.8.0",
+        "@expressive/rpc": "^0.8.1",
         "@expressive/url": "^0.15.0",
         "es-module-lexer": "^1.6.0",
         "vite": "^8.3.0",
@@ -214,7 +214,7 @@
     },
     "packages/orm": {
       "name": "@expressive/orm",
-      "version": "0.32.0",
+      "version": "0.33.0",
       "devDependencies": {
         "@expressive/mvc": "workspace:*",
         "fake-indexeddb": "^6.2.7",
@@ -226,10 +226,10 @@
     },
     "packages/postgres": {
       "name": "@expressive/postgres",
-      "version": "0.20.0",
+      "version": "0.20.1",
       "dependencies": {
-        "@expressive/orm": "^0.32.0",
-        "@expressive/sql": "^0.23.0",
+        "@expressive/orm": "^0.33.0",
+        "@expressive/sql": "^0.23.1",
         "sql-formatter": "^10.7.2",
       },
       "devDependencies": {
@@ -295,7 +295,7 @@
     },
     "packages/rpc": {
       "name": "@expressive/rpc",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "es-module-lexer": "^1.6.0",
       },
@@ -335,13 +335,13 @@
     },
     "packages/sql": {
       "name": "@expressive/sql",
-      "version": "0.23.0",
+      "version": "0.23.1",
       "bin": {
         "expressive": "./dist/bin.js",
       },
       "dependencies": {
-        "@expressive/cli": "^0.5.1",
-        "@expressive/orm": "^0.32.0",
+        "@expressive/cli": "^0.5.2",
+        "@expressive/orm": "^0.33.0",
         "sql-formatter": "^10.7.2",
       },
       "devDependencies": {
@@ -391,8 +391,8 @@
         "expressive": "dist/cli.js",
       },
       "dependencies": {
-        "@expressive/cli": "^0.5.1",
-        "@expressive/dev": "^0.11.0",
+        "@expressive/cli": "^0.5.2",
+        "@expressive/dev": "^0.11.1",
         "@expressive/dom": "^0.15.1",
         "@expressive/env": "^0.4.0",
         "@expressive/url": "^0.15.0",

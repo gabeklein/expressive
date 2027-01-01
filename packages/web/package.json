@@ -78,8 +78,8 @@
     "example:e2e": "cd example && playwright test"
   },
   "dependencies": {
-    "@expressive/cli": "^0.5.1",
-    "@expressive/dev": "^0.11.0",
+    "@expressive/cli": "^0.5.2",
+    "@expressive/dev": "^0.11.1",
     "@expressive/dom": "^0.15.1",
     "@expressive/env": "^0.4.0",
     "@expressive/url": "^0.15.0",

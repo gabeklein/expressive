@@ -119,6 +119,20 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 # @expressive/orm
 
+## 0.33.0
+
+### Minor Changes
+
+- [#1154](https://github.com/gabeklein/expressive/pull/1154) [`2fa8d88`](https://github.com/gabeklein/expressive/commit/2fa8d885c307a76e6074b479adb71245c0a4d906) A statement begun in a transaction after its function settled throws. It ran on the connection's own handle before, past the transaction and any row security set in it. So does one called inside without `await` and not yet sent by then. Where nobody awaits it, a Node server `@expressive/dev` or `/web` builds or runs in development logs it; any other process ends on the unhandled rejection. It also covers a background task or timer started inside, and a query in a stream, async generator or `Response` the function resolves to. Await it inside, or start it outside. Live rows are unaffected.
+
+- [#1149](https://github.com/gabeklein/expressive/pull/1149) [`8130a31`](https://github.com/gabeklein/expressive/commit/8130a3175fc0b3ed004ce8c1d0b60f5e2017f984) Two classes whose keys or names come to the same table, such as `Ta` and `ta`, throw as the second is bound or first used. They shared the table silently, each reading the other's rows - mostly on a minified page, whose class names are one or two letters. Bind them by different keys, `Memory.new({ User, Post })`, or set `static table` on one to share it on purpose. Two classes of one name used under one `Memory.new()` throw too, as where tests each declare a `User` but share the connection - make a connection per test.
+
+### Patch Changes
+
+- [#1156](https://github.com/gabeklein/expressive/pull/1156) [`c34052c`](https://github.com/gabeklein/expressive/commit/c34052c11d35fe71209baa97f447dc56d858c90a) A statement refused after its session ended no longer ends the server when nobody awaits it. The built Node server, a `server.ts` using its listener, and `expressive dev` log it instead, naming its class and kind on a SQL driver. Awaiting it still rejects, and any other unhandled rejection is left to the runtime, which by default ends the process.
+
+- [#1155](https://github.com/gabeklein/expressive/pull/1155) [`07ceb7d`](https://github.com/gabeklein/expressive/commit/07ceb7d3d241f70563a495d4a7b1000e7a25d938) `db.transaction(() => next())` in `handle` or a gate rolls back when a gate, route or call below throws. Its writes were committed before, as the throw reached the transaction as an error reply. The client gets the same reply as before. A query in the transaction after that throws. A thrown `Redirect` still commits, and so does a returned `Response`, whatever its status.
+
 ## 0.32.0
 
 ### Minor Changes
