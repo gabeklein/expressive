@@ -4,6 +4,8 @@ import { BLANK } from './blank';
 import { Connection, type Hot } from './connection';
 import { changesIn, DIFF, Highlighter, selectionIn } from './highlight';
 import type { Op, Point, Tag } from './markdown';
+import type { Kind } from './insert';
+import { blocksFor, Menu, Plus } from './menu';
 import {
   all,
   BLOCK,
@@ -61,6 +63,17 @@ interface Selected {
   focus: Place;
 }
 
+/** Where a block is to be added, and what the menu for it is beside. */
+interface Adding {
+  page: string;
+  /** Unless it goes at the end of the page. */
+  block?: string;
+  /** What the menu is beside, unless it is the text being edited. */
+  beside?: HTMLElement;
+  /** Code was chosen, and is to be typed in the menu. */
+  isCode?: boolean;
+}
+
 /** An input method writing into the page, and the text as it was before. */
 interface Composing {
   runs: [string, string][];
@@ -97,11 +110,21 @@ export class Editor extends Component {
   /** Its handle that is held. */
   scrubbing?: { file: string; end: End } = undefined;
 
+  adding?: Adding = undefined;
+  /** What has been typed to find a block. */
+  query = '';
+
   private server!: Connection;
   private selected?: Selected;
   private host?: HTMLElement;
   bar?: HTMLElement;
   popover?: HTMLElement;
+  plus?: HTMLElement;
+  menu?: HTMLElement;
+  /** What was typed while a block is being added and nothing has the caret, for the block alone. */
+  private typed?: (() => void)[];
+  /** The block last pointed at or edited. */
+  private near = '';
   private drafts = new Map<string, Draft>();
   private work: Promise<unknown> = Promise.resolve();
   /** Changes that will redraw the text. What is done meanwhile is for `later`. */
@@ -150,10 +173,15 @@ export class Editor extends Component {
       this.pressing = this.isInside(target);
       this.choosing = undefined;
     });
+    on('pointerover', ({ target }) => {
+      const el = this.textAt(target);
+      if (el && !this.adding) this.point(idOf(el).block);
+    });
     for (const type of ['pointerup', 'pointercancel', 'contextmenu'])
       on(type, () => this.release());
     on('scroll', (event) => {
       this.float();
+      this.place();
       this.highlighter.scroll(event);
     });
     const { navigation } = window as { navigation?: EventTarget };
@@ -172,7 +200,9 @@ export class Editor extends Component {
       },
       { signal }
     );
-    addEventListener('resize', () => (this.float(), this.fit()), { signal });
+    addEventListener('resize', () => (this.float(), this.fit(), this.place()), {
+      signal
+    });
     addEventListener('pagehide', () => void this.flush(), { signal });
 
     this.server = new Connection(this.hot);
@@ -203,7 +233,10 @@ export class Editor extends Component {
       this.settle();
       draw();
     });
-    const resized = new ResizeObserver(draw);
+    const resized = new ResizeObserver(() => {
+      this.place();
+      draw();
+    });
 
     resized.observe(document.body);
     void document.fonts.ready.then(draw);
@@ -244,8 +277,14 @@ export class Editor extends Component {
   }
 
   private moved(data: Moved) {
-    if (this.selected)
-      this.selected.block = this.server.latest(this.selected.block, 'blocks');
+    if (this.selected) {
+      const { block } = this.selected;
+      const [page, index] = block.split(':');
+
+      this.selected.block = this.server.latest(block, 'blocks');
+      if (page == data.from && data.lost.includes(Number(index)))
+        this.selected.focus = this.selected.anchor;
+    }
 
     for (const [id, draft] of [...this.drafts]) {
       const now = this.runNow(id);
@@ -372,7 +411,13 @@ export class Editor extends Component {
         if (draft) show(el, draft.text);
       }
 
+    const { adding } = this;
+    const isHere = (x: string) =>
+      this.server.latestPage(x) == this.server.latestPage(adding!.page);
+
+    if (adding && !pages.some(isHere)) this.adding = undefined;
     if (this.selected) this.restore();
+    this.place();
     for (const check of [...this.waiting]) check();
   }
 
@@ -491,6 +536,174 @@ export class Editor extends Component {
     style.left = `${Math.round(within(middle, offsetWidth, innerWidth))}px`;
     style.top = `${Math.round(isAbove ? top - offsetHeight - 10 : bottom + 10)}px`;
     popover.toggleAttribute('data-below', !isAbove);
+  }
+
+  /** Puts the + beside the first line of a block, left of the list, table or note it is in. */
+  point(block = this.near) {
+    const { plus } = this;
+
+    this.near = this.server.latest(block, 'blocks');
+
+    const runs = this.runsOf(this.near);
+
+    plus?.toggleAttribute('data-open', !!runs.length);
+    if (!plus || !runs.length) return;
+
+    let outer = hostOf(runs);
+
+    for (let next: HTMLElement | null | undefined = outer; next;) {
+      outer = next;
+      next = next.parentElement?.closest<HTMLElement>(
+        'ul, ol, table, blockquote, [role=note]'
+      );
+    }
+
+    const { top } = runs[0]!.getBoundingClientRect();
+    const size = parseFloat(getComputedStyle(runs[0]!).fontSize);
+    const left = outer.getBoundingClientRect().left - 38;
+
+    plus.style.left = `${Math.round(Math.max(4, left))}px`;
+    plus.style.top = `${Math.round(top + size * 0.6 - 13)}px`;
+  }
+
+  /** Puts the + beside its block, and the menu under what it is opened from, or above it where there is more room. */
+  place() {
+    const { adding, menu } = this;
+
+    this.point();
+    const beside = adding?.beside ?? this.host;
+
+    if (!menu || !beside) return;
+
+    const { left, top, bottom } = beside.getBoundingClientRect();
+    const { offsetWidth, offsetHeight, style } = menu;
+    const room = innerHeight - bottom;
+    const isAbove = room < offsetHeight + 16 && top > room;
+
+    style.left = `${Math.round(within(left, offsetWidth, innerWidth))}px`;
+    style.top = isAbove ? 'auto' : `${Math.round(bottom + 8)}px`;
+    style.bottom = isAbove ? `${Math.round(innerHeight - top + 8)}px` : 'auto';
+  }
+
+  /** Opens the menu of blocks to add one after the text being edited, or at the end of the page. */
+  add(beside?: HTMLElement) {
+    if (this.adding) return this.cancel();
+
+    this.query = '';
+
+    this.adding = {
+      page: this.shownFile()!.page,
+      block: this.selected?.block,
+      beside
+    };
+  }
+
+  addNear() {
+    if (this.adding) return this.cancel();
+
+    this.query = '';
+
+    const { near, plus } = this;
+
+    this.adding = {
+      page: near.split(':')[0]!,
+      block: near,
+      beside: plus
+    };
+  }
+
+  /** Whether a slash opened the menu, which has what is typed after it even before it has the focus. */
+  private isSlashed() {
+    return !!this.adding && !this.adding.beside;
+  }
+
+  choose(kind: Kind) {
+    if (kind != 'code') return this.insert({ kind });
+
+    this.adding = { ...this.adding!, isCode: true };
+    requestAnimationFrame(() => this.place());
+  }
+
+  /** Closes the menu, and types the slash that opened it if it was meant as one. */
+  cancel(text = '') {
+    const { beside } = this.adding!;
+
+    this.adding = undefined;
+    if (!this.selected) return beside?.focus();
+
+    this.host?.focus({ preventScroll: true });
+    this.restore();
+    if (text && !beside) this.put(text);
+  }
+
+  /** Keeps a key pressed before there is a caret for it. */
+  private keep({ key, ctrlKey, metaKey }: KeyboardEvent) {
+    if (!this.typed || ctrlKey || metaKey) return false;
+
+    const run =
+      key == 'Enter'
+        ? () => this.split()
+        : key == 'Backspace'
+          ? () => this.erase('deleteContentBackward')
+          : key.length == 1
+            ? () => this.put(key)
+            : undefined;
+
+    if (!run) return false;
+
+    this.typed.push(run);
+    this.later.push(run);
+
+    return true;
+  }
+
+  insert(what: Omit<Extract<Op, { type: 'insert' }>, 'type' | 'after'>) {
+    const { block, page: from } = this.adding!;
+    const typed: (() => void)[] = [];
+
+    this.adding = undefined;
+    this.typed = typed;
+    this.act(() =>
+      this.redraw(async () => {
+        let error: string | undefined = 'stale';
+
+        for (let tries = 0; error == 'stale' && tries < 5; tries++) {
+          const now = block && this.server.latest(block, 'blocks');
+
+          if (now == '') break;
+
+          const reply = await this.server.ask({
+            do: 'apply',
+            page: this.server.latestPage(from),
+            op: {
+              type: 'insert',
+              after: now ? Number(now.split(':')[1]) : undefined,
+              ...what
+            }
+          });
+
+          error = reply.error;
+          if (error) continue;
+
+          const { offset, to, block: added } = reply.caret!;
+
+          this.selected = {
+            block: this.server.latest(`${reply.page}:${added}`, 'blocks'),
+            anchor: { offset, after: true },
+            focus: { offset: to! }
+          };
+          this.editing = true;
+          await this.rendered(reply.page!);
+          this.restore();
+          this.host?.scrollIntoView({ block: 'nearest' });
+        }
+
+        this.typed = undefined;
+        if (error) this.later = this.later.filter((x) => !typed.includes(x));
+
+        return error;
+      })
+    );
   }
 
   /** Whether a file that is compared is on this page. */
@@ -698,6 +911,7 @@ export class Editor extends Component {
   }
 
   stop() {
+    this.adding = undefined;
     if (this.composing) {
       this.host?.blur();
       this.composed('');
@@ -781,6 +995,7 @@ export class Editor extends Component {
     if (this.busy) return;
 
     this.selected = { block: this.selected!.block, ...places };
+    this.point(this.selected.block);
 
     const { from, to } = this.span()!;
     const picked = runs
@@ -818,10 +1033,20 @@ export class Editor extends Component {
     };
   }
 
+  /** The text a click or the pointer is on, or in the same block as. */
+  private textAt(target: Element) {
+    return (
+      target.closest<HTMLElement>(TAG) ??
+      (target.closest(BLOCK) && target.querySelector<HTMLElement>(TAG))
+    );
+  }
+
   private click(event: MouseEvent) {
     const target = event.target as Element;
 
     if (this.denied || target.closest('[data-mdx-editor]')) return;
+    if (this.menu?.querySelector('textarea')?.value)
+      return (event.preventDefault(), event.stopPropagation());
 
     const { active } = this;
     const wanted = isMac ? event.metaKey : event.ctrlKey;
@@ -829,9 +1054,7 @@ export class Editor extends Component {
 
     if (active && (isFollowed || target.closest(CONTROLS))) return this.stop();
 
-    const el =
-      target.closest<HTMLElement>(TAG) ??
-      (target.closest(BLOCK) && target.querySelector<HTMLElement>(TAG));
+    const el = this.textAt(target);
     const isInside = this.isInside(target);
 
     if (isInside || (el && (wanted || active))) {
@@ -840,6 +1063,7 @@ export class Editor extends Component {
     }
 
     if (isInside) {
+      this.adding = undefined;
       if (this.linking) this.unlink(true);
       if (el && this.busy) this.start(el, event);
       return;
@@ -875,12 +1099,17 @@ export class Editor extends Component {
   }
 
   private pressOutside(event: KeyboardEvent) {
-    if ((event.target as Element).closest?.(FIELDS)) return false;
+    const field = (event.target as Element).closest?.(FIELDS);
+
+    if (field && !this.menu?.contains(field)) return false;
+    if (this.keep(event)) return true;
+    if (field) return false;
 
     const hasDialog = document.querySelector('dialog[open], [role=dialog]');
 
     if (event.key == 'Escape' && this.active && !hasDialog) {
-      if (this.compared) this.diff();
+      if (this.adding) this.cancel();
+      else if (this.compared) this.diff();
       else this.leave();
       return true;
     }
@@ -931,7 +1160,8 @@ export class Editor extends Component {
     event.preventDefault();
     this.composed('');
 
-    if (inputType == 'insertText') this.put(data!);
+    if (data == '/') this.act(() => this.slash());
+    else if (inputType == 'insertText') this.put(data!);
     else if (inputType == 'insertReplacementText')
       this.put(
         data ?? event.dataTransfer!.getData('text/plain'),
@@ -941,9 +1171,21 @@ export class Editor extends Component {
     else if (inputType.startsWith('delete')) this.erase(inputType);
   }
 
+  /** Opens the menu where nothing else is typed. */
+  private slash() {
+    const isBlank = this.current().map(textOf).join('') == BLANK;
+
+    if (this.isSlashed())
+      if (this.query) this.query += '/';
+      else this.cancel('/');
+    else if (isBlank) this.add();
+    else this.replace('/');
+  }
+
   private erase(type: string) {
     if (this.busy) return void this.later.push(() => this.erase(type));
     if (!this.selected) return;
+    if (this.isSlashed()) return this.cancel();
 
     this.track();
 
@@ -1055,6 +1297,7 @@ export class Editor extends Component {
     ];
 
     this.act(() => {
+      if (this.isSlashed()) return void (this.query += text);
       if (places) this.select(places[0]!, places[1]);
       this.replace(text);
     });
@@ -1284,6 +1527,10 @@ export class Editor extends Component {
   private split(orElse?: string) {
     this.act(() => {
       if (!this.selected) return;
+      if (this.isSlashed()) {
+        const [first] = blocksFor(this.query);
+        return first && this.choose(first.kind);
+      }
 
       this.track();
       this.change(() => ({ type: 'split', ...this.points() }), {
@@ -1362,7 +1609,7 @@ export class Editor extends Component {
       this.selected?.block.split(':')[0] ?? this.pages.split(',')[0]!;
     const id = this.server.latestPage(page);
 
-    return this.files.find((x) => x.page == id);
+    return this.files.find((x) => this.server.latestPage(x.page) == id);
   }
 
   /** What the timeline can go to: the file's versions, and with a diff its commits. */
@@ -1561,6 +1808,7 @@ export class Editor extends Component {
   render() {
     const {
       active,
+      adding,
       at,
       compared,
       denied,
@@ -1576,6 +1824,8 @@ export class Editor extends Component {
     return (
       <div data-mdx-editor>
         <Popover />
+        {active && !compared ? <Plus /> : null}
+        {adding ? <Menu /> : null}
         <div
           data-bar
           role="toolbar"

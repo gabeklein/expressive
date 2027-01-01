@@ -10,7 +10,7 @@ import type { Plugin } from 'vite';
 
 import { documentsOf } from './documents';
 import { remarkAlerts } from './alerts';
-import { rehypeRanges, type Ranges } from './edit/ranges';
+import { PROVIDER, rehypeRanges, type Ranges } from './edit/ranges';
 import { rehypeSections } from './sections';
 import { remarkToc, type Options as TocOptions } from './toc';
 
@@ -206,6 +206,7 @@ export default function mdx({
   const base = rollup(settings) as Compiler;
   const marked = rollup({
     ...settings,
+    providerImportSource: PROVIDER,
     rehypePlugins: [[rehypeRanges, { nameOf: pathOf, mark: true }], ...rehype]
   }) as Compiler;
 

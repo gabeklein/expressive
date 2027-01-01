@@ -75,7 +75,8 @@ it('will keep a change until it is saved', async () => {
     blocks: [
       [0, 0],
       [1, 1]
-    ]
+    ],
+    lost: []
   });
   expect(page.status).toEqual({
     page: page.page.id,

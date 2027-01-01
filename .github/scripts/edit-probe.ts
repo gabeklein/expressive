@@ -55,8 +55,12 @@ async function key(key: string, code = key, windowsVirtualKeyCode = 0, modifiers
   for (const type of ['rawKeyDown', 'keyUp']) await browser.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, modifiers });
 }
 
-const type = async (text: string) => {
-  for (const char of text) await browser.send('Input.dispatchKeyEvent', { type: 'char', text: char, key: char });
+const type = async (text: string, pause = 0) => {
+  for (const key of text) {
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+    await Bun.sleep(pause);
+  }
 };
 const end = (text: string) => browser.eval(`getSelection().collapse(${RUN(text)}.firstChild, ${RUN(text)}.textContent.length)`);
 const enter = async () => {
@@ -760,6 +764,194 @@ try {
     await browser.eval(`document.querySelector('#tool').remove()`);
     await click('After the');
   }, 'Pasted one line.', 'Pasted one line.にほ'));
+
+  const shot = async (name: string) => {
+    if (!process.env.SHOTS) return;
+    const { result } = await browser.send('Page.captureScreenshot', { format: 'png' });
+    await Bun.write(join(process.env.SHOTS, `menu-${name}.png`), Buffer.from(result.data, 'base64'));
+  };
+  const push = async (selector: string) => {
+    const at = await until(() => browser.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r?.width && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+    for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  };
+  const hover = async (text: string) => {
+    const at = await browser.eval(`(() => { const el = ${RUN(text)}; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.left + 8, y: r.top + 8 }; })()`);
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+  };
+  const menu = () => until(() => browser.eval(`document.activeElement.closest('[data-menu]') && document.activeElement.tagName`));
+  const caretIn = (text: string) => until(() => browser.eval(`document.querySelector('[contenteditable=plaintext-only]')?.textContent.replace(/[\u200b\u2060]/g, '') === ${JSON.stringify(text)} && !document.querySelector('[data-menu]')`));
+  /** Saves, and tells what the file gained after some text. */
+  const added = async (from: string, run: () => Promise<unknown>, to: string) => {
+    const before = read();
+    equal(before.split(from).length, 2);
+    await run();
+    await Bun.sleep(50);
+    equal(read(), before);
+    await press('s');
+    await until(async () => read() != before, 4000).catch(async () => { throw new Error(`never saved: ${await message()}`); });
+    equal(read(), before.replace(from, () => from + to));
+    await isClean();
+    await escape();
+  };
+
+  writeFileSync(FILE, readFileSync(resolve('.github/scripts/edit-probe/app/(docs)/index.mdx')));
+  await until(() => browser.eval(`!!${RUN('Hold Command and click')} && !${RUN('ab日本ce')}`));
+  await click('Hold Command', 4);
+  await isClean();
+  await escape();
+  await escape();
+  await test('menu: a heading from the + beside a paragraph', () => added('Text in a block component.</Callout>', async () => {
+    await click('Text in a block', 4);
+    await escape();
+    await hover('Text in a block');
+    await shot('plus');
+    await push('[data-plus][data-open]');
+    await menu();
+    await shot('open');
+    await type('head');
+    await enter();
+    await caretIn('');
+    await type('More to say');
+  }, '\n\n## More to say'));
+  await test('menu: a list from a slash, chosen with the arrows', () => added('## More to say', async () => {
+    await click('More to say', 0);
+    await end('More to say');
+    await enter();
+    await caretIn('');
+    await type('/');
+    await menu();
+    await type('list');
+    await key('ArrowDown', 'ArrowDown', 40);
+    await enter();
+    await caretIn('');
+    await type('uno');
+    await enter();
+    await type('dos');
+  }, '\n\n1. uno\n2. dos'));
+  await test('menu: a table goes after the whole list, its text selected', () => added('2. dos', async () => {
+    await click('uno', 0);
+    await push('[data-bar] [aria-label="Add a block"]');
+    await menu();
+    await shot('bar');
+    await type('table');
+    await enter();
+    await caretIn('Name');
+    await type('Key');
+    await shot('table');
+  }, '\n\n| Key | Description |\n| --- | --- |\n| First | What it is |\n| Second | What it is |'));
+  await test('menu: code, which goes on in a new paragraph', () => added('| Second | What it is |', async () => {
+    await click('Second', 0);
+    await until(() => browser.eval(`${RUN('What it is')}.closest('table').contains(document.activeElement)`));
+    await push('[data-plus][data-open]');
+    await menu();
+    await type('code');
+    await enter();
+    await until(async () => (await menu()) == 'TEXTAREA');
+    await browser.send('Input.insertText', { text: 'const a = `b`;\n\nif (a) {\n  go();\n}' });
+    await shot('code');
+    await key('Tab', 'Tab', 9);
+    await type('ts');
+    await enter();
+    await caretIn('');
+    await type('Then this.');
+    equal(await browser.eval(`!!document.querySelector('pre') && document.body.textContent.includes('go();')`), true);
+  }, '\n\n```ts\nconst a = `b`;\n\nif (a) {\n  go();\n}\n```\n\nThen this.'));
+  await test('menu: steps', () => added('Then this.', async () => {
+    await click('Then this.', 0);
+    await push('[data-plus][data-open]');
+    await menu();
+    await type('steps');
+    await enter();
+    await caretIn('First step');
+    await type('Begin');
+    await shot('steps');
+  }, '\n\n<Steps>\n\n### Begin\n\nWhat to do.\n\n### Second step\n\nWhat to do next.\n\n</Steps>'));
+  await test('menu: nothing is left of a block not used, or of a menu closed', async () => {
+    const before = read();
+    await click('Then this.', 0);
+    await push('[data-plus][data-open]');
+    await menu();
+    await escape();
+    await caretIn('Then this.');
+    equal(await browser.eval(`document.activeElement.isContentEditable && getSelection().anchorNode.textContent`), 'Then this.');
+    await push('[data-plus][data-open]');
+    await menu();
+    await type('quote');
+    await enter();
+    await caretIn('');
+    await click('Then this.', 0);
+    await until(() => browser.eval(`![...document.querySelectorAll('mdx-text')].some(x => x.textContent.includes('\u200b'))`));
+    await isClean();
+    equal(read(), before);
+    await escape();
+    await escape();
+  });
+  await test('menu: fast, a slash, a block and its text', () => added('Then this.', async () => {
+    await click('Then this.', 4);
+    await caretIn('Then this.');
+    await end('Then this.');
+    await enter();
+    await type('/quote');
+    await enter();
+    await type('Said at once');
+    await caretIn('Said at once');
+  }, '\n\n> Said at once'));
+  await test('menu: fast, typing after the +', () => added('Then this.', async () => {
+    await click('Then this.', 4);
+    await push('[data-plus][data-open]');
+    await menu();
+    await type('sub');
+    await enter();
+    await type('typed');
+    await caretIn('typed');
+  }, '\n\n### typed'));
+  await test('menu: fast, on a long page', async () => {
+    const before = read();
+    const long = Array.from({ length: 300 }, (_, i) => `Filler ${i}.`).join('\n\n');
+    writeFileSync(FILE, `${before}\n${long}\n\nThe end.\n`);
+    await click('The end.', 4);
+    await caretIn('The end.');
+    await enter();
+    await push('[data-bar] [aria-label="Add a block"]');
+    await type('bul', 70);
+    await enter();
+    await type('one', 70);
+    await enter();
+    await type('two', 70);
+    await caretIn('two');
+    await press('s');
+    await until(async () => read().endsWith('The end.\n\n- one\n- two\n'));
+    writeFileSync(FILE, before);
+    await until(() => browser.eval(`!${RUN('Filler')}`));
+    await escape();
+    await escape();
+  });
+  await test('menu: undoing a table leaves nothing selected', async () => {
+    await click('Then this.', 4);
+    await push('[data-plus][data-open]');
+    await menu();
+    await type('table');
+    await enter();
+    await caretIn('Name');
+    await press('z');
+    await until(() => browser.eval(`!${RUN('What it is')}?.closest('table')?.textContent.startsWith('Name')`));
+    await isClean();
+    equal(await browser.eval(`getSelection().isCollapsed`), true);
+    await escape();
+    await escape();
+  });
+  await test('menu: a slash is still one', () => added('Then this.', async () => {
+    await click('Then this.', 4);
+    await caretIn('Then this.');
+    await end('Then this.');
+    await enter();
+    await caretIn('');
+    await type('//');
+    await caretIn('/');
+    await type('docs');
+  }, '\n\n/docs'));
 
   await test('refuses a write from another site or a proxy', async () => {
     const before = read();

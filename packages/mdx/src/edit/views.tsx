@@ -6,6 +6,7 @@ import {
   Italic,
   Link,
   Pencil,
+  Plus,
   Redo,
   Strike,
   Undo
@@ -266,7 +267,7 @@ export function Changes() {
 
 export function Tools() {
   const current = Editor.get();
-  const { files, compared, is: editor } = current;
+  const { adding, files, compared, is: editor } = current;
   const file = current.shownFile();
   const { at = 0, versions = [], conflict } = file ?? {};
   const unsaved = files.filter((x) => x.at != x.saved).length;
@@ -299,6 +300,16 @@ export function Tools() {
         disabled={!file}
         onClick={() => editor.diff()}>
         <Diff />
+      </button>
+      <button
+        type="button"
+        title="Add a block"
+        aria-label="Add a block"
+        aria-haspopup="listbox"
+        aria-expanded={!!adding && adding.beside != editor.plus}
+        disabled={!file || !!compared}
+        onClick={(event: any) => editor.add(event.currentTarget)}>
+        <Plus />
       </button>
       <i />
       {conflict && !compared ? (

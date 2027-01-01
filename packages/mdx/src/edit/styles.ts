@@ -58,7 +58,7 @@ mdx-del { text-decoration: line-through; text-decoration-color: light-dark(rgb(2
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
 }
 
-[data-mdx-editor] :is([data-popover], [data-bar]) {
+[data-mdx-editor] :is([data-popover], [data-bar], [data-menu], button[data-plus]) {
   position: fixed;
   z-index: 2147483000;
   background: light-dark(rgb(255 255 255 / 78%), rgb(40 40 43 / 74%));
@@ -199,7 +199,46 @@ mdx-del { text-decoration: line-through; text-decoration-color: light-dark(rgb(2
 
 [data-mdx-editor] :focus-visible { outline: 2px solid var(--tint); outline-offset: 1px; }
 
-[data-mdx-editor] [data-popover] input {
+[data-mdx-editor] button[data-plus] {
+  z-index: 2147482999;
+  min-width: 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--soft);
+  visibility: hidden;
+}
+
+[data-mdx-editor] button[data-plus][data-open] { visibility: visible; }
+[data-mdx-editor] button[data-plus]:is(:hover, [aria-expanded='true']) { color: var(--tint); background: light-dark(#fff, #3a3a3d); }
+[data-mdx-editor] button[aria-expanded='true'] { color: var(--tint); }
+
+[data-mdx-editor] [data-menu] { box-sizing: border-box; width: 260px; padding: 6px; border-radius: 13px; user-select: none; }
+[data-mdx-editor] [data-menu]:has(form) { width: min(520px, calc(100vw - 16px)); }
+[data-mdx-editor] [data-menu] p { margin: 8px 10px; color: var(--soft); }
+[data-mdx-editor] [data-menu] > input[role] { box-sizing: border-box; width: 100%; }
+[data-mdx-editor] [data-menu] [role='listbox'] { max-height: min(300px, 40vh); margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
+[data-mdx-editor] [data-menu] [role='option'] { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 9px; cursor: default; }
+[data-mdx-editor] [data-menu] [aria-selected='true'] { background: var(--tint); color: #fff; }
+[data-mdx-editor] [data-menu] form { display: grid; gap: 6px; }
+[data-mdx-editor] [data-menu] [data-tools] { display: flex; justify-content: space-between; }
+
+[data-mdx-editor] [data-menu] textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  background: var(--fill);
+  color: inherit;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  resize: vertical;
+  tab-size: 2;
+}
+
+[data-mdx-editor] :is([data-popover], [data-menu]) input {
   width: 260px;
   height: 32px;
   padding: 0 10px;
