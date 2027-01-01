@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 const LOCKS: [string, string][] = [
   ['bun.lock', 'bun add -d'],
@@ -126,6 +126,30 @@ function owner(file: string) {
   }
 }
 
+/**
+ * What its package's `bin` calls the running script, or `undefined` where that has no entry for it. Of several, the one it was run as.
+ *
+ * A binary from `bun build --compile` names a script that exists yet has no real path.
+ */
+function binName() {
+  const script = process.argv[1];
+
+  try {
+    const file = realpathSync(script);
+
+    for (const dir of upward(dirname(file))) {
+      const { name, bin } = existsSync(join(dir, 'package.json')) ? manifest(dir) : {};
+
+      if (!name) continue;
+
+      const bins: [string, string][] = typeof bin == 'string' ? [[unscoped(name), bin]] : Object.entries(bin ?? {});
+      const names = bins.filter(([, path]) => resolve(dir, path) == file).map(([name]) => name);
+
+      return names.find((name) => name == basename(script)) ?? names[0];
+    }
+  } catch {}
+}
+
 /** `description` of an installed package. */
 function described(pkg: string) {
   const at = locate(pkg);
@@ -133,4 +157,4 @@ function described(pkg: string) {
   return at && (manifest(at).description as string | undefined);
 }
 
-export { described, discover, distance, install, locate, owner, peer, unscoped };
+export { binName, described, discover, distance, install, locate, owner, peer, unscoped };
