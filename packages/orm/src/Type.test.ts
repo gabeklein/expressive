@@ -591,12 +591,13 @@ describe("insert", () => {
     class Log$1 extends Type { static table = "log" }
     class Mark$1 extends Type {}
     class $a extends Type {}
+    class $1 extends Type {}
     class User$1 extends Type { name = str(); }
     class Admin$1 extends User$1 {}
 
-    Memory.new([Event$1, Log$1, $a]);
+    Memory.new([Event$1, Log$1, $a, $1]);
 
-    expect($a.table).toBe("$a");
+    expect([$a.table, $1.table]).toEqual(["$a", "$1"]);
     Memory.new({ Mark: Mark$1, User: User$1 });
 
     expect(() => Event$1.table).toThrow('Event$1 can\'t name its table');

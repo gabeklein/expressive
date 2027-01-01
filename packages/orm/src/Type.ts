@@ -699,7 +699,7 @@ abstract class Type extends Model {
     if (!key && (!this.name || this.name == "default"))
       throw new Error("A class without a name can't name its table - name it, give it `static table`, or bind it by key: Connection.new({ User }).");
 
-    if (!key && /\$\d+$/.test(this.name))
+    if (!key && /.\$\d+$/.test(this.name))
       throw new Error(`${this.name} can't name its table - a bundler adds "$" and a number to a class name already taken, and may choose another in the next build. Give it \`static table\`, or bind it by key: Connection.new({ User }). An earlier build may have left rows in "${underscore(this.name)}" - move them to the table you name.`);
 
     if (!key)
