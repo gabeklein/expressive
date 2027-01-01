@@ -262,9 +262,10 @@ const SESSION = Symbol.for("@expressive/orm.session");
 type Source = { next(): Promise<{ done: boolean; value?: any }>; stop(reason?: unknown): Promise<void> };
 
 function sourceOf(body: ReadableStream): Source {
-  const read = (globalThis as { [SESSION]?: () => ((body: ReadableStream) => Source) | undefined })[SESSION]?.();
+  const read = (globalThis as { [SESSION]?: () => ((body: ReadableStream) => Source | undefined) | undefined })[SESSION]?.();
+  const source = read?.(body);
 
-  if (read) return read(body);
+  if (source) return source;
 
   const reader = body.getReader();
 
