@@ -2300,6 +2300,33 @@ describe("views", () => {
     expect(() => Broken.table).toThrow("both use column name");
   })
 
+  it("will throw each time fields fail to collect", () => {
+    class User extends connect() {
+      name = str();
+      other = str({ column: "name" });
+    }
+
+    class Holder extends Model {
+      user = new User();
+    }
+
+    for (const use of [() => Holder.new(), () => User.fields, () => User.new({} as any), () => User.fields])
+      expect(use).toThrow("both use column name");
+  })
+
+  it("will read fields as they collect", () => {
+    let keys: string[] = [];
+
+    class User extends connect() {
+      name = str();
+      seen = def(() => { keys = [...User.fields.keys()]; });
+      age = num();
+    }
+
+    expect([...User.fields.keys()]).toEqual(["id", "name", "age"]);
+    expect(keys).toEqual(["id", "name"]);
+  })
+
   it("will wait for a parent still loading", async () => {
     class User extends connect() {
       name = str();
