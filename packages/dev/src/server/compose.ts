@@ -50,7 +50,9 @@ export function compose(settings: Settings = {}, { api, pages, server, dev = fal
   return async (request, { env = {}, ctx, assets } = {}) => {
     const filled = fill(ctx);
 
-    const below = async (forward: Request): Promise<Response> => {
+    const below = async (forward: Request) => Object.assign(await answered(forward), { [BOUND]: true });
+
+    const answered = async (forward: Request): Promise<Response> => {
       bind(forward, env as Env, filled);
 
       const owned = api && owns(api, new URL(forward.url).pathname);
@@ -252,12 +254,30 @@ async function follow(assets: Assets, request: Request): Promise<Response> {
 /** Replies from `assets`, their bodies no part of the app's work. */
 const FILES = new WeakSet<Response>();
 
+/** Marks a reply whose body a database session need not read itself - a file, or one `@expressive/rpc` reads in it. */
+const BOUND = Symbol.for("@expressive/orm.bound");
+/** How `@expressive/orm` reads a body in the session open here. */
+const SESSION = Symbol.for("@expressive/orm.session");
+
+type Source = { next(): Promise<{ done: boolean; value?: any }>; stop(reason?: unknown): Promise<void> };
+
+function sourceOf(body: ReadableStream): Source {
+  const read = (globalThis as { [SESSION]?: () => ((body: ReadableStream) => Source | undefined) | undefined })[SESSION]?.();
+  const source = read?.(body);
+
+  if (source) return source;
+
+  const reader = body.getReader();
+
+  return { next: () => reader.read(), stop: reason => reader.cancel(reason) };
+}
+
 /** `reply` read in the current async context, its body's end added to `tasks`. */
 function watched(reply: Response, tasks: Promise<unknown>[]): Response {
   if (!reply.body) return reply;
 
   const within = AsyncLocalStorage.snapshot();
-  const reader = reply.body.getReader();
+  const source = sourceOf(reply.body);
   let cancelled = false;
   let end!: () => void;
 
@@ -266,7 +286,7 @@ function watched(reply: Response, tasks: Promise<unknown>[]): Response {
   return new Response(new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
-        const { done, value } = await within(() => reader.read());
+        const { done, value } = await within(source.next);
 
         if (cancelled) return;
         if (!done) return controller.enqueue(value);
@@ -280,7 +300,7 @@ function watched(reply: Response, tasks: Promise<unknown>[]): Response {
     },
     cancel(reason) {
       cancelled = true;
-      return within(() => reader.cancel(reason)).finally(end);
+      return within(() => source.stop(reason)).finally(end);
     },
   }, { highWaterMark: 0 }), reply);
 }

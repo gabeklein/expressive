@@ -6,7 +6,7 @@ type Chunk = Uint8Array | string;
 
 export type Source = { next(): Promise<IteratorResult<Chunk>>; stop(reason?: unknown): unknown };
 
-const RULED = new WeakSet<Response>();
+export const RULED = new WeakSet<Response>();
 
 const isRaw = (body: object) =>
   body instanceof ArrayBuffer || ArrayBuffer.isView(body) || body instanceof Blob || body instanceof FormData || body instanceof URLSearchParams;

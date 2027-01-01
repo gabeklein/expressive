@@ -95,6 +95,9 @@ const PLACES = new Set<string>();
 const VIEW = {} as { of(type: Query.Table): boolean };
 const COLLECT = Symbol.for("@expressive/orm.collect");
 const RETIRE = Symbol.for("@expressive/mvc.retire");
+const SESSION = Symbol.for("@expressive/orm.session");
+const BOUND = Symbol.for("@expressive/orm.bound");
+const MAX_READ = 256 * 1024;
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
@@ -106,6 +109,22 @@ type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 let context: Storage<Scope> | undefined;
 let sessions: Storage<Sessions> | undefined;
 
+type Source = { next(): Promise<{ done: boolean; value?: any }>; stop(reason?: unknown): Promise<void> };
+type Reader = (from: Response | ReadableStream) => Source | undefined;
+
+/** The sessions' storage - also gives `@expressive/rpc` and `/dev`, through a shared symbol, how to read a reply's body inside one holding a client. */
+function sessioned(){
+  if (!sessions) {
+    const opened = sessions = local<Sessions>("Sessions");
+    const shared = globalThis as { [SESSION]?: () => Reader | undefined };
+    const other = shared[SESSION];
+
+    shared[SESSION] = () => Array.from(opened.getStore()?.values() || []).some(({ lease }) => lease) ? sourced : other?.();
+  }
+
+  return sessions;
+}
+
 function local<T>(what: string): Storage<T> {
   const hooks: typeof import('node:async_hooks') | undefined =
     (globalThis as any).process?.getBuiltinModule?.("node:async_hooks");
@@ -114,6 +133,92 @@ function local<T>(what: string): Storage<T> {
     throw new Error(`${what} need AsyncLocalStorage from process.getBuiltinModule, which this runtime does not provide.`);
 
   return new hooks.AsyncLocalStorage<T>();
+}
+
+/** Reads a stream, up to 256 KB at a time where it is one of bytes - some runtimes give 4 KB otherwise. */
+function reading(body: ReadableStream): Source {
+  let reader: ReadableStreamBYOBReader;
+
+  try {
+    reader = body.getReader({ mode: "byob" });
+  }
+  catch {
+    const reader = body.getReader();
+    return { next: () => reader.read(), stop: reason => reader.cancel(reason) };
+  }
+
+  let size = MAX_READ / 16;
+  let finish: (() => void) | undefined;
+
+  // A stream closed without answering the read in progress leaves it waiting.
+  reader.closed.then(() => setTimeout(() => finish?.()), () => {});
+
+  return {
+    next: () => new Promise((resolve, reject) => {
+      finish = () => resolve({ done: true });
+      reader.read(new Uint8Array(size)).then(result => {
+        const length = result.value?.byteLength;
+        const small = length && length < size / 4;
+
+        if (length === size)
+          size = Math.min(size * 2, MAX_READ);
+
+        resolve(small ? { done: false, value: result.value!.slice() } : result);
+      }, reject);
+    }),
+    stop: reason => reader.cancel(reason)
+  };
+}
+
+/**
+ * Reads a stream, or the body of a `Response` - unless it has none free to read, or is a fetched one. That has a `url`, and runs none of the app's code.
+ *
+ * Save a Bun `HTMLRewriter`'s, whose handlers run in no session however its body is read.
+ */
+function sourced(from: Response | ReadableStream): Source | undefined {
+  const reply = from instanceof Response ? from : undefined;
+
+  if (reply && (reply.bodyUsed || reply.url))
+    return;
+
+  const body = reply ? reply.body : from as ReadableStream;
+
+  if (body && !body.locked)
+    return reading(body);
+}
+
+/** What a session given a client resolves to - a stream in it is read in that session, and so refused once it ended. */
+function carried<T>(result: T, within: <R>(run: () => R) => R): T {
+  if (Object.prototype.toString.call(result) == "[object AsyncGenerator]") {
+    const generator = result as any;
+
+    for (const key of ["next", "return", "throw"]) {
+      const call = generator[key].bind(generator);
+      generator[key] = (value: unknown) => within(() => call(value));
+    }
+
+    return result;
+  }
+
+  const reply = result instanceof Response && result;
+  const source = (reply ? !(BOUND in reply) : result instanceof ReadableStream) && sourced(result as Response | ReadableStream);
+
+  if (!source)
+    return result;
+
+  const stream = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await within(source.next);
+
+      if (done)
+        controller.close();
+      else
+        controller.enqueue(value);
+    },
+    cancel: reason => within(() => source.stop(reason))
+  }, { highWaterMark: 0 });
+
+  return (reply ? new Response(stream, reply) : stream) as T;
 }
 
 function scope(){
@@ -599,6 +704,7 @@ abstract class Connection extends Model {
    * On a driver that takes one, every statement inside runs on `client`, a transaction included; statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside. The handle a connection was built on counts as a client. The connection never closes it.
    * A nested call starts a fresh identity map and keeps the outer client unless given one - an entity the inner call deletes or changes stays as it was in the outer map.
    * Once `fn` settles a session given a client has ended, and a statement begun in it after that throws - the client may be serving someone else. Keep `fn` open until such work settles, or run it in a session of its own.
+   * So does one from a stream `fn` returns - a `ReadableStream`, an async generator, or a `Response` with either kind of body - as it is read.
    * A transaction still open then rolls back before this resolves. A statement already sent finishes - closing the client under it leaves its outcome unknown.
    * Without a client, that work keeps the session's map.
    * Outside any session the connection keeps one identity map for the process. `close()` destroys only the entities in that map.
@@ -614,14 +720,19 @@ abstract class Connection extends Model {
     if (client != null)
       this._admit(client);
 
-    const storage = sessions ??= local<Sessions>("Sessions");
+    const storage = sessioned();
     const outer = storage.getStore();
     const given = outer?.get(this);
     const lease: Lease | undefined = client == null ? given?.lease : { open: new Map() };
     const session: Session = { loaded: new Map(), client: client ?? given?.client, lease };
 
     try {
-      return await storage.run(new Map(outer).set(this, session), async () => await fn());
+      return await storage.run(new Map(outer).set(this, session), async () => {
+        const within = (storage.constructor as typeof import('node:async_hooks').AsyncLocalStorage).snapshot();
+        const result = await fn();
+
+        return client == null ? result : carried(result, within);
+      });
     }
     finally {
       if (lease && lease !== given?.lease) {
