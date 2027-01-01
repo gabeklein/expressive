@@ -1,4 +1,3 @@
-import React from 'react';
 import { Component } from '@expressive/mvc';
 
 class TipCalculator extends Component {
@@ -20,10 +19,10 @@ class TipCalculator extends Component {
       <div>
         <input type="number" value={bill}
           onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => (/*<bill-input>*/this.bill = +e.target.value/*</>*/)}
+          onInput={(e) => (/*<bill-input>*/this.bill = +e.currentTarget.value/*</>*/)}
         />
         <input type="range" min={0} max={30} value={tipPercent}
-          onChange={(e) => (/*<tipPercent-input>*/this.tipPercent = +e.target.value/*</>*/)}
+          onInput={(e) => (/*<tipPercent-input>*/this.tipPercent = +e.currentTarget.value/*</>*/)}
         />
         <p>
           /*<jsx>*/Tip {tip.toFixed(2)} · Total {total.toFixed(2)}/*</>*/

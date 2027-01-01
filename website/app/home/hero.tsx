@@ -96,7 +96,7 @@ style(Hero, ($) => ({
   },
   _pitch: {
     minWidth: 0,
-    _p: { maxWidth: 576, color: $.soft, $lg: { marginRight: 20 } }
+    _p: { maxWidth: 576, color: $.soft, textWrap: 'pretty', $lg: { marginRight: 20 } }
   },
   _h1: { face: 'inherit', marginBottom: 24, whiteSpace: 'nowrap' },
   _kicker: {

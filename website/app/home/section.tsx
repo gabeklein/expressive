@@ -73,5 +73,5 @@ style(Point, ($) => ({
     }
   },
   _h3: { fontSize: '1rem', fontWeight: 600, marginBottom: 8 },
-  _p: { lineHeight: 1.625, color: $.soft }
+  _p: { lineHeight: 1.625, color: $.soft, textWrap: 'pretty' }
 }));

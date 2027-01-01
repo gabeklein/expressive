@@ -201,7 +201,8 @@ style(Product, ($) => ({
     alignSelf: 'center',
     maxWidth: 672,
     margin: [0, 'auto'],
-    textAlign: 'center'
+    textAlign: 'center',
+    _lead: { textWrap: 'balance' }
   },
   _kicker: {
     marginBottom: 12,

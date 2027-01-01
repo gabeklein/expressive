@@ -113,6 +113,7 @@ style(Complicated, ($) => {
       margin: [0, 'auto'],
       padding: [0, 24, 48],
       textAlign: 'center',
+      _lead: { textWrap: 'balance' },
       $md: { paddingBottom: 80 }
     }
   };
