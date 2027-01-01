@@ -110,6 +110,8 @@ const REPLACED = new WeakMap<Connection.Journal, Error>();
 
 const ended = () => new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own. A timer or worker first started inside a session belongs to it - start it at module level.");
 
+const undone = () => new Error("A request answered in this transaction failed, so it rolls back, and nothing more can run in it. Write what should be kept outside the transaction, or return an error Response instead of throwing one.");
+
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
 let context: Storage<Scope> | undefined;
@@ -697,12 +699,17 @@ abstract class Connection extends Model {
     return sessions?.getStore()?.get(this);
   }
 
-  /** The current session's client, for a statement about to start - call again right before sending one, as the session may end meanwhile. */
+  /** The current session's client, for a statement about to start - call again right before sending one, as the session may end, or a request in the transaction fail, meanwhile. */
   _lent(){
     const { client, lease } = this._session() || {};
 
     if (lease?.ended)
       throw ended();
+
+    const journal = this._journal();
+
+    if (journal && UNDONE.has(journal))
+      throw undone();
 
     return client;
   }
@@ -835,7 +842,7 @@ abstract class Connection extends Model {
    * A transaction belongs to the client it opened on - inside it, a nested `session` with another client runs on that client, outside the transaction.
    * Rollback restores entities changed inside and destroys those created; entities deleted inside are destroyed on commit.
    * Other statements on the connection wait until it ends, unless the driver pools.
-   * Around a request `@expressive/rpc` or `/dev` answers, a throw in its gate, route or call rolls back too, and this still resolves to what `fn` did - the error reply. An error status returned commits.
+   * Around a request `@expressive/rpc` or `/dev` answers, a throw in its gate, route or call rolls back too, save a `Redirect`. Any later statement inside throws; otherwise this still resolves to what `fn` did - the error reply. An error status returned commits.
    * Throws when the driver has no `transact`, or the runtime no `AsyncLocalStorage`.
    *
    * @example
@@ -881,10 +888,11 @@ abstract class Connection extends Model {
       this._check();
       await storage.run(new Map(outer).set(this._holder(), journal), () => this.transact!(() => Promise.race([replaced, (async () => {
         result = await fn();
-        this._check();
 
         if (UNDONE.has(journal))
           throw journal;
+
+        this._check();
       })()])));
       effects = journal.done.map(apply => apply());
     }

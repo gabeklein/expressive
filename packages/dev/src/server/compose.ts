@@ -341,8 +341,6 @@ function fill(ctx: Partial<ExecutionCtx> = {}): ExecutionCtx {
 
 /** A throw outside a call as a reply - an `HttpError`'s status as JSON `{ message }`, else a logged 500. */
 export function refuse(error: unknown, dev: boolean): Response {
-  undo();
-
   if (error instanceof Redirect) return Response.json({ message: error.message }, { status: error.status, headers: { location: error.location } });
   if (error instanceof HttpError && error.status >= 400 && error.status < 600) return Response.json({ message: error.message }, { status: error.status });
 

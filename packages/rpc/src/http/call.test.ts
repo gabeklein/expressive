@@ -5,7 +5,7 @@ import { Model } from "@expressive/mvc";
 import type { Endpoint, Seats } from "../call";
 import { Current, install, layer } from "../context";
 import { Cookies } from "../cookies";
-import { Forbidden, MethodNotAllowed } from "../errors";
+import { Forbidden, MethodNotAllowed, Redirect } from "../errors";
 import { registry } from "../registry";
 import { route } from "../route";
 import { dispatch, failure, handler, scoped } from "./call";
@@ -42,7 +42,10 @@ it("will roll back a database transaction open around a throw, and not a returne
 
   try {
     await run(() => new Response("bad", { status: 500 }));
+    await run(() => { throw new Redirect("/done"); });
     await handler({ add: () => 1 })(fetched(request("", "add", "[]")));
+    await handler({ add: () => 1 })(fetched(request("", "add", "{")));
+    await send([], request("/", "missing", "[]"));
     expect(failed).not.toHaveBeenCalled();
 
     await run(() => { throw new Forbidden("no"); });

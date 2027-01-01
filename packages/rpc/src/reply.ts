@@ -9,8 +9,10 @@ export type Source = { next(): Promise<IteratorResult<Chunk>>; stop(reason?: unk
 /** Rolls back the database transactions open here - set by `@expressive/orm` as it opens its first. */
 const FAILED = Symbol.for("@expressive/orm.failed");
 
-/** Called where a throw becomes a reply, or ends one. */
-export const undo = () => (globalThis as { [FAILED]?: () => void })[FAILED]?.();
+/** Called where a throw from the app's own code becomes a reply, or ends one. A `Redirect` is an answer, not a failure. */
+export function undo(error: unknown) {
+  if (!(error instanceof Redirect)) (globalThis as { [FAILED]?: () => void })[FAILED]?.();
+}
 
 export const RULED = new WeakSet<Response>();
 
@@ -88,7 +90,7 @@ export function refusal(error: unknown, dev = false): Response {
   const json = (status: number, message: string, headers?: Record<string, string>) =>
     new Response(JSON.stringify({ message }), { status, headers: { ...headers, "content-type": "application/json; charset=utf-8" } });
 
-  undo();
+  undo(error);
 
   if (error instanceof Redirect) return json(error.status, error.message, { location: error.location });
   if (error instanceof HttpError && error.status >= 400 && error.status < 600) return json(error.status, error.message);

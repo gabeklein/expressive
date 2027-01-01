@@ -2112,6 +2112,7 @@ describe("on delete", () => {
       await db.transaction(async () => {
         await Upload.delete(1);
         failed();
+        await expect(Upload.count()).rejects.toThrow("A request answered in this transaction failed");
       });
       return "reply";
     })).resolves.toBe("reply");

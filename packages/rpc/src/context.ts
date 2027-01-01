@@ -470,7 +470,7 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
         } else controller.enqueue(typeof value == "string" ? encoder.encode(value) : value);
       } catch (error) {
         if (cancelled) return;
-        within(undo);
+        within(() => undo(error));
         end();
         console.error(error);
         controller.error(error);
