@@ -6,7 +6,7 @@ import { Model } from '@expressive/mvc';
 import { help, usage, type Section } from './help';
 import { cmd, sample, SPECS, type Source, type Spec, type Target } from './input';
 import { isNamed, isPositional, kebab, label, Reader, Usage, type Group, type Values } from './parse';
-import { described, discover, distance, install, locate, owner, peer, unscoped } from './peer';
+import { binName, described, discover, distance, install, locate, owner, peer, unscoped } from './peer';
 
 /** Where a command writes - `console`, or a test double. */
 type Output = Pick<Console, 'log' | 'error'>;
@@ -88,8 +88,10 @@ interface Level extends Part {
  * export default command(Lint);
  */
 function command(Root: Model.Type): Run {
-  return build(Root, kebab(Root.name).replace(/^-/, ''));
+  return build(Root, nameOf(Root));
 }
+
+const nameOf = (Root: Model.Type) => kebab(Root.name).replace(/^-/, '');
 
 function build(Root: Model.Type, name: string): Run {
   const loaded = new Map<Function, Map<string, Model.Type | Hand>>();
@@ -442,7 +444,7 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
  * The returned class carries its runner, so a family root of any copy of this package that imports the
  * bin hands it argv instead of parsing with its own inputs. Imported, nothing runs. Run as the entry,
  * argv sets `process.exitCode`. Entry means `import.meta.main` where the runtime has it, else the
- * module's real path equals the script's.
+ * module's real path equals the script's. Help calls it what the package's `bin` does, else as `command` would.
  *
  * With `as`, the entry is a root named `as` instead: `Type` as a command called `name`, plus that of every
  * installed package passing `filter` - default its own scope - whose `bin` has an `as` entry. Every such
@@ -481,7 +483,7 @@ function main<T extends Model.Type>(meta: { url: string; main?: boolean }, Type:
     let exits = false;
     const out: Output = Object.create(console, { [EXITS]: { value: () => (exits = true) } });
 
-    Promise.resolve(shared ? family(meta, Type, shared).then((Root) => build(Root, shared.as)) : run)
+    Promise.resolve(shared ? family(meta, Type, shared).then((Root) => build(Root, shared.as)) : build(Type, binName() ?? nameOf(Type)))
       .then((run) => run(process.argv.slice(2), out))
       .catch((error) => {
         console.error(message(error));
