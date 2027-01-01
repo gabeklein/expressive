@@ -1279,6 +1279,7 @@ describe("a gate from elsewhere", () => {
     [`export * from "./guard.js";`, "leaves out its default"],
     [`import { guard } from "../lib/guard"; export = guard;`, "Its exports are CommonJS"],
     [`module.exports = () => { throw new Error("no"); };`, "Its exports are CommonJS"],
+    [`"use strict"; exports.default = () => {};`, "Its exports are CommonJS"],
     [`export { type default } from "../lib/guard";`, "as a type alone"],
     [`export type { default } from "../lib/guard";`, "as a type alone"],
   ])("will refuse in dev and a build: %s", async (index, problem) => {
@@ -1304,6 +1305,12 @@ describe("a gate from elsewhere", () => {
 
     expect(dev).toMatchObject({ status: 500, body: { stack: expect.stringContaining(problem) } });
     await expect(built()).rejects.toThrow(problem);
+  });
+
+  it("will leave an index with no exports that only mentions them", async () => {
+    const { dev, built } = await answers(`// exports nothing = no gate\nconsole.debug("exports", "é");`);
+
+    expect([dev.status, await built()]).toEqual([200, 200]);
   });
 
   it("will leave an export * of a file with no default, or of another folder's index", async () => {

@@ -242,7 +242,7 @@ async function ungated(module: Module, source: string, sources: Sources, owned: 
   const name = basename(file);
 
   if (!/^(index\.|_)/.test(name) || exportsDefault(module)) return [];
-  if (body.some(node => node.type === "TSExportAssignment") || (!body.some(isModule) && /\bexports\b/.test(source))) return ["Its exports are CommonJS, which gates nothing here - a gate is `export default`."];
+  if (body.some(node => node.type === "TSExportAssignment" || (node.type === "ExpressionStatement" && /^(module\.)?exports\b[^=]*=/.test(source.slice(node.start, node.end))))) return ["Its exports are CommonJS, which gates nothing here - a gate is `export default`."];
 
   if (body.some(node => node.type === "ExportNamedDeclaration" && node.specifiers.some(spec => nameOf(spec.exported) === "default")))
     return ["Its default is exported as a type alone, which gates nothing - drop `type` for a gate."];
