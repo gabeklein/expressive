@@ -166,10 +166,6 @@ it("will leave public/ to the client build", () => {
   expect(serverBuild("/app").build).toMatchObject({ copyPublicDir: false });
 });
 
-it("will have a server minified by terser keep its names, which terser changes for a class held in a variable", () => {
-  expect(serverBuild("/app").build).toMatchObject({ terserOptions: { mangle: false, keep_classnames: true } });
-});
-
 it("will give a platform the error of a bundle that doesn't build", async () => {
   launch.mockRejectedValueOnce(new Error("no bundle"));
   await expect(runBuild("/app", {}, Native.new())).rejects.toThrow("no bundle");

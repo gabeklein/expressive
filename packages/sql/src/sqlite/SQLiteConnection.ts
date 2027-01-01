@@ -352,12 +352,21 @@ export class SQLiteConnection extends Connection {
     const indexes: Connection.Step[] = [];
     const rebuilt = new Set<string>();
     const problems: string[] = [];
+    const db = await this.#statements();
+    const existing = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map(({ name }: any) => name as string);
 
     for (const type of this.using) {
       const { table } = type;
 
       if (type.schema) {
         problems.push(`static schema is not supported by ${this.constructor.name}.`);
+        continue;
+      }
+
+      const old = renamed(table, existing);
+
+      if (old) {
+        problems.push(old);
         continue;
       }
 
@@ -953,6 +962,13 @@ function definition(field: Field, adding?: boolean){
   if (onUpdate) parts += ` ON UPDATE ${onUpdate}`;
 
   return parts;
+}
+
+function renamed(table: string, existing: string[]){
+  const old = existing.find(name => name.startsWith(`${table}$`) && /^\d+$/.test(name.slice(table.length + 1)));
+
+  if (old)
+    return `Table ${old} may hold rows of ${table}, left by a build that changed the class's name. Move them, then drop it - or rename it to ${table}.`;
 }
 
 function moved(field: Field, existing: string[]){

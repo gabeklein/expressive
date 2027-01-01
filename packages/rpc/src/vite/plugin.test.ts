@@ -474,14 +474,14 @@ describe("build", () => {
     expect((await server.fetch(new Request("http://localhost/"))).status).toBe(404);
   });
 
-  it.each([false, true, "esbuild"] as const)("will keep a class's name on the server where the bundle holds another of it (minify %s)", async minify => {
+  it.each([false, true, "esbuild", "terser"] as const)("will keep a class's name on the server where the bundle holds another of it (minify %s)", async minify => {
     const root = project({
       "src/main.ts": `import { names } from "../api/admin/names"; console.log(names);`,
       "lib/event.ts": "export class Event {}",
-      "lib/fired.ts": "export const fired = () => new Event('x').type; export class Alone {}",
-      "api/admin/names.ts": "import { Event } from '../../lib/event'; import { Alone, fired } from '../../lib/fired'; export async function names() { return [Event.name, Alone.name, fired()]; }",
+      "lib/fired.ts": "export const fired = () => new Event('x').type; export const held = { Alone: class {} };",
+      "api/admin/names.ts": "import { Event } from '../../lib/event'; import { held, fired } from '../../lib/fired'; export async function names() { return [Event.name, held.Alone.name, fired()]; }",
     });
-    const { post } = await build(root, undefined, { build: { minify } });
+    const { post } = await build(root, undefined, { build: { minify }, environments: { client: { build: { minify: true } } } });
 
     expect((await post("/admin/names", "names", "admin")).body).toEqual(["Event", "Alone", "x"]);
   });

@@ -683,7 +683,7 @@ abstract class Type extends Model {
    * Table name - unless assigned, the key the class is bound under in snake case, else the class name.
    *
    * A key survives bundling where a class name may not - bind with `Connection.new({ User })` to keep the default.
-   * Throws for a class name holding a `$` - a bundler adds one to a name already taken, and may choose another in the next build.
+   * Throws for a class with no name of its own, and for a name holding a `$` - a bundler adds one to a name already taken, and may choose another in the next build.
    * A subclass that declares no fields of its own is a view - it takes its parent's table, and `get(id)` reuses a row loaded or loading through the parent or another of its views.
    * The parent must declare fields - a base holding only statics is not a table.
    * A class listed in `Connection.new` is never a view - listing one beside a class it would view throws, unless it sets `table`.
@@ -694,6 +694,9 @@ abstract class Type extends Model {
       return (Object.getPrototypeOf(this) as typeof Type).table;
 
     const key = NAMED.get(this);
+
+    if (!key && (!this.name || this.name == "default"))
+      throw new Error("A class without a name can't name its table - name it, give it `static table`, or bind it by key: Connection.new({ User }).");
 
     if (!key && this.name.includes("$"))
       throw new Error(`${this.name} can't name its table - a bundler adds "$" to a class name already taken, and may choose another in the next build. Give it \`static table\`, or bind it by key: Connection.new({ User }). An earlier build may have left rows in "${underscore(this.name)}" - move them to the table you name.`);

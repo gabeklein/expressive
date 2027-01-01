@@ -1008,6 +1008,25 @@ describe("persistence", () => {
 });
 
 describe("plan", () => {
+  it("will not sync a table beside one a build named for the same class", async () => {
+    class Event extends Type {
+      name = str();
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec('CREATE TABLE "event$1" ("id" SERIAL PRIMARY KEY, "name" TEXT NOT NULL); CREATE TABLE "event$log" ("id" INTEGER);');
+
+    const conn = PGLiteConnection.new([Event], pg);
+    const { problems } = await conn.plan();
+
+    expect(problems).toEqual(["Table event$1 may hold rows of event, left by a build that changed the class's name. Move them, then drop it - or rename it to event."]);
+    await expect(conn.sync()).rejects.toThrow("rename it to event");
+
+    await pg.exec('ALTER TABLE "event$1" RENAME TO "event"');
+    await conn.sync();
+  });
+
   it("will list what sync would change", async () => {
     class Author extends Type {
       name = str();

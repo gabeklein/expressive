@@ -57,8 +57,7 @@ export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kep
       ssr: existsSync(join(root, "server.ts")) ? "/server.ts" : "/.expressive/server.ts",
       outDir: "dist/server",
       copyPublicDir: false,
-      rollupOptions: { output: { entryFileNames: "app.js", keepNames: true } },
-      terserOptions: { mangle: false, keep_classnames: true } as object,
+      rollupOptions: { output: { entryFileNames: "app.js" } },
     },
   };
 }

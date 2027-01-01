@@ -598,6 +598,7 @@ describe("insert", () => {
 
     expect(() => Event$1.table).toThrow('Event$1 can\'t name its table');
     expect(() => Event$1.table).toThrow('left rows in "event$1"');
+    expect(() => (class extends Type {}).table).toThrow("A class without a name can't name its table");
     expect([Log$1.table, Mark$1.table, Admin$1.table]).toEqual(["log", "mark", "user"]);
   })
 
