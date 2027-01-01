@@ -1,29 +1,45 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { survive, unhandled } from "./survive";
 
+const LISTENING = Symbol.for("@expressive/dev#survive");
+const shared = globalThis as { [LISTENING]?: boolean };
+
+beforeEach(() => void delete shared[LISTENING]);
+
 afterEach(() => {
   process.off("unhandledRejection", unhandled);
+  delete shared[LISTENING];
   vi.restoreAllMocks();
 });
 
-it("will log a refused statement nobody awaits, and leave other rejections to end the process", () => {
+it("will log a refused statement nobody awaits", () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   const refused = Object.assign(new Error("ended"), { [Symbol.for("@expressive/orm.refused")]: "Note insert" });
-  const count = vi.spyOn(process, "listenerCount").mockReturnValue(1);
 
   unhandled(refused);
   expect(error.mock.calls).toEqual([["Refused a Note insert nobody awaits:", refused]]);
-
-  expect(() => unhandled(new Error("plain"))).toThrow("plain");
-  expect(() => unhandled(undefined)).toThrow();
-
-  count.mockReturnValue(2);
-  unhandled(new Error("plain"));
-  expect(error).toHaveBeenCalledTimes(1);
 });
 
-it("will listen once", () => {
+it("will leave any other rejection to the app's listener, else to the runtime", async () => {
+  const reject = vi.spyOn(Promise, "reject").mockImplementation(() => Promise.resolve() as Promise<never>);
+  const count = vi.spyOn(process, "listenerCount").mockReturnValue(2);
+  const plain = new Error("plain");
+
+  survive();
+  unhandled(plain);
+  expect(reject).not.toHaveBeenCalled();
+
+  count.mockReturnValue(1);
+  unhandled(plain);
+  expect(reject.mock.calls).toEqual([[plain]]);
+  expect(process.listeners("unhandledRejection")).not.toContain(unhandled);
+
+  await new Promise(resolve => setImmediate(resolve));
+  expect(process.listeners("unhandledRejection")).toContain(unhandled);
+});
+
+it("will listen once in a process", () => {
   const on = vi.spyOn(process, "on");
 
   survive();

@@ -1,18 +1,25 @@
 /** How `@expressive/orm` marks an error that refuses a statement, with what it was. */
 const REFUSED = Symbol.for("@expressive/orm.refused");
+/** Set once a copy of this listens, as each built app in a process holds its own. */
+const LISTENING = Symbol.for("@expressive/dev#survive");
 
-let surviving = false;
-
-/** Log a statement `@expressive/orm` refused that nobody awaited, as a request could otherwise end the server by it. Any other unhandled rejection still does. */
+/** Log a statement `@expressive/orm` refused that nobody awaited, as a request could otherwise end the server by it. Any other unhandled rejection is left to the runtime. */
 export function survive() {
-  if (!surviving) process.on("unhandledRejection", unhandled);
+  const shared = globalThis as { [LISTENING]?: boolean };
 
-  surviving = true;
+  if (!shared[LISTENING]) process.on("unhandledRejection", unhandled);
+
+  shared[LISTENING] = true;
 }
 
 export function unhandled(reason: unknown) {
   const refused = (reason as { [REFUSED]?: string } | undefined)?.[REFUSED];
 
-  if (refused) console.error(`Refused a ${refused} nobody awaits:`, reason);
-  else if (process.listenerCount("unhandledRejection") === 1) throw reason;
+  if (refused) return console.error(`Refused a ${refused} nobody awaits:`, reason);
+  if (process.listenerCount("unhandledRejection") > 1) return;
+
+  // Rejected again with no listener, it gets the runtime's own treatment, flags included.
+  process.off("unhandledRejection", unhandled);
+  void Promise.reject(reason);
+  setImmediate(() => process.on("unhandledRejection", unhandled));
 }
