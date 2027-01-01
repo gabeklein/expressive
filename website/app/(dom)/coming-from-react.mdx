@@ -1,0 +1,72 @@
+---
+title: Coming from React
+description: What carries over to the DOM renderer, and what does not
+---
+
+Components and Models written for `@expressive/react` move over as they are. Function components move if they use no hooks.
+
+| React | Here |
+| --- | --- |
+| `useState`, `useReducer` | A field on a Component, or on a Model provided above |
+| `useEffect` | An effect in the class's `new()`. See [effects](/mvc/guides/reactivity#effects-in-new) |
+| `useContext`, `createContext` | `<Component for={Cart}>` and `Cart.get()` |
+| `useMemo`, `useCallback` | Getters and methods |
+| `memo` | None. A component renders when its parent does, or when a field it read changes. Read state where it is used and the parent need not render |
+| `Suspense`, error boundaries | `fallback` and `catch` on any Component |
+| `lazy(() => import("./Page"))` | `const Page = () => import("./Page")` |
+| `startTransition` | `pending()` from `@expressive/mvc` |
+| `createPortal(children, node)` | `<Portal into={node}>`, or a selector |
+| `forwardRef` | None needed. `ref` is an ordinary prop of a function component |
+| `ref` on a class component | `is={(instance) => …}` |
+
+React components do not render here, and neither do libraries made of them. If an app depends on one, [stay on React](/mvc/getting-started). Hooks throw.
+
+`@expressive/dom` and `@expressive/react` cannot be loaded in the same page or process. React without `@expressive/react` can.
+
+## Events
+
+Handlers are the browser's own listeners.
+
+- `onInput` runs on each keystroke. `onChange` on a text field runs when it is left.
+- `onFocus` does not bubble. Use `onFocusIn` on a parent.
+- A click inside a `Portal` goes up the page, not up to the component which wrote the portal.
+- There is no `nativeEvent`, since the event is the native one.
+
+A field given `value` or `checked` stays at that value until state changes, as in React.
+
+## Attribute names
+
+Most React names are also the DOM's: `className`, `htmlFor`, `tabIndex`, `readOnly`, `colSpan`. These differ, and TypeScript reports them:
+
+| React | Here |
+| --- | --- |
+| `srcSet`, `srcDoc`, `autoComplete`, `autoPlay`, `spellCheck` | `srcset`, `srcdoc`, `autocomplete`, `autoplay`, `spellcheck` |
+| `strokeWidth`, `fillRule` and other SVG attributes | `stroke-width`, `fill-rule`, as in SVG |
+
+SVG is the one to watch in untyped code: a pasted icon with `strokeWidth` renders, but without its stroke width.
+
+`className` on your own component is a prop like any other, so the component must declare it. `style` needs no declaration: it goes through to what the component renders.
+
+## On the server
+
+```tsx
+import { renderToString } from "@expressive/dom/server";
+import { Plan } from "./plan";
+
+export async function page() {
+  const { html, css, head } = await renderToString(<Plan />);
+
+  return `<!doctype html>
+<html>
+  <head>${head}<style>${css}</style></head>
+  <body>
+    <div id="app">${html}</div>
+    <script type="module" src="/client.js"></script>
+  </body>
+</html>`;
+}
+```
+
+`renderToString` waits for everything that loads, so a visitor never gets a `fallback`. In the browser, call `hydrate(<Plan />, element)` in place of `render`. It takes over the markup and the styles as they are.
+
+There is no streaming and there are no server components. The slowest part of a page holds back the rest; pass `signal` to set a limit. [`@expressive/web`](/web/getting-started) does all of this for you, writing pages at build time.

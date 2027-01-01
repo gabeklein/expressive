@@ -1,0 +1,135 @@
+---
+title: Email
+description: The same JSX and styles, written as an email
+---
+
+```bash
+npm install @expressive/email @expressive/dom @expressive/mvc
+```
+
+The JSX is `@expressive/dom`'s, so `tsconfig.json` is the one in [Getting Started](/dom/getting-started#install).
+
+```tsx
+// receipt.tsx
+import { Button, Container, Css, Email, Heading } from "@expressive/email";
+
+const style = Css.use();
+
+export function Receipt({ total, url }: { total: string; url: string }) {
+  return (
+    <Email preview={`You paid ${total}`}>
+      <title>Receipt</title>
+      <Container>
+        <Heading>Thank you</Heading>
+        <div _line>
+          <b>Total</b>
+          <span>{total}</span>
+        </div>
+        <Button href={url}>View order</Button>
+      </Container>
+    </Email>
+  );
+}
+
+style(Receipt, {
+  _line: { display: "flex", justifyContent: "space-between", padding: [12, 0] }
+});
+```
+
+`_line` is an ordinary flex row. In the message it is a table, since many mail clients have no flex.
+
+## Send it
+
+```tsx
+// send.tsx
+import { render } from "@expressive/email";
+import { Receipt } from "./receipt";
+
+// Yours: a call to whatever mail service the app uses.
+declare function deliver(message: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<void>;
+
+export async function sendReceipt(order: { id: string; email: string; total: string }) {
+  const { html, text } = await render(
+    <Receipt total={order.total} url={`https://example.com/orders/${order.id}`} />
+  );
+
+  await deliver({ to: order.email, subject: "Your receipt", html, text });
+}
+```
+
+`render` gives the HTML, with styles inline, and a plain text version of the same content. Sending is up to you.
+
+Load data first and pass it as props. A template which only takes props is easy to preview and test.
+
+## Preview it
+
+On a page, `<Email>` shows its children as they will be sent, in a frame. In an [`@expressive/web`](/web/getting-started) app a template can be a route:
+
+```tsx
+// emails/app/(receipt).tsx
+import { Receipt } from "./receipt";
+
+export default () => <Receipt total="$20" url="https://example.com" />;
+```
+
+```bash
+cd emails && npx expressive dev
+```
+
+`/receipt` updates as you edit. Keep `emails` apart from your main `app` folder, where the templates would be published as pages.
+
+## What works in an email
+
+| | |
+| --- | --- |
+| Padding, borders, backgrounds, sizes | Written as tables |
+| `display: "flex"` and `gap` | A row of cells. `flexWrap`, `order` and `space-around` fail |
+| `display: "grid"` with plain columns | Works. Placing items does not |
+| `rem`, variables | Written out as pixels and values |
+| `:hover`, `@media` | In a `<style>` in the head. Some clients ignore it, so the email must read without it |
+| Rounded corners, shadows | Passed on. They show where a client has them |
+| Animations, `zIndex`, event handlers | Dropped |
+
+What has no equivalent makes `render` fail, naming the element and the component:
+
+```text
+position on <div _line> in Receipt has no equivalent in email.
+```
+
+That covers `position`, `transform`, `calc()`, `vh`, `<form>`, `<button>`, `<svg>`, `<video>` and links or images without a full `https://` address. `Button` from this package is a link drawn as a button.
+
+An image without `alt`, colors such as `oklch()`, and a message over 102 KB, which Gmail cuts short, are warnings in development.
+
+A dark mode made of variables has no effect. Write the colors under the media query as rules.
+
+## Your own look
+
+Set the body once, and wrap a component to change its defaults:
+
+```tsx
+// brand.tsx
+import { Button as Base, Css, Email, render, type ButtonProps } from "@expressive/email";
+import type { Component } from "@expressive/mvc";
+
+const style = Css.use();
+
+export const Button = (props: ButtonProps) => <Base {...props} />;
+
+style(Button, { backgroundColor: "#6e1e29", padding: [12, 24] });
+
+export const compose = (email: Component.Node) =>
+  render(<Email style={{ fontFamily: "Georgia, serif" }}>{email}</Email>);
+```
+
+## Limits
+
+> [!NOTE]
+> Layout is checked in Gmail, on the web and iOS, and in Apple's Mail on iOS. It is written with Outlook in mind but has not been checked there, nor in Yahoo, AOL or Proton.
+
+- `@expressive/email` cannot run in a process which loads `@expressive/react`. A server which uses only React itself is fine.
+- `@expressive/email` is at 0.1, and its API may change.

@@ -2,6 +2,22 @@ import { Component, Model } from '@expressive/mvc';
 
 import { style } from './home/style';
 
+/** Holds what runs below a snippet. */
+export function Panel({ children }: { children?: Component.Node }) {
+  return <div>{children}</div>;
+}
+
+style(Panel, ($) => ({
+  _div: {
+    minHeight: 56,
+    marginTop: 16,
+    padding: [10, 16, 10, 10],
+    background: $.raised,
+    edge: true,
+    borderRadius: $.radius
+  }
+}));
+
 /** Acts out the snippet above it, whose class is written again here. */
 function Result({
   of,
@@ -88,6 +104,20 @@ export class CartResult extends Component {
     return (
       <Result of={`count: ${count}`}>
         <Press onClick={() => add('Tea')}>cart.add('Tea')</Press>
+      </Result>
+    );
+  }
+}
+
+export class CounterResult extends Component {
+  count = 0;
+
+  render() {
+    const { count, is } = this;
+
+    return (
+      <Result of={`Clicked ${count} times`}>
+        <Press onClick={() => is.count++}>is.count++</Press>
       </Result>
     );
   }

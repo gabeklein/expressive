@@ -1,0 +1,129 @@
+---
+title: Getting Started
+description: Render Components in the browser without React
+---
+
+`@expressive/dom` renders Components to the page. It replaces React and `react-dom`, so React components do not run on it.
+
+## Which package
+
+| To | Install |
+| --- | --- |
+| Build an app with pages and a server | [`@expressive/web`](/web/getting-started), which has `dom` inside. Import `render`, `Css` and the rest from it |
+| Render without React in a page or build of your own | `@expressive/dom` |
+| Use `style()` in a React 19 app | [`@expressive/react`](/dom/styling-in-react) |
+| Send email | [`@expressive/email`](/dom/email) with `@expressive/dom` |
+| Write a renderer, or a library for any of them | `@expressive/jsx`. An app never imports it |
+
+## Install
+
+```bash
+npm install @expressive/dom @expressive/mvc
+```
+
+```json
+// tsconfig.json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@expressive/dom"
+  }
+}
+```
+
+With Vite, a plugin keeps state while you edit:
+
+```ts
+// vite.config.ts
+import expressive from "@expressive/dom/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({ plugins: [expressive()] });
+```
+
+## Render
+
+```tsx
+// main.tsx
+import { Component } from "@expressive/mvc";
+import { render } from "@expressive/dom";
+
+export class Counter extends Component {
+  count = 0;
+
+  render() {
+    const { count, is } = this;
+
+    return <button onClick={() => is.count++}>Clicked {count} times</button>;
+  }
+}
+
+render(<Counter />, document.getElementById("app")!);
+```
+
+A field read by `render()` is what updates it. `render` replaces what is in the element, and returns a function which removes it again.
+
+## Share state
+
+There are no hooks. State a function component needs lives in a class above it:
+
+```tsx
+import { Component, Model } from "@expressive/mvc";
+
+class Cart extends Model {
+  items = 0;
+
+  add() {
+    this.items++;
+  }
+}
+
+function Total() {
+  const { items, add } = Cart.get();
+
+  return <button onClick={add}>{items} in cart</button>;
+}
+
+export const Shop = () => (
+  <Component for={Cart}>
+    <Total />
+  </Component>
+);
+```
+
+`Total` renders again when `items` changes, and only then. More on this in [the MVC docs](/mvc/introduction).
+
+## Loading and errors
+
+A Component shows its `fallback` while something inside it loads. Add `catch` and it handles errors from inside it too.
+
+```tsx
+import { Component, set } from "@expressive/mvc";
+
+async function loadUser() {
+  return { name: "Ada" };
+}
+
+export class Profile extends Component {
+  user = set(loadUser);
+  fallback = <p>Loading…</p>;
+
+  catch(error: Error) {
+    this.fallback = <p>{error.message}</p>;
+  }
+
+  render() {
+    return <h1>{this.user.name}</h1>;
+  }
+}
+```
+
+Without a `fallback`, a Component which is loading shows nothing. Without a `catch`, its error goes to the nearest Component above which has one.
+
+## Where to next
+
+- [Styling](/dom/styling) - rules beside the component
+- [Coming from React](/dom/coming-from-react) - what carries over and what does not
+
+> [!NOTE]
+> `@expressive/dom` is before 1.0, and a minor release may change its API.

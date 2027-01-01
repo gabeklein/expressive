@@ -3,6 +3,7 @@ export const SECTIONS = [
   { to: '/mvc', label: 'MVC', about: 'State and components as classes' },
   { to: '/web', label: 'Web', about: 'Pages, server calls and MDX' },
   { to: '/orm', label: 'ORM', about: 'Tables as classes, on SQLite or Postgres' },
+  { to: '/dom', label: 'DOM', about: 'Rendering, styles and email' },
   { to: '/react', label: 'React', about: 'The same classes, in a React app' }
 ];
 

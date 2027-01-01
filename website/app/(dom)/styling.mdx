@@ -1,0 +1,217 @@
+---
+title: Styling
+description: Rules beside the component, as plain objects
+---
+
+```tsx
+// plan.tsx
+import { Component } from "@expressive/mvc";
+import { Css } from "@expressive/dom";
+
+const style = Css.use();
+
+export class Plan extends Component {
+  yearly = false;
+
+  render() {
+    const { is, yearly } = this;
+
+    return (
+      <section>
+        <button _pick _on={!yearly} onClick={() => (is.yearly = false)}>
+          Monthly
+        </button>
+        <button _pick _on={yearly} onClick={() => (is.yearly = true)}>
+          Yearly
+        </button>
+        <strong>{yearly ? "$90" : "$9"}</strong>
+      </section>
+    );
+  }
+}
+
+style(Plan, {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  _pick: {
+    padding: [6, 14],
+    border: 0,
+    borderRadius: 99,
+    background: "none",
+    ":hover": { background: "rgb(128 128 128 / 0.15)" }
+  },
+  _on: { color: "white", background: "rebeccapurple" },
+  _strong: { marginLeft: "auto", fontSize: 24 }
+});
+```
+
+<Plan />
+
+- Properties at the top style the component's outer element, or each of them if it returns several.
+- `_pick` and `_on` are rules. A rule applies to an element which has that attribute, while its value is truthy. `0` and `""` turn it off.
+- `_strong` is also the name of a tag, so every `<strong>` here gets it without an attribute.
+- `":hover"` holds what applies in that state.
+
+`Css` is what makes `gap: 8` mean `8px`. An app usually extends it once, as in [Themes and shorthands](/dom/themes).
+
+The attributes are not written to the page. Each rule becomes a class named after its source, such as `Plan_pick`, which is easy to find in devtools. Do not target those names from other CSS or tests, since they can change.
+
+## Where rules reach
+
+A rule reaches elements this component writes, including those it passes to another component as `children`. It never reaches inside a child component.
+
+To style a child from outside, put a rule on it. It lands on the child's outer element and beats the child's own:
+
+```tsx
+import { Css } from "@expressive/dom";
+import type { Component } from "@expressive/mvc";
+
+const style = Css.use();
+
+export function Button({ children }: { children: Component.Node }) {
+  return <button>{children}</button>;
+}
+
+style(Button, { padding: [8, 16], width: 120 });
+
+export function Toolbar() {
+  return (
+    <nav>
+      <Button>Cancel</Button>
+      <Button _wide>Save</Button>
+    </nav>
+  );
+}
+
+style(Toolbar, { _wide: { width: 200 } });
+```
+
+Save is 200 pixels wide and Cancel is 120.
+
+## Which style wins
+
+1. An inline `style` beats any rule.
+2. A rule from a caller beats the component's own. With several callers, the outermost wins.
+3. Within one component, the rule written later in the map wins. The order of attributes on the element does not matter.
+
+A state adds no weight. In `Plan` above, `_on` comes after `_pick`, so a selected button keeps its purple while hovered. In ordinary CSS, `:hover` would have won. To make hover show there too, write `":hover"` inside `_on`.
+
+## States and media queries
+
+Any selector starting with `:` and any `@` rule with a condition works as a key: `@media`, `@container`, `@supports`, `@starting-style`.
+
+```tsx
+import { Css } from "@expressive/dom";
+
+const style = Css.use();
+
+export function Row({ name }: { name: string }) {
+  return (
+    <li _row>
+      <span>{name}</span>
+      <button _delete>Delete</button>
+    </li>
+  );
+}
+
+style(Row, {
+  _delete: { opacity: 0 },
+  _row: {
+    display: "flex",
+    "::before": { content: '"•"', marginRight: 8 },
+    ":hover, :focus-within": { _delete: { opacity: 1 } },
+    "@media (max-width: 600px)": { flexDirection: "column" }
+  }
+});
+```
+
+A rule inside a state styles what is below the element: Delete appears while its row is hovered or focused.
+
+## Values from render
+
+A map is read once, so it cannot see props. Use a rule for on and off, and inline `style` for a value which varies:
+
+```tsx
+import { Css } from "@expressive/dom";
+
+const style = Css.use();
+
+export function Progress({ value }: { value: number }) {
+  return (
+    <div _track>
+      <div _bar style={{ width: `${value}%` }} />
+    </div>
+  );
+}
+
+style(Progress, {
+  _track: { height: 4, background: "#ddd" },
+  _bar: {
+    height: "100%",
+    background: "rebeccapurple",
+    transition: { width: 200 }
+  }
+});
+```
+
+`style` also takes a list, where false entries are skipped and a string is a class name: `style={["card", wide && "wide", { width }]}`. A string is never CSS text, so `style="color: red"` adds two odd classes.
+
+## Animations
+
+A map cannot hold `@keyframes`. Put those in a stylesheet and name them:
+
+```css
+/* motion.css */
+@keyframes spin {
+  to { rotate: 360deg; }
+}
+```
+
+```tsx
+import { Css } from "@expressive/dom";
+
+import "./motion.css";
+
+const style = Css.use();
+
+export function Spinner() {
+  return <span role="status" aria-label="Loading" />;
+}
+
+style(Spinner, {
+  display: "inline-block",
+  size: 16,
+  border: [2, "solid", "currentColor"],
+  borderTopColor: "transparent",
+  borderRadius: "50%",
+  animation: "spin 800ms linear infinite",
+  "@media (prefers-reduced-motion: reduce)": { animation: "none" }
+});
+```
+
+## Beside other CSS
+
+`className` works as usual, for a stylesheet, a CSS module or a utility class. Rules are written in no layer, each as one class:
+
+- They beat element selectors, and anything inside an `@layer`.
+- A longer selector, such as `.card .title`, beats them.
+- Against another single class, whichever comes later in the document wins.
+
+Resets, `@font-face` and `@keyframes` belong in a stylesheet.
+
+## Mistakes and what they do
+
+| Written | What happens |
+| --- | --- |
+| `_acitve` on an element, a typo | A console warning in development with the nearest name. TypeScript accepts any `_name` |
+| `colr: "red"` in a map | A type error |
+| `display: "flx"` | Nothing. Values are not checked beyond string or number |
+| `hover: { … }` without the colon | A type error, and it throws |
+| `style()` on a component which has rendered | It throws. Call it right below the component |
+
+## Limits
+
+- Rules are added in the browser as components first render. No step extracts them to a CSS file, though [server output](/dom/coming-from-react#on-the-server) contains them.
+- A Content Security Policy must allow inline styles (`style-src 'unsafe-inline'`). There is no nonce option, and under a stricter policy the first styled render throws.
+- A caller cannot style an element deep inside a component. That component offers a variable, a piece to replace, or a prop. See [Themes and shorthands](/dom/themes#replace-a-piece).
