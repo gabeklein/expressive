@@ -64,7 +64,7 @@ function renewed(last: unknown): unknown {
   const { [Symbol.for("@expressive/rpc.model")]: own, [Symbol.for("@expressive/mvc")]: copies = [] } = globalThis as { [key: symbol]: unknown };
   const at = (copies as unknown[]).indexOf(last);
 
-  if (at >= 0) (copies as unknown[]).splice(at, 1);
+  if (at >= 0 && last !== own) (copies as unknown[]).splice(at, 1);
 
   return own;
 }

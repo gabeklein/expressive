@@ -1544,7 +1544,7 @@ describe("another copy of mvc", () => {
     const Other = await loaded();
     class Session extends Other {}
 
-    await expect(within(new Request("http://x"), [], run, [Session as unknown as Seat])).rejects.toThrow("The gate Session is a class, but not a Model of the copy of @expressive/mvc that rpc uses.");
+    await expect(within(new Request("http://x"), [], run, [Session as unknown as Seat])).rejects.toThrow("The gate Session is a class that doesn't extend this server's Model.");
   });
 
   it("will refuse a route, and leave a call with no gate", async () => {
@@ -1552,7 +1552,11 @@ describe("another copy of mvc", () => {
     const route = vi.fn(() => void new (class extends Other {})().set(null));
 
     await expect(within(new Request("http://x"), [], () => layer(route))).resolves.toMatchObject({ status: 500 });
-    expect(route).toHaveBeenCalled();
+    expect(route).toHaveBeenCalledTimes(1);
+
+    // Known from then on, it isn't run to be refused.
+    await expect(within(new Request("http://x"), [], () => layer(route))).resolves.toMatchObject({ status: 500 });
+    expect(route).toHaveBeenCalledTimes(1);
     expect(await within(new Request("http://x"), [], run)).toBe("ran");
   });
 });

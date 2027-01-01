@@ -128,10 +128,10 @@ const OWN = Symbol.for("@expressive/rpc.model");
 
 const ONE = "Install one version, as a peer dependency of any package that uses it: `npm ls @expressive/mvc` shows each.";
 
-/** Throws where another copy of mvc has made a Model - a gate may have left its check to one, which nothing here waits on or hears fail. */
+/** Throws where another copy of mvc has made a Model - a gate or route may leave its check to one, which nothing here waits on or hears fail. */
 function single() {
   if ((globalThis as { [COPIES]?: unknown[] })[COPIES]?.some(copy => copy !== Model))
-    throw new Error(`Refused, as more than one copy of @expressive/mvc is loaded and a gate can't wait on another copy's Models. ${ONE}`);
+    throw new Error(`Refused, as more than one copy of @expressive/mvc is loaded, and rpc can't wait on a check left to another copy's Model. ${ONE}`);
 }
 
 async function settle(model: Model) {
@@ -241,7 +241,7 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
       const guard = seats[i];
 
       if (guard && !isSeat(guard)) {
-        if (isClass(guard)) throw new TypeError(`The gate ${guard.name} is a class, but not a Model of the copy of @expressive/mvc that rpc uses. ${ONE}`);
+        if (isClass(guard)) throw new TypeError(`The gate ${guard.name} is a class that doesn't extend this server's Model. Where it extends one, that is from another copy of @expressive/mvc. ${ONE}`);
 
         frame.layer = enter(frame.layer, steps[i]);
         gate = { at: i + 1, fn: guard };
@@ -403,6 +403,8 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 
   st.after = (async () => {
     try {
+      if (capture) single();
+
       const result = await store.run(frame, run);
 
       if (st.decided) {
