@@ -401,15 +401,16 @@ export function pass<T>(run: () => T): Promise<Awaited<T> | undefined> {
 function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
   const { exchange } = frame;
   const encoder = new TextEncoder();
+  const within = AsyncLocalStorage.snapshot();
   let cancelled = false;
-  const end = () => close(exchange);
+  const end = () => within(() => close(exchange));
 
   exchange.open++;
 
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
-        const { done, value } = await store.run(frame, () => source.next());
+        const { done, value } = await within(() => store.run(frame, () => source.next()));
 
         if (cancelled) return;
 
@@ -428,7 +429,7 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
       cancelled = true;
 
       try {
-        await store.run(frame, () => source.stop(reason));
+        await within(() => store.run(frame, () => source.stop(reason)));
       } finally {
         end();
       }
