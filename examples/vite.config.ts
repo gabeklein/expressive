@@ -1,7 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { highlighted } from './highlight';
 import inspect from '../packages/inspect/src/vite';
 import domHot from '../packages/dom/src/vite';
 import reactHot from '../packages/react/src/vite';
@@ -11,34 +10,14 @@ import reactHot from '../packages/react/src/vite';
 const src = (pkg: string) =>
   fileURLToPath(new URL(`../packages/${pkg}/src`, import.meta.url));
 
-const escape = (path: string) =>
-  normalizePath(path).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-const app = fileURLToPath(new URL('./app', import.meta.url));
-
-// The shell and router, on the neutral JSX runtime while pages are on React's.
-const OWN = new RegExp(
-  `^(${escape(app)}|${escape(src('url'))})/(?!frame\\.react)`
-);
-
-type Hot = ReturnType<typeof domHot>;
-
-/** Has a plugin transform only the files `test` picks. */
-function only(plugin: Hot, test: (id: string) => boolean): Hot {
-  const transform = plugin.transform as Extract<Hot['transform'], Function>;
-
-  return {
-    ...plugin,
-    transform(code, id, options) {
-      if (test(id)) return transform.call(this, code, id, options);
-    }
-  };
-}
+// The router is written for the neutral JSX runtime, where pages are on React's.
+const ROUTER = normalizePath(src('url'));
 
 const neutral: Plugin = {
   name: 'examples:neutral',
   enforce: 'pre',
   transform(code, id) {
-    if (OWN.test(id) && /\.tsx$/.test(id))
+    if (id.startsWith(ROUTER) && id.endsWith('.tsx'))
       return {
         code: `/** @jsxImportSource @expressive/jsx */ ${code}`,
         map: null
@@ -46,28 +25,16 @@ const neutral: Plugin = {
   }
 };
 
-// Frames run on React, or on @expressive/dom under `--mode dom`: pages compile
+// Pages run on React, or on @expressive/dom under `--mode dom`: they compile
 // against that host's JSX runtime and `@expressive/react` resolves to it.
 export default defineConfig(({ mode }) => {
   const dom = mode == 'dom';
 
   return {
     cacheDir: dom ? 'node_modules/.vite-dom' : undefined,
-    optimizeDeps: {
-      entries: [dom ? 'dom.html' : 'index.html'],
-      exclude: ['@expressive/ui']
-    },
     plugins: [
-      highlighted(),
       inspect(),
-      ...(dom
-        ? [domHot()]
-        : [
-            neutral,
-            react({ exclude: [/\/node_modules\//, OWN] }),
-            only(reactHot(), (id) => !OWN.test(id)),
-            only(domHot(), (id) => OWN.test(id))
-          ])
+      ...(dom ? [domHot()] : [neutral, react(), reactHot()])
     ],
     esbuild: dom
       ? { jsx: 'automatic', jsxImportSource: '@expressive/dom' }

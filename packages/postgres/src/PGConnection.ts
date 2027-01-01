@@ -11,8 +11,12 @@ function pooled(client: object): client is Pool {
   return "totalCount" in client && "idleCount" in client;
 }
 
-function send(client: Queryable, sql: string, ...params: [any[]?]){
-  const run = () => client.query(sql, ...params);
+/** Statements on one client queue, so `check` runs as this one's turn comes - it throws to send nothing. */
+function send(client: Queryable, sql: string, check?: () => void, ...params: [any[]?]){
+  const run = () => {
+    check?.();
+    return client.query(sql, ...params);
+  };
 
   if (pooled(client))
     return run();
@@ -56,7 +60,11 @@ export class PGConnection extends PostgresConnection {
   }
 
   protected async client(): Promise<Queryable> {
-    return (this._journal()?.session as PoolClient | undefined) || this._session()?.client as Client | undefined || this.engine;
+    const lent = this._lent() as Client | undefined;
+    const client = await (this._journal()?.session as PoolClient | undefined || lent || this.engine);
+
+    this._lent();
+    return client;
   }
 
   _admit(client: object){
@@ -71,7 +79,7 @@ export class PGConnection extends PostgresConnection {
   }
 
   async query(sql: string, params?: any[]): Promise<{ rows: any[], affectedRows?: number }> {
-    const result = await send(await this.client(), sql, params);
+    const result = await send(await this.client(), sql, () => this._lent(), params);
     return {
       rows: result.rows,
       affectedRows: result.rowCount || undefined
@@ -79,7 +87,7 @@ export class PGConnection extends PostgresConnection {
   }
 
   async exec(sql: string): Promise<void> {
-    await send(await this.client(), sql);
+    await send(await this.client(), sql, () => this._lent());
   }
 
   protected async lock(){
@@ -98,14 +106,15 @@ export class PGConnection extends PostgresConnection {
     const client = pool ? await pool.connect() : this._session()!.client as Client;
     let broken: Error | undefined;
 
-    const control = (sql: string) => send(client, sql).catch((error: Error) => {
+    const control = (sql: string, check?: () => void) => send(client, sql, check).catch((error: Error) => {
       throw broken = error;
     });
 
     this._journal()!.session = client;
 
     try {
-      await control("BEGIN");
+      this._lent();
+      await control("BEGIN", () => this._lent());
 
       try {
         const result = await fn();

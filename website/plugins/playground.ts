@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { filesOf } from '../../examples/highlight';
+import { filesOf } from './highlight';
 import { attribute, type Node } from './size';
 
 const PAGES = fileURLToPath(new URL('../../examples/pages', import.meta.url));

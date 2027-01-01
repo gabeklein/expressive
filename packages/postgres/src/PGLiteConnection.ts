@@ -53,16 +53,37 @@ export class PGLiteConnection extends PostgresConnection {
       throw new TypeError("PGLiteConnection runs a session on a PGlite - this has no query() and exec().");
   }
 
-  #engine(){
-    return this._session()?.client as PGlite | undefined || this.engine;
+  async #lent(){
+    const engine = await (this._lent() as PGlite | undefined || this.engine);
+
+    this._lent();
+    return engine;
   }
 
   async query(sql: string, params?: any[]) {
-    return (await this.#engine()).query(sql, params, { parsers: { [DATE]: (value: string) => value } });
+    return (await this.#lent()).query(sql, params, { parsers: { [DATE]: (value: string) => value } });
   }
 
   async exec(sql: string): Promise<void> {
-    await (await this.#engine()).exec(sql);
+    await (await this.#lent()).exec(sql);
+  }
+
+  protected async transact<T>(fn: () => Promise<T>): Promise<T> {
+    const engine = await this.#lent();
+
+    await engine.exec("BEGIN");
+
+    try {
+      const result = await fn();
+
+      await engine.exec("COMMIT");
+
+      return result;
+    }
+    catch (error) {
+      await engine.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   protected async listen(channel: string, callback: (payload: string) => void) {

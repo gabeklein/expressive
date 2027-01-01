@@ -586,6 +586,26 @@ describe("insert", () => {
     expect(BlogPost.ref).toBe("blog_post");
   })
 
+  it("will throw for a name a bundler changed, unless given a table or key", () => {
+    class Event$1 extends Type {}
+    class Log$1 extends Type { static table = "log" }
+    class Mark$1 extends Type {}
+    class $a extends Type {}
+    class $1 extends Type {}
+    class User$1 extends Type { name = str(); }
+    class Admin$1 extends User$1 {}
+
+    Memory.new([Event$1, Log$1, $a, $1]);
+
+    expect([$a.table, $1.table]).toEqual(["$a", "$1"]);
+    Memory.new({ Mark: Mark$1, User: User$1 });
+
+    expect(() => Event$1.table).toThrow('Event$1 can\'t name its table');
+    expect(() => Event$1.table).toThrow('left rows in "event$1"');
+    expect(() => (class extends Type {}).table).toThrow("A class without a name can't name its table");
+    expect([Log$1.table, Mark$1.table, Admin$1.table]).toEqual(["log", "mark", "user"]);
+  })
+
   it("will not inherit a parent's ref", () => {
     class Person extends connect() {
       static table = "person";

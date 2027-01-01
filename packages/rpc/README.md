@@ -44,7 +44,7 @@ try {
 
 `vite build` emits the client in `dist/client` and a server bundle in `dist/server/index.js` - `export default { fetch }` - that runs anywhere `fetch(request)` does: a Cloudflare Worker (with `nodejs_compat`), `Bun.serve({ fetch: server.fetch })`, or Node through `toNode(server.fetch)` from `@expressive/rpc/http`.
 
-A package can also give its classes a client half, so `import { Note } from "../api/notes"` works for a class and not only a function. It ships an `rpc-runtime` beside each entry it opts in, as `@expressive/orm` does - see [Classes from a package](https://github.com/gabeklein/expressive/blob/main/packages/rpc/skills/expressive-rpc/SKILL.md#classes-from-a-package).
+A package can also give its classes a client half, so `import { Note } from "../api/notes"` works for a class and not only a function. It ships an `rpc-runtime` beside each entry it opts in, as `@expressive/orm` does - see [Classes from a package](https://github.com/gabeklein/expressive/blob/main/packages/rpc/skills/expressive-rpc/classes.md#classes-from-a-package).
 
 An app that already runs its own server - say, a long-lived Bun process holding a job queue and a database - skips the plugin: it builds the calls as a tree and serves them from its own `fetch`, and the client calls them typed.
 

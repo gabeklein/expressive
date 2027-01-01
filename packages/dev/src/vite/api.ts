@@ -260,6 +260,11 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
     for (const { entry, full, isDir } of entries) {
       const ext = extname(entry);
 
+      if (!isDir && /^index\.[cm]?[jt]sx?$/i.test(entry) && !/^index\.[jt]sx?$/.test(entry)) {
+        found.push(`${name(full)}: reads as the folder's gate, but isn't one - name it index.ts or index.js, an ES module.`);
+        continue;
+      }
+
       if ((!isDir && !MODULE.has(ext)) || skipped(entry, isDir)) continue;
 
       const wrong = renamed(entry, isDir, true);

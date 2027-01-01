@@ -404,6 +404,32 @@ describe('hydrate', () => {
     sheet.remove();
   });
 
+  it('will keep the order of a server sheet after the browser refuses a rule', async () => {
+    const Knob = (props: { hot?: boolean }) => <b _hot={props.hot}>knob</b>;
+    const Dial = (props: { hot?: boolean }) => <Knob _accent hot={props.hot} />;
+
+    style(Knob, { color: 'red', _hot: { '::-moz-focus-inner': { opacity: 0 }, ':focus': { color: 'green' } } });
+    style(Dial, { _accent: { color: 'blue' } });
+
+    const { css } = await renderToString(<Dial />);
+    const page = document.implementation.createHTMLDocument();
+    const element = page.head.appendChild(page.createElement('style'));
+
+    element.textContent = css;
+
+    const sheet = element.sheet!;
+    const { insertRule } = sheet;
+
+    vi.spyOn(sheet, 'insertRule').mockImplementation((rule, index) => {
+      if (rule.includes('-moz-')) throw new DOMException('Failed to parse the rule.', 'SyntaxError');
+      return insertRule.call(sheet, rule, index);
+    });
+
+    render(<Dial hot />, page.body.appendChild(page.createElement('div')));
+
+    expect([...sheet.cssRules].map((rule) => /color: (\w+)/.exec(rule.cssText)![1])).toEqual(['red', 'green', 'blue']);
+  });
+
   it('will adopt inlined markup, keeping only its own inline style', async () => {
     function Box() {
       return <p style={{ marginTop: 2 }}>box</p>;

@@ -1856,6 +1856,25 @@ describe("serve", () => {
     expect(new Set([key, await at(b.User), await at(c.User)]).size).toBe(3);
   });
 
+  it("will roll back a transaction around a refused request", async () => {
+    class Note extends Ruled { text = str(); }
+
+    const db = Memory.new({ Note });
+
+    Note.read = () => true;
+
+    const around = (request: object) => db.transaction(async () => {
+      await Note.insert({ text: "before" });
+      return Note["server"]({ address: "/note" })({ v: 1, ...request });
+    });
+
+    await expect(around({ op: "insert", data: { text: "a" } })).resolves.toMatchObject({ error: { code: "denied" } });
+    expect(await Note.count()).toBe(0);
+
+    await expect(around({ op: "nothing" })).resolves.toMatchObject({ error: { code: "malformed" } });
+    expect(await Note.count()).toBe(1);
+  });
+
   it("will not answer for a class with its own server", async () => {
     class Team extends Ruled {
       name = str();

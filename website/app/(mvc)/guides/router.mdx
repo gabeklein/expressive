@@ -182,7 +182,8 @@ annotate it as `Component.Node` so their emitted declarations retain the host
 node seam.
 
 `NavLinks` can render the declared route hierarchy. Override its `Item`, `List`,
-and `Group` subcomponents to match the application navigation.
+and `Group` subcomponents to match the application navigation. Each renders its
+`children`, the pages below it, or they are hidden.
 
 ## Redirects and entry guards
 

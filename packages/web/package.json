@@ -1,6 +1,6 @@
 {
   "name": "@expressive/web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Web apps on Expressive: pages from files, server calls and server Models, with one install and one command over Vite.",
   "license": "MIT",
   "author": {
@@ -78,17 +78,17 @@
     "example:e2e": "cd example && playwright test"
   },
   "dependencies": {
-    "@expressive/cli": "^0.5.0",
-    "@expressive/dev": "^0.10.0",
-    "@expressive/dom": "^0.15.0",
-    "@expressive/env": "^0.3.0",
-    "@expressive/url": "^0.14.0",
+    "@expressive/cli": "^0.5.2",
+    "@expressive/dev": "^0.11.1",
+    "@expressive/dom": "^0.15.1",
+    "@expressive/env": "^0.4.0",
+    "@expressive/url": "^0.15.0",
     "image-size": "^2.0.2",
     "vite": "^8.3.0"
   },
   "peerDependencies": {
     "@expressive/mdx": "*",
-    "@expressive/mvc": "^0.101.0",
+    "@expressive/mvc": "^0.102.0",
     "sharp": ">=0.35.5"
   },
   "peerDependenciesMeta": {

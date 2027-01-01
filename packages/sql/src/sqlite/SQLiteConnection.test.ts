@@ -1991,6 +1991,30 @@ describe("plan", () => {
     await conn.close();
   })
 
+  it("will not sync a table beside one a build named for the same class", async () => {
+    class Event extends Type {
+      name = str();
+    }
+
+    const { conn } = await open([Event], "CREATE TABLE event$1 (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE event$log (id INTEGER)");
+    const problem = "Table event$1 may hold rows of event, left by a build that changed the class's name. Move them, then drop it - or rename it to event.";
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [problem] });
+    await expect(conn.sync()).rejects.toThrow(problem);
+
+    await conn.prepare("CREATE TABLE event (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL)").run();
+    expect(await conn.plan()).toEqual({ steps: [], problems: [problem] });
+    await conn.close();
+
+    class Mark extends Type { name = str(); }
+    class Kept extends Type { static table = "mark$1"; name = str(); }
+
+    const both = await open([Mark, Kept], "CREATE TABLE mark$1 (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL)");
+
+    expect((await both.conn.plan()).problems).toEqual([]);
+    await both.conn.close();
+  })
+
   it("will accept a reference to a table it creates", async () => {
     class Author extends Type {
       name = str();

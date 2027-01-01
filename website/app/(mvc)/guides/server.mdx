@@ -3,11 +3,11 @@ title: Server Rendering and Next.js
 description: Client components, request safety, and what runs where
 ---
 
-Expressive components are **client components**. They render fine on the server - `renderToString`, and the SSR pass Next.js gives every client component - without touching the DOM. What they are not is server-resident state: nothing here runs inside React Server Components themselves.
+Expressive components are **client components**. They render on the server like any other client component, through `renderToString`, a streaming renderer or the pass Next.js gives them, without touching the DOM. They do not run as React Server Components. For pages built ahead of time and rendered without React, see [`@expressive/web`](https://github.com/gabeklein/expressive/tree/main/packages/web#readme).
 
 ## 'use client'
 
-In an App Router project, a file that defines or uses a Model class is client code. `@expressive/react` registers the React host as an import side effect, and it must be loaded in the client bundle - a module evaluates once, so importing it beside your classes is harmless and keeps every client entry covered:
+In an App Router project, a file that defines or renders a `Component` starts with `'use client'` and imports the adapter:
 
 ```tsx
 'use client';
@@ -17,16 +17,33 @@ import { Component } from '@expressive/mvc';
 
 export class Sidebar extends Component {
   open = false;
+  items: string[] = [];
 
   render() {
-    const { open } = this;
+    const { open, items } = this;
 
-    return <aside data-open={open} onClick={() => (this.open = !open)} />;
+    return (
+      <aside data-open={open} onClick={() => (this.open = !open)}>
+        {items.join()}
+      </aside>
+    );
   }
 }
 ```
 
-Server components compose these normally - fetch on the server, pass serializable props down, and let the instance take over from there. As with any client component, give the client the same inputs the server rendered with, and hydration lines up.
+There is no entry module to import the adapter from once, so import it in each client file that renders. A module evaluates once, so repeating the import costs nothing.
+
+A server component fetches, and passes serializable values down as props:
+
+```tsx
+export default async function Page() {
+  const items = await loadItems();
+
+  return <Sidebar items={items} />;
+}
+```
+
+Leaving out `'use client'` fails the build with `Class extends value undefined is not a constructor or null`: React's server build has no `Component` class for the adapter to extend. The core alone is safe there. A server component can call `Total.new()` on a `Model` and read it, as it could any class, but the instance is gone when the request ends and nothing can subscribe to it.
 
 ## What runs where
 
@@ -36,32 +53,44 @@ Server components compose these normally - fetch on the server, pass serializabl
 | `new()` | ✓ | ✓ |
 | `render()` | ✓ | ✓ |
 | effects declared in `new()` | never | ✓ |
-| `on({ ready })`, `await state.get(() => {})` | never for a host-owned instance | ✓ |
-| `new()`'s returned teardown | when the request ends | ✓ |
+| `on({ ready })`, `await state.get(() => {})` | never for an instance the host owns | ✓ |
+| the teardown `new()` returns | when you end the request | ✓ |
 
-The last three rows are the rules that matter. There is no unmount on the server, so a resource opened in the `new()` body - a socket, a subscription, a file handle - stays open until the request ends, which by default means garbage collection. An effect declared in `new()` waits for the owning component to commit, which never happens on the server, so that is where such work belongs.
+Nothing unmounts on the server. A socket or timer opened in the body of `new()` stays open until its instance is destroyed, or for good if nothing destroys it. An effect declared in `new()` waits for a commit, and a server never commits, so client resources belong there.
 
-## Four rules for request safety
+## Async fields
 
-**Request state goes in a `<Component for>`.** Each render builds its own context, so provided instances are isolated - one request never sees another's.
+A field like `data = set(async () => …)` suspends its reader, so what the server sends depends on the renderer:
 
-**An instance held in `Context.root` is process-wide - and on the server, that means shared across requests.** Root suits process state: config, feature flags, a warmed cache. Keep per-request data out of it; provide it with `<Component for>` instead.
+| Renderer | Sends |
+| --- | --- |
+| `renderToString` | the `fallback`. React does not wait there, and the browser starts over |
+| `renderToReadableStream`, `renderToPipeableStream`, Next.js | the `fallback` first when the value is late, then the content |
 
-**Resources belong in an effect or the framework's request scope, never the `new()` body.** An effect never fires on the server, so client resources stay client-side for free. Anything the server itself must open and close belongs to the request handler, which actually has a close.
+The value itself is not sent. The instance made in the browser is a new one, so its factory runs **again** there: a request on the server and another in the browser. When the two return different text, React reports a hydration mismatch and renders that boundary again.
 
-**End a request by popping its root's context.** Grab the root with `is` and pop the context its host pushed. Everything rendered beneath it is destroyed at once - `new()` teardowns run, children first, and a pending `await state.get(() => {})` rejects. Skip it and the same happens whenever the garbage collector gets there.
+To fetch once, fetch in the framework, in a server component or a loader, and pass the result as a prop.
+
+## Request safety
+
+**Request state goes in a Component or a `<Component for>`.** Each render builds its own context, so one request never sees another's instances.
+
+**Anything in `Context.root` is shared by every request.** Root suits process state: configuration, feature flags, a warm cache. A user's data there is served to the next user.
+
+**End a request by popping its context.** Take the root instance with `is`, then pop. Everything rendered beneath it is destroyed, children first: the teardowns run, and a pending `await state.get(() => {})` rejects. Without it, instances are freed with the request and a teardown may never run. Pop an aborted request too.
 
 ```tsx
 let app!: App;
 const html = renderToString(<App is={(a) => void (app = a)} />);
+
 Context.get(app)!.pop();
 ```
 
-A root that isn't a Component - a function component, say - wraps in a bare `<Component is={…}>` to get an instance to pop.
+A root that is not a Component wraps in a bare `<Component is={…}>`, which gives an instance to pop. Next.js offers no such place, so under it keep server work out of `new()` altogether.
 
-## The Router on the server
+## The router on the server
 
-`@expressive/url` targets client-routed apps. Each render's `Router` is its own, so paths never bleed between requests. To render a specific request's path, provide a `Router` per request:
+Each render's `Router` is its own, so paths do not leak between requests. Give it the path of the request:
 
 ```tsx
 <Component for={Router} path={request.path}>
@@ -69,9 +98,9 @@ A root that isn't a Component - a function component, say - wraps in a bare `<Co
 </Component>
 ```
 
-In a Next.js app the framework owns the URL regardless.
+`BrowserRouter` has no location to read on a server, and renders `/`. In a Next.js app the framework owns the URL.
 
 ## Next
 
-- [Concurrent React](/mvc/guides/concurrent) - consistency and transition priority on React 18+.
-- [Context](/mvc/guides/context) - providing, scoping, and resolution.
+- [Concurrent React](/mvc/guides/concurrent) - consistency and priority on React 18 and newer.
+- [Context](/mvc/guides/context) - providing, scoping and resolution.

@@ -2397,6 +2397,9 @@ ${extra}}
 
 let failed = 0;
 
+// Host and app both run mvc from source here, each its own copy - kept off the list by which rpc refuses a gate.
+Object.assign(globalThis, { [Symbol.for('@expressive/mvc')]: Object.assign([], { push: () => 0 }) });
+
 const guard = async (name: string, work: () => Promise<number>) => {
   try {
     return await within(`[${name}] case`, work(), 90000);

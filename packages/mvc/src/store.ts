@@ -120,6 +120,8 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
   let reset: () => void;
   let isAsync: boolean;
   let suspended = false;
+  let known = false;
+  let failed: { error: unknown } | undefined;
   let waiting: Promise<unknown> | undefined;
   let proxy: any;
 
@@ -148,6 +150,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
     let next: unknown;
 
     stale = false;
+    failed = undefined;
     waiting = undefined;
     reads = new Set();
     READS = reads;
@@ -168,15 +171,24 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
         waiting = err;
         err.then(retry, retry);
 
+        if (!known) suspended = true;
         if (suspended) return;
-      } else if (initial) {
-        console.warn(`An exception was thrown while initializing ${target}.${key}.`);
-        throw err;
-      } else REPORT.as('getter', target, err, key);
+      } else if (known) REPORT.as('getter', target, err, key);
+      else {
+        if (initial) console.warn(`An exception was thrown while initializing ${target}.${key}.`);
+
+        failed = { error: err };
+
+        if (!initial) event(target, key);
+
+        suspended = false;
+        return;
+      }
     } finally {
       READS = outer;
     }
 
+    known = true;
     suspended = false;
     update(target, key, next, !isAsync);
   };
@@ -194,7 +206,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
     connect();
   };
 
-  const get = () => {
+  const get = (source: object) => {
     READS?.add(refresh);
 
     if (!proxy) {
@@ -205,6 +217,11 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
     }
 
     refresh();
+
+    if (failed && observer(target) !== null) {
+      touch(source, key);
+      throw failed.error;
+    }
 
     return access(target, key, suspended);
   }
