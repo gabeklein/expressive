@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build as bundle, createBuilder, createServer, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type ViteDevServer } from "vite";
+import { build as bundle, createBuilder, createServer, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type RunnableDevEnvironment, type ViteDevServer } from "vite";
 
 import { rpc, type Options } from "./plugin";
 
@@ -1367,5 +1367,158 @@ describe("a gate from elsewhere", () => {
 
     await server.transformRequest("/api/todos.ts");
     expect(await post("/todos", "list")).toMatchObject({ status: 200 });
+  });
+});
+
+it.each([false, true])("will answer a request from one set of modules, where a reload clears them part way (installed: %s)", async installed => {
+  const root = project({
+    ...FUNCTION_GATE,
+    "src/main.ts": `import { whoami } from "../api/whoami"; console.log(whoami);`,
+  });
+  if (installed) await install(root);
+
+  const { server, post } = await listen(root, installed ? { resolve: {} } : {});
+  const { runner } = server.environments.rpc as RunnableDevEnvironment;
+  const load = runner.import.bind(runner);
+  let cleared = 0;
+
+  await server.transformRequest("/api/whoami.ts");
+
+  for (const part of ["runtime", "whoami", "api/index"]) {
+    let armed = true;
+
+    vi.spyOn(runner, "import").mockImplementation(async id => {
+      const found = await load(id);
+
+      if (armed && id.includes(part)) {
+        armed = false;
+        cleared++;
+        runner.clearCache();
+      }
+
+      return found;
+    });
+
+    expect(await post("/whoami", "whoami", [], "ada")).toEqual({ status: 200, body: "ada" });
+    armed = true;
+    expect(await post("/whoami", "whoami")).toMatchObject({ status: 401 });
+  }
+
+  expect(cleared).toBe(6);
+});
+
+describe("two copies of mvc", () => {
+  const COPIES = Symbol.for("@expressive/mvc");
+  const LOOSE = ["unhandledRejection", "uncaughtException"];
+  const listed = Reflect.get(globalThis, COPIES);
+  let logged: MockInstance<typeof console.error>;
+  let others: ((...args: any[]) => void)[][];
+
+  const SIGNED = `
+    import { Model } from "@expressive/mvc";
+    import { Current, Unauthorized } from "@expressive/rpc";
+    export class Session extends Model {
+      protected async new() {
+        const token = Current.get().request.headers.get("authorization");
+        await Promise.resolve();
+        if (!token) throw new Unauthorized("Sign in.");
+      }
+    }
+  `;
+  const SECRET = { "lib/session.ts": SIGNED, "api/secret.ts": `export async function secret() { return "SECRET"; }`, "src/main.ts": `import { secret } from "../api/secret"; console.log(secret);` };
+
+  const GATES = {
+    "a class": `import { Session } from "../lib/session"; export default class Api extends Session {}`,
+    "a function starting one with an async new()": `import { Session } from "../lib/session"; export default () => { Session.new(); };`,
+    "a function starting one after an await": `import { Session } from "../lib/session"; export default async () => { await 0; Session.new().get(() => {}); };`,
+    "a function passing with next()": `import { Current } from "@expressive/rpc"; import { Session } from "../lib/session"; export default async () => { Session.new(); await Current.get().next(); };`,
+  };
+
+  beforeEach(() => {
+    Reflect.set(globalThis, COPIES, []);
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    // The other copy's failure reaches nobody, and would end this run.
+    others = LOOSE.map(event => process.listeners(event as "exit"));
+    LOOSE.forEach(event => process.removeAllListeners(event).on(event, () => {}));
+  });
+
+  afterEach(() => {
+    Reflect.set(globalThis, COPIES, listed);
+    logged.mockRestore();
+    LOOSE.forEach((event, i) => {
+      process.removeAllListeners(event);
+      others[i].forEach(listener => process.on(event, listener));
+    });
+  });
+
+  async function twice(files: Record<string, string>) {
+    const root = project({ ...SECRET, ...files });
+    const at = join(root, "node_modules/@expressive");
+
+    await install(root);
+    cpSync(join(at, "mvc"), join(at, "rpc/node_modules/@expressive/mvc"), { recursive: true });
+
+    return root;
+  }
+
+  it.each(Object.entries(GATES))("will refuse a call in dev where its gate is %s from the other copy", async (_, gate) => {
+    const { server, post } = await listen(await twice({ "api/index.ts": gate }), { resolve: {} });
+
+    await server.transformRequest("/api/secret.ts");
+
+    for (const token of [undefined, "a"])
+      expect(await post("/secret", "secret", [], token)).toMatchObject({ status: 500, body: { detail: expect.stringContaining("npm ls @expressive/mvc") } });
+  });
+
+  it.each(Object.entries(GATES))("will refuse a call in a build where its gate is %s from the other copy", async (_, gate) => {
+    const root = await twice({ "api/index.ts": gate });
+
+    await (await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc()] }, null)).buildApp();
+
+    const { default: server } = await import(pathToFileURL(join(root, "dist/server/index.js")).href);
+    const reply: Response = await server.fetch(new Request("http://localhost/secret/secret", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }));
+
+    expect(reply.status).toBe(500);
+    expect(await reply.text()).not.toContain("SECRET");
+    expect(String(logged.mock.calls[0][0])).toContain("npm ls @expressive/mvc");
+  });
+
+  it("will refuse where this copy's Model holds one of the other, which nothing starts", async () => {
+    const root = await twice({
+      "api/index.ts": `import { Gate } from "@expressive/gate"; import { Session } from "../lib/session"; export default class Api extends Gate { session = new Session(); }`,
+    });
+    const at = join(root, "node_modules/@expressive/rpc/node_modules/@expressive/gate");
+
+    mkdirSync(at);
+    writeFileSync(join(at, "package.json"), `{ "name": "@expressive/gate", "type": "module", "exports": "./index.js" }`);
+    writeFileSync(join(at, "index.js"), `import { Model } from "@expressive/mvc"; export class Gate extends Model {}`);
+    symlinkSync(at, join(root, "node_modules/@expressive/gate"));
+
+    const { server, post } = await listen(root, { resolve: {} });
+
+    await server.transformRequest("/api/secret.ts");
+    expect(await post("/secret", "secret")).toMatchObject({ status: 500 });
+  });
+
+  it("will answer a call with no gate", async () => {
+    const root = await twice({ "api/secret.ts": `import { Session } from "../lib/session"; export async function secret() { return !!new Session(); }` });
+    rmSync(join(root, "api/index.ts"));
+    const { server, post } = await listen(root, { resolve: {} });
+
+    await server.transformRequest("/api/secret.ts");
+    expect(await post("/secret", "secret")).toEqual({ status: 200, body: true });
+  });
+
+  it("will not count the copy a reload replaced", async () => {
+    const { server, post } = await listen(project({ ...SECRET, "api/index.ts": GATES["a function starting one with an async new()"] }));
+
+    Reflect.deleteProperty(globalThis, COPIES);
+    await server.transformRequest("/api/secret.ts");
+    expect(await post("/secret", "secret", [], "a")).toEqual({ status: 200, body: "SECRET" });
+
+    (server.environments.rpc as RunnableDevEnvironment).runner.clearCache();
+
+    expect(await post("/secret", "secret", [], "a")).toEqual({ status: 200, body: "SECRET" });
+    expect(await post("/secret", "secret")).toMatchObject({ status: 401 });
   });
 });

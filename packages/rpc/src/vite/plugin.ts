@@ -59,6 +59,16 @@ const NEXT = "x-expressive-next";
 const INDEX = /^index\.[cm]?[jt]sx?$/i;
 const REACHED = "rpc";
 
+/** Take the `Model` a reload replaced off the list of mvc copies, where it would refuse a gate. Returns rpc's own as now loaded. */
+function renewed(last: unknown): unknown {
+  const { [Symbol.for("@expressive/rpc.model")]: own, [Symbol.for("@expressive/mvc")]: copies = [] } = globalThis as { [key: symbol]: unknown };
+  const at = (copies as unknown[]).indexOf(last);
+
+  if (at >= 0 && last !== own) (copies as unknown[]).splice(at, 1);
+
+  return own;
+}
+
 export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options = {}): Plugin {
   const base = path.split("/").filter(Boolean).map(part => "/" + part).join("");
   let root = "";
@@ -326,6 +336,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       const { runner } = environment;
       const resolve: Resolve = async (spec, importer) => (await environment.pluginContainer.resolveId(spec, importer))?.id;
       let installed: unknown;
+      let own: unknown;
 
       const runtime = async (): Promise<Runtime> => {
         const { bind, handler, install, route, scoped, serverFor, verify } = await runner.import(RUNTIME);
@@ -333,6 +344,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         if (installed !== install) {
           installed = install;
           install();
+          own = renewed(own);
         }
 
         return { bind, handler, route, scoped, serverFor, verify };
@@ -351,8 +363,8 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         }
       };
 
-      const handle = async (request: Request) => {
-        const { handler, route, serverFor, verify } = await runtime();
+      const load = async () => {
+        const { bind, handler, route, serverFor, verify } = await runtime();
         const gates = new Map<string, () => Promise<unknown>>();
         const seen = new Set<string>();
 
@@ -371,7 +383,22 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
         const { tree, errors, signatures } = await manifest.build(serverFor, gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports));
 
-        return handler(tree, { dev: true, base, errors, signatures })(request);
+        return { bind, answer: handler(tree, { dev: true, base, errors, signatures }) };
+      };
+
+      const handle = async (request: Request, env?: object) => {
+        let loaded;
+        let from;
+
+        // A reload part way would leave gates and calls on modules apart from the runtime's.
+        do {
+          from = await runner.import(RUNTIME);
+          loaded = await load();
+        } while (from !== (await runner.import(RUNTIME)));
+
+        if (env) loaded.bind(request, env);
+
+        return loaded.answer(request);
       };
 
       Object.assign(globalThis, { [Symbol.for(CALLS)]: handle });
@@ -384,8 +411,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
       if (!main)
         return void server.middlewares.use(toNode(async request => {
-          (await runtime()).bind(request, await bound());
-          return handle(request);
+          return handle(request, await bound());
         }));
 
       const file = main;
