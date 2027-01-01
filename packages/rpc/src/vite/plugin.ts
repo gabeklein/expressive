@@ -193,9 +193,9 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
     configResolved(config) {
       const { build } = config.environments[ENV];
 
-      if (config.build.rolldownOptions === build.rolldownOptions) config.build.minify = build.minify = !!build.minify;
+      if (config.build.rolldownOptions === build.rolldownOptions) config.build.minify = build.minify &&= "oxc";
       // Under a shared config, Vite runs the client's terser over every environment it minifies.
-      else build.minify = config.build.minify !== "terser" && !!build.minify;
+      else build.minify = config.build.minify !== "terser" && build.minify && "oxc";
 
       root = config.root;
       folder = join(realpathSync(root), dir);

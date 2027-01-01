@@ -1599,6 +1599,8 @@ describe("vite host", { timeout: 30_000 }, () => {
     expect((await app.fetch(new Request("http://localhost/x"))).status).toBe(404);
   });
 
+  const lines = (file: string) => readFileSync(file, "utf8").split("\n").length;
+
   it.each([["node", false], ["node", true], ["node", "esbuild"], ["node", "terser"], ["fetch", false], ["fetch", true], ["fetch", "terser"]] as const)("will keep a class's name where the bundle holds another of it (%s, minify %s)", async (target, minify) => {
     const root = project({
       "server.ts": `import app from "@expressive/dev/fetch"; export default app;`,
@@ -1619,6 +1621,7 @@ describe("vite host", { timeout: 30_000 }, () => {
     const { default: app } = await import(join(root, "dist/server/index.js"));
 
     expect(await (await app.fetch(new Request("http://localhost/api/names"))).json()).toEqual(["Event", "Mark", "Mark", "Alone", "x"]);
+    expect(lines(join(root, "dist/server/app.js")) < 20).toBe(!!minify);
   });
 
   it("will serve in production only the calls the client imports, bundling no plain module nothing reaches", async () => {

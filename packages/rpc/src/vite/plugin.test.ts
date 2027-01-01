@@ -484,6 +484,7 @@ describe("build", () => {
     const { post } = await build(root, undefined, { build: { minify }, environments: { client: { build: { minify: true } } } });
 
     expect((await post("/admin/names", "names", "admin")).body).toEqual(["Event", "Alone", "x"]);
+    expect(readFileSync(join(root, "dist/server/index.js"), "utf8").split("\n").length < 20).toBe(!!minify);
   });
 
   it("will hand a request that is not a call to the Worker's assets", async () => {
