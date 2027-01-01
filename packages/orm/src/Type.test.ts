@@ -4578,8 +4578,13 @@ describe("on", () => {
       text = str();
     }
 
+    let lost = false;
+
     class Store extends Memory {
       async select(...args: Parameters<Memory["select"]>){
+        if (lost)
+          return [];
+
         await this.remove("note", 1);
         return super.select(...args);
       }
@@ -4596,6 +4601,10 @@ describe("on", () => {
 
     expect(update).not.toHaveBeenCalled();
     expect(db._table("note").rows).toEqual([{ id: 1, text: "b" }]);
+
+    lost = true;
+
+    await expect(Note.insert({ id: 1, text: "c" }, { conflict: "update" })).rejects.toThrow("An upsert can't find the row of note it conflicts with.");
   })
 
   it("will keep lifecycle stages beside hooks", async () => {

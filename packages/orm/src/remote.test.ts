@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { bool, date, internal, key, num, str, unique } from './fields';
-import { HOOKED } from './Connection';
 import { Memory } from './memory';
 import { one } from './one';
 import { Query } from './query/Query';
@@ -1197,25 +1196,29 @@ describe("rules", () => {
   })
 
   it("will refuse an upsert whose row is deleted meanwhile, under a rule", async () => {
-    const { db, serve, all, Note } = notes();
+    class Note extends Ruled {
+      owner = num();
+      text = str();
+    }
 
-    await db.insert("note", { owner: 1, text: "a" });
-    Note.write = () => mine;
+    class Store extends Memory {
+      async insert(...args: Parameters<Memory["insert"]>){
+        const stored = await super.insert(...args);
 
-    const keep = HOOKED.get(db)!;
+        if (args[3])
+          await this.remove("note", 1);
 
-    HOOKED.set(db, {
-      ...keep,
-      insert: async (...args) => {
-        const stored = await keep.insert(...args);
-
-        await db.remove("note", 1);
         return stored;
       }
-    });
+    }
 
-    await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "b" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toMatchObject({ code: "denied" });
-    await expect(all()).resolves.toEqual([]);
+    const db = Store.new({ Note });
+
+    Note.write = () => mine;
+    await db.insert("note", { owner: 1, text: "a" });
+
+    await expect(Remote.handle(db)({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "b" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toMatchObject({ code: "denied" });
+    await expect(db.select("note", [])).resolves.toEqual([]);
   })
 
   it("will pass on what a hook throws under a rule", async () => {

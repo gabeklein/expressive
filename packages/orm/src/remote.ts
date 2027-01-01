@@ -493,7 +493,7 @@ async function answer(
           const [before] = await select(type, existing, 1);
 
           await (before
-            ? around("update", type.ref, act, identify(primary, before), merged(onto!, prepared!))
+            ? around("update", type.ref, act, undefined, merged(onto!, prepared!), before)
             : act());
 
           return (await select(type, existing, 1))[0];

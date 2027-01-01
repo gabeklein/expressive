@@ -2,7 +2,7 @@ import { Model } from '@expressive/mvc';
 
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
-import { Field, identify, match, row, scoped, underscore } from './Field';
+import { Field, match, row, scoped, underscore } from './Field';
 import type { Type } from './Type';
 
 declare namespace Connection {
@@ -79,7 +79,7 @@ type Hook = "insert" | "update" | "delete";
 
 /** What `hook` keeps of a connection - its hooks around any write, and the driver's own insert. */
 interface Hooked {
-  around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>): Promise<R>;
+  around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>, existing?: Record<string, any>): Promise<R>;
   insert: Connection["insert"];
 }
 
@@ -465,21 +465,21 @@ function naming({ deletes, inserts, tables, updates }: Builder, statement: Build
 function hook(connection: Connection){
   const { insert, update, remove, prepare } = connection;
 
-  function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
+  function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>, existing?: Record<string, any>){
     const found = hooked(connection, table, key);
 
-    return found.length ? run(found, key, table, act, id, data) : act();
+    return found.length ? run(found, key, table, act, id, data, existing) : act();
   }
 
-  async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
+  async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>, existing?: Record<string, any>){
     const after: (() => unknown)[] = [];
-    const raw = id === undefined ? data : (await connection.select(table, match(found[0][1].fields.get("id")!, id), 1))[0];
+    const raw = existing || (id === undefined ? data : (await connection.select(table, match(found[0][1].fields.get("id")!, id), 1))[0]);
 
     if (raw)
       for (const [{ handler }, { fields }] of found) {
         const args: Record<string, any>[] = [await row(fields, raw)];
 
-        if (id !== undefined && data)
+        if (key == "update")
           args.push(await row(fields, { ...raw, ...data }));
 
         const done = await Promise.resolve((handler[key] as Function)(...args)).catch(error => {
@@ -514,14 +514,13 @@ function hook(connection: Connection){
   }
 
   /** The driver's insert, with `update` hooks around an upsert that lands on a row. */
-  async function write(table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict){
+  async function write(table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict, again?: boolean): Promise<any> {
     const act = () => insert.call(connection, table, data, returns, conflict);
-    const [found] = conflict?.update ? hooked(connection, table, "update") : [];
 
-    if (!found)
+    if (!conflict?.update || !hooked(connection, table, "update").length)
       return act();
 
-    const { on } = conflict!;
+    const { on } = conflict;
     const stored = await insert.call(connection, table, data, true, { on });
 
     if (stored)
@@ -529,9 +528,13 @@ function hook(connection: Connection){
 
     const [existing] = await connection.select(table, on.map(column => [column, "=", data[column]]), 1);
 
-    return existing
-      ? around("update", table, act, identify(found[1].fields.get("id")!, existing), merged(conflict!, data))
-      : act();
+    if (existing)
+      return around("update", table, act, undefined, merged(conflict, data), existing);
+
+    if (again)
+      throw new Error(`An upsert can't find the row of ${table} it conflicts with.`);
+
+    return write(table, data, returns, conflict, true);
   }
 
   if (prepare)
