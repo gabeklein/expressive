@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative, resolve as resolvePath, sep } from "node:path";
 import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
@@ -6,7 +6,7 @@ import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
 import { toNode } from "../http/node";
 import { kebab } from "../kebab";
 import { guardScript } from "./guard";
-import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, type Located } from "./manifest";
+import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, notGate, type Located } from "./manifest";
 import { scanModule, type Sources } from "./scan";
 import { leaves, scanSurface } from "./surface";
 
@@ -56,7 +56,7 @@ const RUNTIME = "\0@expressive/rpc/runtime";
 const CALLS = "@expressive/rpc/calls#dev";
 const SHARED = ["@expressive/mvc", "@expressive/rpc"];
 const NEXT = "x-expressive-next";
-const INDEX = ["ts", "js", "mts", "mjs"].map(ext => `index.${ext}`);
+const INDEX = /^index\.[cm]?[jt]sx?$/i;
 const REACHED = "rpc";
 
 /** Take the `Model` a reload replaced off the list of mvc copies, where it would refuse a gate. Returns rpc's own as now loaded. */
@@ -87,7 +87,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
     read: file => readFileSync(file, "utf8"),
     watch,
   });
-  const indexAt = (pattern: string[]) => INDEX.map(name => join(folder, ...pattern, name)).find(existsSync);
+  const indexesAt = (pattern: string[]) => readdirSync(join(folder, ...pattern)).filter(name => INDEX.test(name));
 
   function selected(file: string): boolean {
     if (!located(file)) return false;
@@ -124,10 +124,16 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
   }
 
   async function gateAt(pattern: string[], resolve: Resolve): Promise<Located | undefined> {
-    const file = indexAt(pattern);
-    const at = file && selected(file) && located(file);
+    const names = indexesAt(pattern);
+    const name = names.find(name => selected(join(folder, ...pattern, name)));
 
-    if (at && (await scanned(at, resolve, new Set(["default"]))).gate) return at;
+    if (!name) return;
+    if (names.length > 1) throw new Error(`${names.map(name => [...pattern, name].join("/")).join(" and ")} are each the folder's index - keep one.`);
+    if (!/^index\.(m?[jt]s|[jt]sx)$/.test(name)) throw new Error(`${[...pattern, name].join("/")} reads as the folder's index, but isn't one - name it index.ts or index.js, an ES module.`);
+
+    const at = located(join(folder, ...pattern, name))!;
+
+    if ((await scanned(at, resolve, new Set(["default"]))).gate) return at;
   }
 
   async function survey(resolve: Resolve) {
@@ -347,7 +353,11 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       const loader = async (pattern: string[]) => {
         try {
           const gate = await gateAt(pattern, resolve);
-          return gate && (async () => (await runner.import(gate.file)).default);
+          return gate && (async () => {
+            const { default: found } = await runner.import(gate.file);
+
+            return typeof found == "function" ? found : () => { throw new TypeError(notGate(relative(root, gate.file))); };
+          });
         } catch (error) {
           return async () => () => { throw error; };
         }
