@@ -109,7 +109,12 @@ const REPLACED = new WeakMap<Connection.Journal, Error>();
 
 const ended = () => new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own. A timer or worker first started inside a session belongs to it - start it at module level.");
 
-const settled = () => new Error("This transaction has ended, and a statement begun in it would run outside it. Await what it starts inside, or start it outside. A timer or worker first started inside a transaction belongs to it - start it at module level.");
+/** On an error refusing a statement, what it was - `@expressive/dev` logs one nobody awaited rather than let it end the server. */
+const REFUSED = Symbol.for("@expressive/orm.refused");
+
+const refusal = (message: string) => Object.assign(new Error(message), { [REFUSED]: "statement" });
+
+const settled = () => refusal("This transaction has ended, and a statement begun in it would run outside it. Await what it starts inside, or start it outside. A timer or worker first started inside a transaction belongs to it - start it at module level.");
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
