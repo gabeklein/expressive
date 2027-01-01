@@ -119,6 +119,94 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 # @expressive/orm
 
+## 0.32.0
+
+### Minor Changes
+
+- [#1098](https://github.com/gabeklein/expressive/pull/1098) [`e4b7981`](https://github.com/gabeklein/expressive/commit/e4b7981feaccedaf85fa46ab2909b8e4edfd4155) A `bigint` number past `Number.MAX_SAFE_INTEGER` either way throws `Value ... out of range for bigint.` before it reaches the database, in a write or a filter. JavaScript can't hold it exactly, and under Node a SQLite row holding one could no longer be read. Keep larger ids as `str`.
+
+  On SQLite an integer past that limit throws for `numeric` and `decimal` too. `sync(true, true)` refuses to convert a column to `bigint`, or on SQLite to any integer, `numeric` or `decimal`, while a value is past it.
+
+- [#1129](https://github.com/gabeklein/expressive/pull/1129) [`e1132c3`](https://github.com/gabeklein/expressive/commit/e1132c31e03cd06104aeb9ff50585e5997be5c14) A session given a client ends once its function settles, and a statement begun in it after that throws.
+
+  Such work kept the client. Where a pool had lent it to another request by then, it read that request's rows, or every row between requests. Await everything inside the session, keep it open until handed-over work settles, or run that work in its own: `db.session(work, client)`. A transaction still open as the session ends rolls back before `session` resolves; a statement already sent finishes. Sessions without a client are unchanged.
+
+- [#1075](https://github.com/gabeklein/expressive/pull/1075) [`de5bea3`](https://github.com/gabeklein/expressive/commit/de5bea35e2792011e612afa5741af6c46d8ff83c) Security: `one()` throws when its filter holds `undefined`, on a class, a list and a page, a list's own filter and a relation's fields included. It dropped the condition, so `User.one({ email: undefined })` gave the newest user - someone else's account, in a sign-in or password reset.
+
+  Leave out a condition which doesn't apply. `where`, `query` and `count` still drop `undefined`.
+
+- [#1069](https://github.com/gabeklein/expressive/pull/1069) [`9eb1a57`](https://github.com/gabeklein/expressive/commit/9eb1a5760c5085d49e08394fd6e8ed167a170e75) A `date({ datatype: "date" })` column keeps its day on a page in another time zone than the server. An entity class imported from a server module sent it as the instant of the server's midnight, so a page west of the server showed the day before, and a day picked east of it was stored as the day before. Reads, writes, filters, `Query` and entities a function returns now carry the day as `YYYY-MM-DD`, read as local midnight on each side, as `Remote` already did.
+
+  `toJSON()` of an entity gives such a column as `YYYY-MM-DD` instead of a Date - on a page too, so a server function given an entity gets the day as a string.
+
+- [#1060](https://github.com/gabeklein/expressive/pull/1060) [`0539e1f`](https://github.com/gabeklein/expressive/commit/0539e1f68ad9446f2256d020bd5cc42d5247a3b4) A page can hold lists of an entity class it imports from a server module. `where()`, `count()` and `many()` relations work there as on the server: `await claim.statuses` loads, `claim.statuses.insert()` fills the key and adds the entity, and a component follows both. The related class's own `read` and `write` rules decide which rows, whether the page imports it or not.
+
+  This lets a request read and write a class that only a `many()` relation leads to, by its rules and without its folder's gate, as a `one()` relation already did. Check that no `write` rule of such a class counts on a gate.
+
+  An entity inserted through a list is placed by every order the list has. It used to go first when there was more than one.
+
+  A list whose load fails gives a reader its error. A component or effect reading it used to ask again without end.
+
+- [#1086](https://github.com/gabeklein/expressive/pull/1086) [`7013aa5`](https://github.com/gabeklein/expressive/commit/7013aa5186e7f209318550d91b25973e219c4ce4) A client's delete of a row others still refer to is refused with the code `referenced` instead of `failed`, so a page can say why. It covers `Remote` and entity classes imported from a server module, on SQLite and Postgres.
+
+  For an imported class this is a refusal like `denied`, answered without a server error, so it no longer appears in the server's log.
+
+- [#1103](https://github.com/gabeklein/expressive/pull/1103) [`85bd618`](https://github.com/gabeklein/expressive/commit/85bd618dc31b847029b5c6ebaf75f9770b6fd7ce) A delete of a row others still refer to rejects with the same `code`, `referenced`, on the server as on a page - by id, filter, entity or `Query`, on SQLite and Postgres. The driver's error, which it used to throw, is now its `cause`: code matching `23503` or `FOREIGN KEY constraint failed` on a delete should check `code` instead.
+
+- [#1053](https://github.com/gabeklein/expressive/pull/1053) [`fd5a9aa`](https://github.com/gabeklein/expressive/commit/fd5a9aa9b321821ebb832d3bd9d18a02cd8f87e7) A client's update or delete of a row outside the class's `write` filter is refused as `denied`, and its entity keeps its values and stays alive. Before, the row was left unchanged but the write resolved, so the entity showed the edit or was destroyed. Under a filter, an id with no row gets the same refusal, so a caller can't tell a row it may not write from one that doesn't exist - a repeated delete under a filter now rejects too.
+
+- [#1070](https://github.com/gabeklein/expressive/pull/1070) [`b4b5571`](https://github.com/gabeklein/expressive/commit/b4b5571babc77e5d24922b3b7c896cb30ddc715b) A `read` or `write` rule may return a list of filters, allowing the rows any of them matches: `[{ owner: user }, { shared: true }]`. `true` in a list allows every row, and falsy entries are skipped. An update must leave the row inside the rule.
+
+  Breaking for drivers: `Connection.select` may get `["", "OR", lists]`, matching rows that match all of any one list, and `joins` may hold a group of conditions. A driver that ignores an op it doesn't know would return rows outside the rule - throw instead.
+
+- [#1068](https://github.com/gabeklein/expressive/pull/1068) [`3eb282b`](https://github.com/gabeklein/expressive/commit/3eb282b0738bced6c582601d59801a54f5c181ae) `Type.insert` on a page resolves the stored row, frozen, as its type says and a server does - it used to resolve an entity, whose relations read as entities where the type gave an id. For the entity, insert through a list: `Note.where({ owner }).insert({ text })`.
+
+  A page's writes and filters take a row as a relation, as a server does: `Note.insert({ author: await Author.insert({ name }) })`.
+
+- [#1138](https://github.com/gabeklein/expressive/pull/1138) [`bef6b9b`](https://github.com/gabeklein/expressive/commit/bef6b9b79864ecce9599ca926c51e1ee167c774a) An entity whose class name ends in `$` and a number, as a bundler leaves on a clash, throws instead of using a table of that name. Give it `static table`, or bind it by key: `Connection.new({ Event })`. An earlier build may have left rows in a table such as `event$1` - move them to the one you name. A class with no name, such as `export default class extends Type`, throws too.
+
+  On SQLite and Postgres, `sync` refuses table `event` while one such as `event$1` exists. Move its rows and drop it, rename it, or bind the class it belongs to.
+
+- [#1139](https://github.com/gabeklein/expressive/pull/1139) [`36b08dc`](https://github.com/gabeklein/expressive/commit/36b08dcaf23cc9fbae665474dffcd51056d70d68) A stream that leaves a database session given a client no longer queries on the connection's own handle, past that client and any row security set on it.
+
+  - A `Response` a gate, route or fetch handler builds has its body read in the session open around it, as a returned stream already was. A query in it runs on the session's client, or throws once the session has ended, which breaks off the reply.
+  - `db.session(fn, client)` reads a `ReadableStream`, async generator or streaming `Response` that `fn` resolves to in that session, so a query in it throws. **Breaking:** one that queried after `fn` returned it must query first, or keep `fn` open until it ends - `settle(next())` in an app's `handle` does.
+
+  Not caught: a stream that leaves through an outer variable, inside another object, or from `db.transaction` outside such a session - and a handler of Bun's `HTMLRewriter`, which Bun runs in no session.
+
+  Such a `Response` is a new one, sent in chunks, without the `Content-Length` a runtime adds for a body it knows; one you set is kept, except on Workers. Replies outside a session given a client, `fetch`ed ones returned as they are, and files from `assets` are untouched.
+
+  In a session given a client, and under `settle` there, bytes are read in larger chunks where the runtime allows, up to 256 KB on Node and Workers. Workers gave 4 KB, which made large replies slow.
+
+  A gate that answers with a stream in place of one from below also releases its request's scope now.
+
+- [#1138](https://github.com/gabeklein/expressive/pull/1138) [`bef6b9b`](https://github.com/gabeklein/expressive/commit/bef6b9b79864ecce9599ca926c51e1ee167c774a) **Breaking:** a `Memory` that saves its rows - a file, an IndexedDB database or an adapter - refuses a class with neither a key nor `static table`. It named the class's table after the class, and a minified page renames its classes, so after the next build it read an empty table. Bind by key: `Memory.new({ Note }, "notes")` in place of `Memory.new([Note], "notes")`.
+
+  A class that was not minified keeps its rows, as `{ Note }` names the same table, `note`. Rows a released minified page already saved stay in the store under the old short name, such as `hh`, and are not moved. To keep them, look the name up in the browser's IndexedDB while that release is live, and give the class that `static table`.
+
+- [#1055](https://github.com/gabeklein/expressive/pull/1055) [`58b5eb1`](https://github.com/gabeklein/expressive/commit/58b5eb1ffc1c5e0d87b40d6d57fa0fb332843635) `await entity.set(patch)` resolves the columns it wrote that changed while the write ran, whichever settles them first - the write or its live-row notification, which left it resolving none. Computed properties are no longer among them. Classes a client build stands in for do the same.
+
+### Patch Changes
+
+- [#1094](https://github.com/gabeklein/expressive/pull/1094) [`62b9c18`](https://github.com/gabeklein/expressive/commit/62b9c18bb6ad154be95a7f96f43318ae76fe7f9c) Prepare connections and `Type.on` hooks for a dev server which replaces them on an edit: a replaced connection frees its classes and closes its handle, an open transaction on it fails and rolls back, rows of `Memory`, in-memory SQLite and in-memory PGlite pass to the one taking its place, and hooks registered by a module can be removed when it runs again.
+
+- [#1127](https://github.com/gabeklein/expressive/pull/1127) [`30d548a`](https://github.com/gabeklein/expressive/commit/30d548a7bb8a60d8c2e5829e3245edd64d0051ab) `Memory` gives rows stored before their class gained a column that column's `fallback`, loaded from a store or kept through an edit in dev.
+
+- [#1055](https://github.com/gabeklein/expressive/pull/1055) [`58b5eb1`](https://github.com/gabeklein/expressive/commit/58b5eb1ffc1c5e0d87b40d6d57fa0fb332843635) A `Query` insert on `Memory` fills the defaults of columns it leaves out, as SQL does.
+
+- [#1050](https://github.com/gabeklein/expressive/pull/1050) [`8246fc6`](https://github.com/gabeklein/expressive/commit/8246fc676586b8d5a96120f20125135befb3dfb8) A page's update, delete or upsert held to a `write` rule's filter carries the filter in the write itself. Before, the row was checked first and written by id after, so one that left the rule in between - given to another owner, say - was still written. It is now left alone, and the write refused as `denied`.
+
+  A driver without `prepare` refuses such a write as `failed`.
+
+- [#1128](https://github.com/gabeklein/expressive/pull/1128) [`c3503d6`](https://github.com/gabeklein/expressive/commit/c3503d66f1fad89969b49c2daf332bc94e558baa) A query runs in the transaction and session it was made in.
+
+  - `db.session(() => User.query(), client)` ran on the connection's own client instead of `client`. It did wherever `fn` returned a query rather than awaiting it.
+  - On Bun, a transaction hung for good at `count()`, or where its async function returned a query after awaiting something else.
+  - A query made in a session with a client, and first awaited after it ended, throws. It ran on the connection's own client.
+
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+
 ## 0.31.0
 
 ### Minor Changes

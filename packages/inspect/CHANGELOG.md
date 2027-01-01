@@ -1,5 +1,23 @@
 # @expressive/inspect
 
+## 0.7.0
+
+### Minor Changes
+
+- [#1101](https://github.com/gabeklein/expressive/pull/1101) [`1969ceb`](https://github.com/gabeklein/expressive/commit/1969ceb44f75b6aaf6e151b9e4f76ee057b60161) The relay and `/http` answer instances as rows, and a wrong name is an error:
+
+  - `find`, `roots`, `instances` and `orphans` answer `models()` rows - id, type, keys. Before, they sent every value of each instance, and ran getters.
+  - `call` takes owner paths, as `get` and `set` do: `["call", "Sidebar.control.reset"]`. It no longer runs a getter to find that it is not a method.
+  - `site` starts at the class's own constructor and leaves out `node_modules` frames, so it names an app file. Before, it held library frames only.
+  - `get` and `set` throw for a key the instance does not have, in process too. `set` created a stray property before, and `get` returned `undefined` as for an uncomputed getter.
+  - Over the relay and `/http`, `get` and `find` of an unknown instance answer an error instead of `null`. In process and on the bridge they still return `undefined`.
+
+### Patch Changes
+
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`e6fbf95`](https://github.com/gabeklein/expressive/commit/e6fbf95366b88280e6a0fb8e3ec5805f54c3ee5e), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`874d597`](https://github.com/gabeklein/expressive/commit/874d597ee4c079b74fd9331d42dd81b07c344bc3), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`e0987c2`](https://github.com/gabeklein/expressive/commit/e0987c2c06fc282fc7eab3d3d6746c9311db518e), [`2b9df30`](https://github.com/gabeklein/expressive/commit/2b9df3032e3072bdea952697589d5919079ab9d4), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`e1c36c8`](https://github.com/gabeklein/expressive/commit/e1c36c852552dba5e43c654ce59ec823b44e1140), [`58e40fc`](https://github.com/gabeklein/expressive/commit/58e40fcf5f1433fa83b976ab44b51bbf76d283f2), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+  - @expressive/jsx@0.3.1
+
 ## 0.6.11
 
 ### Patch Changes

@@ -1,5 +1,35 @@
 # @expressive/url
 
+## 0.15.0
+
+### Minor Changes
+
+- [#1132](https://github.com/gabeklein/expressive/pull/1132) [`4dcb3e7`](https://github.com/gabeklein/expressive/commit/4dcb3e7a2d894e1f745618efa4e4a21d74518bc4) `NavLinks` puts each entry in an `<li>`, with the pages below it in the same one. Links sat straight in the `<ul>`, and a nested `<ul>` did too, which is invalid HTML.
+
+  `Item` now gets the list of pages below it as `children`, as `Group` does. **Breaking**
+
+  - An `Item` override renders `children`, or the pages below a page are hidden.
+  - An `Item` or `Group` override puts its content in an `<li>` itself, as before, if its `List` is a `<ul>`.
+  - A `List` override which is no list, such as a `<nav>`, overrides `Item` and `Group` too, without `<li>`.
+  - CSS for `ul > a` or `ul > ul` no longer matches.
+
+- [#1067](https://github.com/gabeklein/expressive/pull/1067) [`9dbaafb`](https://github.com/gabeklein/expressive/commit/9dbaafbfe62101252c0c1c93551392c997471ee2) Route params are plain values both ways. `route.match` gives each `:name` decoded, and `route.go({ name })` encodes it - `go({ id: "a/b" })` left the route, and `"a?b"` lost all after the `?`.
+
+  Remove `decodeURIComponent` around a `match` value and `encodeURIComponent` around one given to `go`, or it runs twice. `match["*"]` stays as written in the URL, and so does a path string given to `go` or a link. `go` throws for an empty, `.` or `..` param, which a URL drops.
+
+### Patch Changes
+
+- [#1137](https://github.com/gabeklein/expressive/pull/1137) [`82bb2e3`](https://github.com/gabeklein/expressive/commit/82bb2e3933fa51407e306914f3e3f4263dc489d6) `Link` accepts the attributes of an anchor, such as `title`, `target` and `onMouseEnter`. Its published types left them out.
+
+- [#1141](https://github.com/gabeklein/expressive/pull/1141) [`d233890`](https://github.com/gabeklein/expressive/commit/d233890b65892e8bb1a3d9e631a7e7155a076e87) A `Link` to its own route, `<Link to=".">`, or to a parent with `..`, is `active` there. `match` and `active` ignore a trailing slash, on the target and the current path alike.
+
+- [#1091](https://github.com/gabeklein/expressive/pull/1091) [`de90b83`](https://github.com/gabeklein/expressive/commit/de90b830f87f5baa5b13901ef7c343b2bf85655c) `NavLinks` renders no empty list under a section whose routes it leaves out, nor a group with nothing to list, and shows `/` for a page at the root without a label, whose link was empty.
+
+- [#1143](https://github.com/gabeklein/expressive/pull/1143) [`67784e9`](https://github.com/gabeklein/expressive/commit/67784e917ec995aa9b298cfeec855e191cf998bb) A `replace` right after a `go`, before it lands, no longer drops the history entry on screen. It takes the place of the pending one, so Back returns to the page the user was on.
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`e6fbf95`](https://github.com/gabeklein/expressive/commit/e6fbf95366b88280e6a0fb8e3ec5805f54c3ee5e), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`874d597`](https://github.com/gabeklein/expressive/commit/874d597ee4c079b74fd9331d42dd81b07c344bc3), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`e0987c2`](https://github.com/gabeklein/expressive/commit/e0987c2c06fc282fc7eab3d3d6746c9311db518e), [`2b9df30`](https://github.com/gabeklein/expressive/commit/2b9df3032e3072bdea952697589d5919079ab9d4), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`e1c36c8`](https://github.com/gabeklein/expressive/commit/e1c36c852552dba5e43c654ce59ec823b44e1140), [`58e40fc`](https://github.com/gabeklein/expressive/commit/58e40fcf5f1433fa83b976ab44b51bbf76d283f2), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+  - @expressive/jsx@0.3.1
+
 ## 0.14.0
 
 ### Minor Changes

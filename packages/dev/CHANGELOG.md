@@ -1,5 +1,82 @@
 # @expressive/dev
 
+## 0.11.0
+
+### Minor Changes
+
+- [#1138](https://github.com/gabeklein/expressive/pull/1138) [`bef6b9b`](https://github.com/gabeklein/expressive/commit/bef6b9b79864ecce9599ca926c51e1ee167c774a) A server build keeps class names, whichever minifier it uses, so an entity's table no longer changes with the bundle. The bundler renamed a class whose name was taken, by another class or by a global any file uses: one `new Event("x")` moved `class Event` from table `event` to a new, empty `event$1`.
+
+  **Before upgrading a deployed app**, look in its database for tables with a `$` in the name, or short random names if you minify the server. The new build goes back to the plain name, so rows in those tables must be moved:
+
+  - Stop writes, and back the database up.
+  - If there is no plain table, or it is empty and nothing refers to it, drop it and rename the other: `ALTER TABLE "event$1" RENAME TO "event"`. Foreign keys to the renamed table follow it.
+  - If both hold rows, keep the one that other tables' foreign keys refer to, and copy the other's rows into it by column. An id found in both is two different rows: give one a new id, and change what refers to it. Then drop the emptied table, and rename the kept one if it isn't the plain one. On Postgres, set an incrementing id's sequence past the highest id.
+
+  Vite's own minifier is now used for the server when `build.minify` is `"esbuild"` or `"terser"`, as those rename classes. The client keeps your choice.
+
+- [#1074](https://github.com/gabeklein/expressive/pull/1074) [`7592cb2`](https://github.com/gabeklein/expressive/commit/7592cb268f2e973863b83628c837dc546cfb9f76) An `index.ts` in `api/` needs a gate, its `default`. Without pages, one that has none fails the build, and dev refuses its folder's requests. With pages it may hold calls, classes and types for them instead, and nothing else. A gate exported under another name, `gate` or `defualt`, guarded nothing and said nothing.
+
+  Move helpers in an `index.ts` to another file, or give the folder a gate.
+
+- [#1080](https://github.com/gabeklein/expressive/pull/1080) [`589d532`](https://github.com/gabeklein/expressive/commit/589d53264d9bf6515d1cec9876dc3236d2a5fde2) Dev passes `OPTIONS` to the app, as the build does. Vite answered it first, so a route's `OPTIONS`, a gate or `handle` never saw a preflight, and pages on other localhost ports could read replies the built server would keep from them.
+
+  A page on another local port that calls the dev server needs CORS headers from the app, or `server.cors` in your Vite config.
+
+- [#1125](https://github.com/gabeklein/expressive/pull/1125) [`97faf25`](https://github.com/gabeklein/expressive/commit/97faf25b760b86b02a3c16cc0d5910dc3ab64714) Security: a gate which returns anything but nothing, a `Response` or a fetch handler refuses the request, with a logged 500 naming its module or the path it guards. `return false` let it in, silently.
+
+  Throw to refuse. Return nothing to pass: `() => void Session.new()`, or `() => { Session.new(); }`, not `() => Session.new()`. `route()` in `@expressive/rpc/http` reports others as a type error.
+
+- [#1131](https://github.com/gabeklein/expressive/pull/1131) [`ec1e5bb`](https://github.com/gabeklein/expressive/commit/ec1e5bb24919ad1aa0124d51bdacd8e9f9de6d75) `handle` gets `settle(reply)`: it sends the reply at once, and resolves when its body has ended and all work handed over has settled. A session on its own client then stays open for it, `db.session(() => settle(next()), client)`, and the client can be released after.
+
+- [#1139](https://github.com/gabeklein/expressive/pull/1139) [`36b08dc`](https://github.com/gabeklein/expressive/commit/36b08dcaf23cc9fbae665474dffcd51056d70d68) A stream that leaves a database session given a client no longer queries on the connection's own handle, past that client and any row security set on it.
+
+  - A `Response` a gate, route or fetch handler builds has its body read in the session open around it, as a returned stream already was. A query in it runs on the session's client, or throws once the session has ended, which breaks off the reply.
+  - `db.session(fn, client)` reads a `ReadableStream`, async generator or streaming `Response` that `fn` resolves to in that session, so a query in it throws. **Breaking:** one that queried after `fn` returned it must query first, or keep `fn` open until it ends - `settle(next())` in an app's `handle` does.
+
+  Not caught: a stream that leaves through an outer variable, inside another object, or from `db.transaction` outside such a session - and a handler of Bun's `HTMLRewriter`, which Bun runs in no session.
+
+  Such a `Response` is a new one, sent in chunks, without the `Content-Length` a runtime adds for a body it knows; one you set is kept, except on Workers. Replies outside a session given a client, `fetch`ed ones returned as they are, and files from `assets` are untouched.
+
+  In a session given a client, and under `settle` there, bytes are read in larger chunks where the runtime allows, up to 256 KB on Node and Workers. Workers gave 4 KB, which made large replies slow.
+
+  A gate that answers with a stream in place of one from below also releases its request's scope now.
+
+- [#1115](https://github.com/gabeklein/expressive/pull/1115) [`13d01d5`](https://github.com/gabeklein/expressive/commit/13d01d53d33b5498948195f867a0e8fd3bc4beb4) Hot reload for server code keeps state. An edit runs that file and the files importing it, no others, and Models they made with `X.new()` stay live with the edited methods. A Model whose fields changed starts over, with those holding it. An edit to a table swaps it together with its connection, keeping its rows. The terminal says what started over, and takes Vite's shortcuts - `r` and enter starts everything over.
+
+- [#1079](https://github.com/gabeklein/expressive/pull/1079) [`a82d3ef`](https://github.com/gabeklein/expressive/commit/a82d3ef9c725019ebb49962143569c75d8cf09f5) The built Node server listens on the variable `PORT`, as most hosts set it, over `port` from `index.ts`. On `SIGTERM` or `SIGINT` it takes no more requests, gives those it has up to five seconds, and exits. It died at once, and in a container, as process 1, ignored both. A root `server.ts` still does as it likes.
+
+- [#1067](https://github.com/gabeklein/expressive/pull/1067) [`9dbaafb`](https://github.com/gabeklein/expressive/commit/9dbaafbfe62101252c0c1c93551392c997471ee2) Route params are plain values both ways. `route.match` gives each `:name` decoded, and `route.go({ name })` encodes it - `go({ id: "a/b" })` left the route, and `"a?b"` lost all after the `?`.
+
+  Remove `decodeURIComponent` around a `match` value and `encodeURIComponent` around one given to `go`, or it runs twice. `match["*"]` stays as written in the URL, and so does a path string given to `go` or a link. `go` throws for an empty, `.` or `..` param, which a URL drops.
+
+### Patch Changes
+
+- [#1112](https://github.com/gabeklein/expressive/pull/1112) [`12f1495`](https://github.com/gabeklein/expressive/commit/12f14958ebc0581518c6bce00c550976e53e9e96) `expressive dev build` exits when a page's module starts a timer as it loads, or a failed build leaves something running. It printed "Prerendered" and hung, stalling a CI deploy. What still runs gets five seconds to finish, then a line on stderr says it was cut off; a build that leaves nothing running exits at once, as before. A build that Vite's `build.watch` keeps going is left alone, and `runBuild` never ends its caller's process.
+
+- [#1126](https://github.com/gabeklein/expressive/pull/1126) [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b) A file saved again within 50 ms, as by a formatter on save, is no longer missed by the dev server.
+
+- [#1114](https://github.com/gabeklein/expressive/pull/1114) [`aaaef6a`](https://github.com/gabeklein/expressive/commit/aaaef6a9e1add59371e94e4d60999cbbaceeba28) A second copy of `@expressive/dev` loads after the first has shown a page. It threw `Cannot read properties of undefined (reading 'hasOwnProperty')` on import.
+
+- [#1054](https://github.com/gabeklein/expressive/pull/1054) [`df6ec0c`](https://github.com/gabeklein/expressive/commit/df6ec0c9a58e488dc26885bc3c9320403d5e28b0) A settings error links to the section of the docs that covers what to use instead.
+
+- [#1072](https://github.com/gabeklein/expressive/pull/1072) [`e0689de`](https://github.com/gabeklein/expressive/commit/e0689dedb67a509340339039a3560ec741a989e8) Security: dev refuses the requests of an `api/` folder whose `index.ts` exports a verb, or `Params`, and no `default`, as the build does. It served them ungated.
+
+- [#1066](https://github.com/gabeklein/expressive/pull/1066) [`8ff573c`](https://github.com/gabeklein/expressive/commit/8ff573c0d029292b3be760bdba0312f02874dd0b) A class exported to the client is recognized when its base comes through a path alias, a re-export or `export *` in your own modules and linked workspace packages. Such a class exported from a server module is served now, by its own rules and its folder's gates. Before, a base behind an alias was taken for an Error, so an entity extending it built and typechecked but had no `where` or `one` on the page, and one behind a re-export was refused. A base behind an alias that is not a class, or not an Error or remote class, now fails the build as one behind a relative path does.
+
+  In dev, editing the file that declares a base scans the server module again.
+
+- [#1078](https://github.com/gabeklein/expressive/pull/1078) [`4fea0d0`](https://github.com/gabeklein/expressive/commit/4fea0d0d9d185d624205046221ad7f047978240a) A build runs in a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` now writes. Pages failed to prerender with `Unexpected token 'export'`, and `node dist/server/index.js` with `Unexpected token 'import'`. The server build now writes its own `dist/server/package.json`.
+
+- [#1127](https://github.com/gabeklein/expressive/pull/1127) [`30d548a`](https://github.com/gabeklein/expressive/commit/30d548a7bb8a60d8c2e5829e3245edd64d0051ab) A page stays as it is while a server file it imports is edited, unless the calls it takes from there change. Every save of one reloaded the page or ran it again.
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`12f1495`](https://github.com/gabeklein/expressive/commit/12f14958ebc0581518c6bce00c550976e53e9e96), [`bef6b9b`](https://github.com/gabeklein/expressive/commit/bef6b9b79864ecce9599ca926c51e1ee167c774a), [`ec1e5bb`](https://github.com/gabeklein/expressive/commit/ec1e5bb24919ad1aa0124d51bdacd8e9f9de6d75), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`686f76b`](https://github.com/gabeklein/expressive/commit/686f76b938142911c339c18552655812bde4c1de), [`e6fbf95`](https://github.com/gabeklein/expressive/commit/e6fbf95366b88280e6a0fb8e3ec5805f54c3ee5e), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`ec1e5bb`](https://github.com/gabeklein/expressive/commit/ec1e5bb24919ad1aa0124d51bdacd8e9f9de6d75), [`9c91422`](https://github.com/gabeklein/expressive/commit/9c91422f22a8e49555395b939f60e7749d7bb12e), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`6093d73`](https://github.com/gabeklein/expressive/commit/6093d733cd9922a47da9358a5687b5af906d6df6), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`97faf25`](https://github.com/gabeklein/expressive/commit/97faf25b760b86b02a3c16cc0d5910dc3ab64714), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`874d597`](https://github.com/gabeklein/expressive/commit/874d597ee4c079b74fd9331d42dd81b07c344bc3), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`1969ceb`](https://github.com/gabeklein/expressive/commit/1969ceb44f75b6aaf6e151b9e4f76ee057b60161), [`e0987c2`](https://github.com/gabeklein/expressive/commit/e0987c2c06fc282fc7eab3d3d6746c9311db518e), [`82bb2e3`](https://github.com/gabeklein/expressive/commit/82bb2e3933fa51407e306914f3e3f4263dc489d6), [`d233890`](https://github.com/gabeklein/expressive/commit/d233890b65892e8bb1a3d9e631a7e7155a076e87), [`de90b83`](https://github.com/gabeklein/expressive/commit/de90b830f87f5baa5b13901ef7c343b2bf85655c), [`4dcb3e7`](https://github.com/gabeklein/expressive/commit/4dcb3e7a2d894e1f745618efa4e4a21d74518bc4), [`2b9df30`](https://github.com/gabeklein/expressive/commit/2b9df3032e3072bdea952697589d5919079ab9d4), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`67784e9`](https://github.com/gabeklein/expressive/commit/67784e917ec995aa9b298cfeec855e191cf998bb), [`36b08dc`](https://github.com/gabeklein/expressive/commit/36b08dcaf23cc9fbae665474dffcd51056d70d68), [`e1c36c8`](https://github.com/gabeklein/expressive/commit/e1c36c852552dba5e43c654ce59ec823b44e1140), [`8ff573c`](https://github.com/gabeklein/expressive/commit/8ff573c0d029292b3be760bdba0312f02874dd0b), [`0e73d23`](https://github.com/gabeklein/expressive/commit/0e73d230d5cc6d4ace3b9c4dd0501e8a97a04ef5), [`7d705ef`](https://github.com/gabeklein/expressive/commit/7d705efbce8265c85a041faa71111c2dd39fb914), [`58e40fc`](https://github.com/gabeklein/expressive/commit/58e40fcf5f1433fa83b976ab44b51bbf76d283f2), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`9dbaafb`](https://github.com/gabeklein/expressive/commit/9dbaafbfe62101252c0c1c93551392c997471ee2), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+  - @expressive/cli@0.5.1
+  - @expressive/rpc@0.8.0
+  - @expressive/jsx@0.3.1
+  - @expressive/env@0.4.0
+  - @expressive/inspect@0.7.0
+  - @expressive/url@0.15.0
+
 ## 0.10.0
 
 ### Minor Changes
