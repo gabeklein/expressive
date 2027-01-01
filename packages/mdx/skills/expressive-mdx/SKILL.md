@@ -149,10 +149,10 @@ export default class Blog extends Prose {
 style(Blog, { _Frame: { maxWidth: 720, margin: [0, "auto"], padding: 24 } });
 
 class Posts extends NavLinks {
-  Item({ path, label, meta }: Parameters<NavLinks["Item"]>[0]) {
+  Item({ path, label, meta, children }: Parameters<NavLinks["Item"]>[0]) {
     if (path == this.route.path) return null;
 
-    return <li><Link to={path}>{label} <time>{meta?.date}</time></Link></li>;
+    return <li><Link to={path}>{label} <time>{meta?.date}</time></Link>{children}</li>;
   }
 }
 ```

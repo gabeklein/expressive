@@ -145,7 +145,7 @@ it('will pass route and meta to an overridden Item', async () => {
   expect(view.container.textContent).toBe('Alpha/b');
 });
 
-it('will render an anonymous group transparently', async () => {
+it('will list what is in an anonymous group', async () => {
   const view = await renderAct(
     <Route as={Page}>
       <Route>

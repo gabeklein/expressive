@@ -31,7 +31,7 @@ class NavLinks extends Component {
   }
 
   /**
-   * Renders a page's entry, a link by default.
+   * Renders a page's entry - an `<li>` with its link, then `children`, by default.
    *
    * `children` is the `List` of pages below it, if any. An override which leaves it out hides those.
    */
@@ -48,7 +48,7 @@ class NavLinks extends Component {
   }
 
   /**
-   * Renders a scope with no page of its own, by default only its `children`, a `List`.
+   * Renders a scope with no page of its own - an `<li>` with its `children`, a `List`, by default.
    *
    * Override to put a heading above it - `label` and `meta` describe the scope.
    */
