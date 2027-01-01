@@ -1,5 +1,38 @@
 # @expressive/react
 
+## 0.97.1
+
+### Patch Changes
+
+- [#1090](https://github.com/gabeklein/expressive/pull/1090) [`e0987c2`](https://github.com/gabeklein/expressive/commit/e0987c2c06fc282fc7eab3d3d6746c9311db518e) `class Pack extends Style` typechecks. The published types gave `Style` as a type alone.
+
+- [#1056](https://github.com/gabeklein/expressive/pull/1056) [`9fc3636`](https://github.com/gabeklein/expressive/commit/9fc363618fb4ab3ef7abf21d9dd98dfd0cb8bb61) Fix Components destroyed while on screen under `StrictMode` in development. React 18 did it right after mounting, so an instance ignored new props and its effects stopped; React 19 did it when content suspended again and then came back. On React 16-18, garbage collection of the discarded half of a double render could also destroy a mounted instance. Under `StrictMode` in development, an unmounted instance is now destroyed a microtask later; elsewhere it is still destroyed at once.
+
+  A Component in JSX also type-checks with `@types/react` 18, taking the `refs` it requires from React's own types.
+
+- [#1119](https://github.com/gabeklein/expressive/pull/1119) [`db199a9`](https://github.com/gabeklein/expressive/commit/db199a9695b7218e15e51ed51e2a927f8d98a337) Calling `setState` or `forceUpdate` on a Component is a type error. Neither has ever existed at runtime; they stay declared because React's JSX types ask for them. A Component may now declare methods of its own by those names.
+
+- [#1118](https://github.com/gabeklein/expressive/pull/1118) [`e6e6b37`](https://github.com/gabeklein/expressive/commit/e6e6b370cd5e6a36165b6a8a8fc4b34ae151e9c0) A Component field named `refs` keeps its value - `refs = ref(this)` works as it does on a Model. React wrote an empty object over it when the component mounted.
+
+- [#1117](https://github.com/gabeklein/expressive/pull/1117) [`4e43ba1`](https://github.com/gabeklein/expressive/commit/4e43ba1cbb153b7879bd862abc5188dcc35ed327) A streamed server render keeps its instances until the request is done. Garbage collection could destroy a provider while content beneath it was still loading, which failed the request with `Could not find … in context`.
+
+  Teardowns on the server need `Context.get(root).pop()`. Without it a request's instances are freed with it, and their teardowns may never run.
+
+- [#1120](https://github.com/gabeklein/expressive/pull/1120) [`e66cd75`](https://github.com/gabeklein/expressive/commit/e66cd75c26cbe080a5a61b14781d4f3d9ea359c2) A `_rule` on a component inside a library slot applies - `<Dialog.Content _panel>` in Radix's `Dialog.Portal`. It threw `Failed to set an indexed property [0] on 'CSSStyleDeclaration'`, as the slot merges the `style` it finds there.
+
+- [#1058](https://github.com/gabeklein/expressive/pull/1058) [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed) Fix a Component rendering over and over, thousands of times a second, when it receives new props while content in the same Suspense boundary or transition is loading. It hit React 19, and transitions on React 18. An update caused by new props now waits until the render which passed them commits. Any other update to the Component still renders at once, and shows the new props too.
+
+- [#1142](https://github.com/gabeklein/expressive/pull/1142) [`2b9df30`](https://github.com/gabeklein/expressive/commit/2b9df3032e3072bdea952697589d5919079ab9d4) A `style()` rule the browser can't parse is skipped, as in a stylesheet, where it threw out of render. That covers another browser's vendor selectors, such as `'::-moz-range-thumb'` in Chrome. One without a vendor prefix, likely a typo, warns in the console.
+
+- [#1071](https://github.com/gabeklein/expressive/pull/1071) [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf) A component reading only a computed value that makes a new object no longer re-renders without end while something beside it is suspended.
+
+  `@expressive/mvc/host` exports `cause` for adapters: `cause(by, work)` names what caused the updates `work` queues, and `cause()` reads it.
+
+- [#1088](https://github.com/gabeklein/expressive/pull/1088) [`58e40fc`](https://github.com/gabeklein/expressive/commit/58e40fcf5f1433fa83b976ab44b51bbf76d283f2) `style()` says so when the page's Content-Security-Policy blocks its stylesheet, rather than failing with `Cannot read properties of null (reading 'insertRule')`.
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`e6fbf95`](https://github.com/gabeklein/expressive/commit/e6fbf95366b88280e6a0fb8e3ec5805f54c3ee5e), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`874d597`](https://github.com/gabeklein/expressive/commit/874d597ee4c079b74fd9331d42dd81b07c344bc3), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`e0987c2`](https://github.com/gabeklein/expressive/commit/e0987c2c06fc282fc7eab3d3d6746c9311db518e), [`2b9df30`](https://github.com/gabeklein/expressive/commit/2b9df3032e3072bdea952697589d5919079ab9d4), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`e1c36c8`](https://github.com/gabeklein/expressive/commit/e1c36c852552dba5e43c654ce59ec823b44e1140), [`58e40fc`](https://github.com/gabeklein/expressive/commit/58e40fcf5f1433fa83b976ab44b51bbf76d283f2), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+  - @expressive/jsx@0.3.1
+
 ## 0.97.0
 
 ### Minor Changes

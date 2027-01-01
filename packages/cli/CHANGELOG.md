@@ -1,5 +1,17 @@
 # @expressive/cli
 
+## 0.5.1
+
+### Patch Changes
+
+- [#1112](https://github.com/gabeklein/expressive/pull/1112) [`12f1495`](https://github.com/gabeklein/expressive/commit/12f14958ebc0581518c6bce00c550976e53e9e96) `expressive dev build` exits when a page's module starts a timer as it loads, or a failed build leaves something running. It printed "Prerendered" and hung, stalling a CI deploy. What still runs gets five seconds to finish, then a line on stderr says it was cut off; a build that leaves nothing running exits at once, as before. A build that Vite's `build.watch` keeps going is left alone, and `runBuild` never ends its caller's process.
+
+- [#1100](https://github.com/gabeklein/expressive/pull/1100) [`686f76b`](https://github.com/gabeklein/expressive/commit/686f76b938142911c339c18552655812bde4c1de) An unknown command in a shared bin names the packages that failed to load, as one may provide it. Before, `acme serve` said only that `serve` is unknown when `@acme/site`, which names itself `serve`, threw on import.
+
+- [#1113](https://github.com/gabeklein/expressive/pull/1113) [`9c91422`](https://github.com/gabeklein/expressive/commit/9c91422f22a8e49555395b939f60e7749d7bb12e) `expressive dev` starts in a project whose parent folder has other `@expressive` packages. It refused, as `"expressive dev" is a different class in each of @expressive/dev, @expressive/web`. Where packages disagree on a command, the one in the `node_modules` nearest the working directory now runs - also over the package whose `expressive` was started. Two that disagree in the same `node_modules` still fail.
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+
 ## 0.5.0
 
 ### Minor Changes

@@ -1,5 +1,70 @@
 # @expressive/postgres
 
+## 0.20.0
+
+### Minor Changes
+
+- [#1098](https://github.com/gabeklein/expressive/pull/1098) [`e4b7981`](https://github.com/gabeklein/expressive/commit/e4b7981feaccedaf85fa46ab2909b8e4edfd4155) A `bigint` number past `Number.MAX_SAFE_INTEGER` either way throws `Value ... out of range for bigint.` before it reaches the database, in a write or a filter. JavaScript can't hold it exactly, and under Node a SQLite row holding one could no longer be read. Keep larger ids as `str`.
+
+  On SQLite an integer past that limit throws for `numeric` and `decimal` too. `sync(true, true)` refuses to convert a column to `bigint`, or on SQLite to any integer, `numeric` or `decimal`, while a value is past it.
+
+- [#1129](https://github.com/gabeklein/expressive/pull/1129) [`e1132c3`](https://github.com/gabeklein/expressive/commit/e1132c31e03cd06104aeb9ff50585e5997be5c14) A session given a client ends once its function settles, and a statement begun in it after that throws.
+
+  Such work kept the client. Where a pool had lent it to another request by then, it read that request's rows, or every row between requests. Await everything inside the session, keep it open until handed-over work settles, or run that work in its own: `db.session(work, client)`. A transaction still open as the session ends rolls back before `session` resolves; a statement already sent finishes. Sessions without a client are unchanged.
+
+- [#1075](https://github.com/gabeklein/expressive/pull/1075) [`de5bea3`](https://github.com/gabeklein/expressive/commit/de5bea35e2792011e612afa5741af6c46d8ff83c) Security: `one()` throws when its filter holds `undefined`, on a class, a list and a page, a list's own filter and a relation's fields included. It dropped the condition, so `User.one({ email: undefined })` gave the newest user - someone else's account, in a sign-in or password reset.
+
+  Leave out a condition which doesn't apply. `where`, `query` and `count` still drop `undefined`.
+
+- [#1086](https://github.com/gabeklein/expressive/pull/1086) [`7013aa5`](https://github.com/gabeklein/expressive/commit/7013aa5186e7f209318550d91b25973e219c4ce4) A client's delete of a row others still refer to is refused with the code `referenced` instead of `failed`, so a page can say why. It covers `Remote` and entity classes imported from a server module, on SQLite and Postgres.
+
+  For an imported class this is a refusal like `denied`, answered without a server error, so it no longer appears in the server's log.
+
+- [#1103](https://github.com/gabeklein/expressive/pull/1103) [`85bd618`](https://github.com/gabeklein/expressive/commit/85bd618dc31b847029b5c6ebaf75f9770b6fd7ce) A delete of a row others still refer to rejects with the same `code`, `referenced`, on the server as on a page - by id, filter, entity or `Query`, on SQLite and Postgres. The driver's error, which it used to throw, is now its `cause`: code matching `23503` or `FOREIGN KEY constraint failed` on a delete should check `code` instead.
+
+- [#1053](https://github.com/gabeklein/expressive/pull/1053) [`fd5a9aa`](https://github.com/gabeklein/expressive/commit/fd5a9aa9b321821ebb832d3bd9d18a02cd8f87e7) A client's update or delete of a row outside the class's `write` filter is refused as `denied`, and its entity keeps its values and stays alive. Before, the row was left unchanged but the write resolved, so the entity showed the edit or was destroyed. Under a filter, an id with no row gets the same refusal, so a caller can't tell a row it may not write from one that doesn't exist - a repeated delete under a filter now rejects too.
+
+- [#1070](https://github.com/gabeklein/expressive/pull/1070) [`b4b5571`](https://github.com/gabeklein/expressive/commit/b4b5571babc77e5d24922b3b7c896cb30ddc715b) A `read` or `write` rule may return a list of filters, allowing the rows any of them matches: `[{ owner: user }, { shared: true }]`. `true` in a list allows every row, and falsy entries are skipped. An update must leave the row inside the rule.
+
+  Breaking for drivers: `Connection.select` may get `["", "OR", lists]`, matching rows that match all of any one list, and `joins` may hold a group of conditions. A driver that ignores an op it doesn't know would return rows outside the rule - throw instead.
+
+- [#1068](https://github.com/gabeklein/expressive/pull/1068) [`3eb282b`](https://github.com/gabeklein/expressive/commit/3eb282b0738bced6c582601d59801a54f5c181ae) `Type.insert` on a page resolves the stored row, frozen, as its type says and a server does - it used to resolve an entity, whose relations read as entities where the type gave an id. For the entity, insert through a list: `Note.where({ owner }).insert({ text })`.
+
+  A page's writes and filters take a row as a relation, as a server does: `Note.insert({ author: await Author.insert({ name }) })`.
+
+- [#1095](https://github.com/gabeklein/expressive/pull/1095) [`e9cb07e`](https://github.com/gabeklein/expressive/commit/e9cb07eb781eac4ce6f8b9681afe7c7d202db5af) `sync(true, true)` refuses to convert a column while a value would lose something, reporting how many rows - it truncated text to a shorter `varchar`, rounded numbers and dropped a timestamp's time, and reported success. A value Postgres can't cast is reported with the column. `timestamp` and `timestamptz` convert in UTC, as fields read them, rather than in the session's time zone; no other type gains or loses one. A `real` or `double` converts by its shortest decimal, so `0.1` stays `0.1`.
+
+- [#1138](https://github.com/gabeklein/expressive/pull/1138) [`bef6b9b`](https://github.com/gabeklein/expressive/commit/bef6b9b79864ecce9599ca926c51e1ee167c774a) An entity whose class name ends in `$` and a number, as a bundler leaves on a clash, throws instead of using a table of that name. Give it `static table`, or bind it by key: `Connection.new({ Event })`. An earlier build may have left rows in a table such as `event$1` - move them to the one you name. A class with no name, such as `export default class extends Type`, throws too.
+
+  On SQLite and Postgres, `sync` refuses table `event` while one such as `event$1` exists. Move its rows and drop it, rename it, or bind the class it belongs to.
+
+- [#1057](https://github.com/gabeklein/expressive/pull/1057) [`19ed0c3`](https://github.com/gabeklein/expressive/commit/19ed0c370536dcc21506eb12ffd4c034c5a3e2f4) `sync` adds `unique` to a column that already exists, where it was ignored. Repeated values are reported with the count of extra rows and nothing changes, `force` included - awaiting that connection throws until they are resolved. It throws too where a partial index alone makes the column unique - remove `unique` from the field to keep that rule, or create a full unique index - and where Postgres can't hold the constraint - a foreign table, or one partitioned by another column. `sync(false)` throws for a missing `unique`.
+
+### Patch Changes
+
+- [#1094](https://github.com/gabeklein/expressive/pull/1094) [`62b9c18`](https://github.com/gabeklein/expressive/commit/62b9c18bb6ad154be95a7f96f43318ae76fe7f9c) Prepare connections and `Type.on` hooks for a dev server which replaces them on an edit: a replaced connection frees its classes and closes its handle, an open transaction on it fails and rolls back, rows of `Memory`, in-memory SQLite and in-memory PGlite pass to the one taking its place, and hooks registered by a module can be removed when it runs again.
+
+- [#1050](https://github.com/gabeklein/expressive/pull/1050) [`8246fc6`](https://github.com/gabeklein/expressive/commit/8246fc676586b8d5a96120f20125135befb3dfb8) A page's update, delete or upsert held to a `write` rule's filter carries the filter in the write itself. Before, the row was checked first and written by id after, so one that left the rule in between - given to another owner, say - was still written. It is now left alone, and the write refused as `denied`.
+
+  A driver without `prepare` refuses such a write as `failed`.
+
+- [#1128](https://github.com/gabeklein/expressive/pull/1128) [`c3503d6`](https://github.com/gabeklein/expressive/commit/c3503d66f1fad89969b49c2daf332bc94e558baa) A query runs in the transaction and session it was made in.
+
+  - `db.session(() => User.query(), client)` ran on the connection's own client instead of `client`. It did wherever `fn` returned a query rather than awaiting it.
+  - On Bun, a transaction hung for good at `count()`, or where its async function returned a query after awaiting something else.
+  - A query made in a session with a client, and first awaited after it ended, throws. It ran on the connection's own client.
+
+- [#1055](https://github.com/gabeklein/expressive/pull/1055) [`58b5eb1`](https://github.com/gabeklein/expressive/commit/58b5eb1ffc1c5e0d87b40d6d57fa0fb332843635) `raw.list([])` works against a column of any type on Postgres - `IN` matches nothing and `NOT IN` everything. It failed on all but text.
+
+- [#1065](https://github.com/gabeklein/expressive/pull/1065) [`602175b`](https://github.com/gabeklein/expressive/commit/602175b460b4f2b9474cb2134c11e97d08e603a5) `sync` adds a missing `unique` column on SQLite, where it was reported as impossible. One with a `fallback` is still reported, as on Postgres - every existing row would share it. `sync(true, true)` reports `unique` values on Postgres, and `id` values on both, that repeat once their column's type is converted, where it failed with the raw constraint error.
+
+  Where two classes share a table on SQLite, a column both declare is added once, and a forced rebuild for one no longer drops a column the other adds - unless both need a rebuild.
+
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`e4b7981`](https://github.com/gabeklein/expressive/commit/e4b7981feaccedaf85fa46ab2909b8e4edfd4155), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`62b9c18`](https://github.com/gabeklein/expressive/commit/62b9c18bb6ad154be95a7f96f43318ae76fe7f9c), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`e1132c3`](https://github.com/gabeklein/expressive/commit/e1132c31e03cd06104aeb9ff50585e5997be5c14), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`30d548a`](https://github.com/gabeklein/expressive/commit/30d548a7bb8a60d8c2e5829e3245edd64d0051ab), [`58b5eb1`](https://github.com/gabeklein/expressive/commit/58b5eb1ffc1c5e0d87b40d6d57fa0fb332843635), [`8246fc6`](https://github.com/gabeklein/expressive/commit/8246fc676586b8d5a96120f20125135befb3dfb8), [`de5bea3`](https://github.com/gabeklein/expressive/commit/de5bea35e2792011e612afa5741af6c46d8ff83c), [`9eb1a57`](https://github.com/gabeklein/expressive/commit/9eb1a5760c5085d49e08394fd6e8ed167a170e75), [`0539e1f`](https://github.com/gabeklein/expressive/commit/0539e1f68ad9446f2256d020bd5cc42d5247a3b4), [`7013aa5`](https://github.com/gabeklein/expressive/commit/7013aa5186e7f209318550d91b25973e219c4ce4), [`85bd618`](https://github.com/gabeklein/expressive/commit/85bd618dc31b847029b5c6ebaf75f9770b6fd7ce), [`fd5a9aa`](https://github.com/gabeklein/expressive/commit/fd5a9aa9b321821ebb832d3bd9d18a02cd8f87e7), [`b4b5571`](https://github.com/gabeklein/expressive/commit/b4b5571babc77e5d24922b3b7c896cb30ddc715b), [`3eb282b`](https://github.com/gabeklein/expressive/commit/3eb282b0738bced6c582601d59801a54f5c181ae), [`c3503d6`](https://github.com/gabeklein/expressive/commit/c3503d66f1fad89969b49c2daf332bc94e558baa), [`bef6b9b`](https://github.com/gabeklein/expressive/commit/bef6b9b79864ecce9599ca926c51e1ee167c774a), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`36b08dc`](https://github.com/gabeklein/expressive/commit/36b08dcaf23cc9fbae665474dffcd51056d70d68), [`bef6b9b`](https://github.com/gabeklein/expressive/commit/bef6b9b79864ecce9599ca926c51e1ee167c774a), [`58b5eb1`](https://github.com/gabeklein/expressive/commit/58b5eb1ffc1c5e0d87b40d6d57fa0fb332843635), [`74ee862`](https://github.com/gabeklein/expressive/commit/74ee8625fe2f9bc4fdcdebf0e5c5f95b608ec396), [`1eaf561`](https://github.com/gabeklein/expressive/commit/1eaf56107ecb73dbdece4692e5d318473daf8336), [`9af72c6`](https://github.com/gabeklein/expressive/commit/9af72c695e50c2f619afee7ccc4909031d061c75), [`19ed0c3`](https://github.com/gabeklein/expressive/commit/19ed0c370536dcc21506eb12ffd4c034c5a3e2f4), [`602175b`](https://github.com/gabeklein/expressive/commit/602175b460b4f2b9474cb2134c11e97d08e603a5), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+  - @expressive/orm@0.32.0
+  - @expressive/sql@0.23.0
+
 ## 0.19.0
 
 ### Minor Changes

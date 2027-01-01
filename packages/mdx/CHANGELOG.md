@@ -1,5 +1,24 @@
 # @expressive/mdx
 
+## 0.2.1
+
+### Patch Changes
+
+- [#1081](https://github.com/gabeklein/expressive/pull/1081) [`aec7eda`](https://github.com/gabeklein/expressive/commit/aec7eda902ff37f100af1127dd0b90e6fec5d0cd) Installing no longer brings in a `toml` package with known vulnerabilities, which `npm audit` listed as three high advisories.
+
+- [#1132](https://github.com/gabeklein/expressive/pull/1132) [`4dcb3e7`](https://github.com/gabeklein/expressive/commit/4dcb3e7a2d894e1f745618efa4e4a21d74518bc4) `NavLinks` puts each entry in an `<li>`, with the pages below it in the same one. Links sat straight in the `<ul>`, and a nested `<ul>` did too, which is invalid HTML.
+
+  `Item` now gets the list of pages below it as `children`, as `Group` does. **Breaking**
+
+  - An `Item` override renders `children`, or the pages below a page are hidden.
+  - An `Item` or `Group` override puts its content in an `<li>` itself, as before, if its `List` is a `<ul>`.
+  - A `List` override which is no list, such as a `<nav>`, overrides `Item` and `Group` too, without `<li>`.
+  - CSS for `ul > a` or `ul > ul` no longer matches.
+
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`12f1495`](https://github.com/gabeklein/expressive/commit/12f14958ebc0581518c6bce00c550976e53e9e96), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`7592cb2`](https://github.com/gabeklein/expressive/commit/7592cb268f2e973863b83628c837dc546cfb9f76), [`589d532`](https://github.com/gabeklein/expressive/commit/589d53264d9bf6515d1cec9876dc3236d2a5fde2), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`21ad5c6`](https://github.com/gabeklein/expressive/commit/21ad5c66f977867273e02293ee48ad5fb9051218), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`97faf25`](https://github.com/gabeklein/expressive/commit/97faf25b760b86b02a3c16cc0d5910dc3ab64714), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`ec1e5bb`](https://github.com/gabeklein/expressive/commit/ec1e5bb24919ad1aa0124d51bdacd8e9f9de6d75), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`e0987c2`](https://github.com/gabeklein/expressive/commit/e0987c2c06fc282fc7eab3d3d6746c9311db518e), [`82bb2e3`](https://github.com/gabeklein/expressive/commit/82bb2e3933fa51407e306914f3e3f4263dc489d6), [`de90b83`](https://github.com/gabeklein/expressive/commit/de90b830f87f5baa5b13901ef7c343b2bf85655c), [`4dcb3e7`](https://github.com/gabeklein/expressive/commit/4dcb3e7a2d894e1f745618efa4e4a21d74518bc4), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`4fea0d0`](https://github.com/gabeklein/expressive/commit/4fea0d0d9d185d624205046221ad7f047978240a), [`30d548a`](https://github.com/gabeklein/expressive/commit/30d548a7bb8a60d8c2e5829e3245edd64d0051ab), [`13d01d5`](https://github.com/gabeklein/expressive/commit/13d01d53d33b5498948195f867a0e8fd3bc4beb4), [`a82d3ef`](https://github.com/gabeklein/expressive/commit/a82d3ef9c725019ebb49962143569c75d8cf09f5), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`9dbaafb`](https://github.com/gabeklein/expressive/commit/9dbaafbfe62101252c0c1c93551392c997471ee2), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed), [`29a7cca`](https://github.com/gabeklein/expressive/commit/29a7cca176ad361cdffce7676f70de77ab5c1814)]:
+  - @expressive/mvc@0.102.0
+  - @expressive/web@0.2.0
+
 ## 0.2.0
 
 ### Minor Changes

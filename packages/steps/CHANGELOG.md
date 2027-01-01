@@ -1,5 +1,18 @@
 # @expressive/steps
 
+## 0.1.11
+
+### Patch Changes
+
+- [#1084](https://github.com/gabeklein/expressive/pull/1084) [`b8a8a58`](https://github.com/gabeklein/expressive/commit/b8a8a58b00433400c1dedcd5504c0a0a5731606b) Fix `then.abort()` after `then.stop()` undoing nothing while a step settles. It now unwinds the run with status `aborted`, as does a cleanup calling `then.abort()` when the instance is destroyed. `then.stop()` after `then.abort()` no longer turns the rejection into a `Steps.Stopped`, and a second `stop()` or `abort()` no longer replaces the first one's reason.
+
+- [#1083](https://github.com/gabeklein/expressive/pull/1083) [`3a1103f`](https://github.com/gabeklein/expressive/commit/3a1103f42cb07a563b02252333cf44af3e4a19ba) Fix undoing a step discarding what a parallel step wrote to the same plain field. A caught branch, a failing step or a lost race now takes back its own writes only, and a sibling undone later no longer brings back a value already taken back. A lost race also takes back its changes to a `has` or `map` the winner changed since.
+
+  A field an `abort`, `reset` or `close` handler wrote now keeps that value through any later undo, including `then.restore()` and the undo of a step whose `close` already ran.
+
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+
 ## 0.1.10
 
 ### Patch Changes
