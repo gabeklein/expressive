@@ -32,11 +32,15 @@ it("will leave any other rejection to the app's listener, else to the runtime", 
 
   count.mockReturnValue(1);
   unhandled(plain);
-  expect(reject.mock.calls).toEqual([[plain]]);
+  unhandled(plain);
+  expect(process.listeners("unhandledRejection")).toContain(unhandled);
+
+  await null;
+  expect(reject.mock.calls).toEqual([[plain], [plain]]);
   expect(process.listeners("unhandledRejection")).not.toContain(unhandled);
 
   await new Promise(resolve => setImmediate(resolve));
-  expect(process.listeners("unhandledRejection")).toContain(unhandled);
+  expect(process.listeners("unhandledRejection").filter(one => one === unhandled)).toHaveLength(1);
 });
 
 it("will listen once in a process", () => {

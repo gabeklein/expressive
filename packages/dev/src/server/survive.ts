@@ -18,8 +18,10 @@ export function unhandled(reason: unknown) {
   if (refused) return console.error(`Refused a ${refused} nobody awaits:`, reason);
   if (process.listenerCount("unhandledRejection") > 1) return;
 
-  // Rejected again with no listener, it gets the runtime's own treatment, flags included.
-  process.off("unhandledRejection", unhandled);
-  void Promise.reject(reason);
-  setImmediate(() => process.on("unhandledRejection", unhandled));
+  // Rejected again with no listener, it gets the runtime's own treatment, flags included - once those rejected beside it were heard.
+  queueMicrotask(() => {
+    process.off("unhandledRejection", unhandled);
+    void Promise.reject(reason);
+    setImmediate(() => process.off("unhandledRejection", unhandled).on("unhandledRejection", unhandled));
+  });
 }
