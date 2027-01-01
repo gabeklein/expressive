@@ -157,6 +157,43 @@ it('will render an anonymous group transparently', async () => {
   expect(links(view)).toEqual(['/a', '/b']);
 });
 
+it('will keep every entry of a list in an li, with what is below it', async () => {
+  const view = await renderAct(
+    <Route as={Page}>
+      <Route to="a" as={Page}>
+        <Route to="b" />
+      </Route>
+      <Route to="docs">
+        <Route to="c" />
+      </Route>
+    </Route>
+  );
+
+  expect(view.container.querySelector('ul')!.innerHTML.replace(/ [\w-]+="[^"]*"|<!--.*?-->/g, '')).toBe(
+    '<li><a>/a</a><ul><li><a>/a/b</a></li></ul></li><li><ul><li><a>/docs/c</a></li></ul></li>'
+  );
+});
+
+it('will give an overridden Item the list of pages below it', async () => {
+  class Nav extends NavLinks {
+    Item({ path, children }: { path: string; children?: Component.Node }) {
+      return <li data-nested={!!children}>{path}{children}</li>;
+    }
+  }
+
+  const view = await renderAct(
+    <Route as={page(Nav)}>
+      <Route to="a" as={Page}>
+        <Route to="b" />
+      </Route>
+    </Route>
+  );
+  const [a, b] = view.container.querySelectorAll('li');
+
+  expect([a.dataset.nested, b.dataset.nested]).toEqual(['true', 'false']);
+  expect(a.contains(b)).toBe(true);
+});
+
 it('will group, not link, a scope whose class is marked as only hosting its routes', async () => {
   class Host extends Route {
     render() {
@@ -557,8 +594,8 @@ it('will list a section once when its page is a Route subclass', async () => {
   }
 
   class Nav extends NavLinks {
-    Item({ path, label, meta }: { path: string; label?: string; meta?: Record<string, any> }) {
-      return <a href={path}>{`${label} ${meta?.icon};`}</a>;
+    Item({ path, label, meta, children }: Parameters<NavLinks['Item']>[0]) {
+      return <li><a href={path}>{`${label} ${meta?.icon};`}</a>{children}</li>;
     }
   }
 

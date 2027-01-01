@@ -46,7 +46,7 @@ export class Sidebar extends NavLinks {
     return <ul ref={this.list}>{children}</ul>;
   }
 
-  Item({ path, active, label }: Row) {
+  Item({ path, active, label, children }: Row) {
     const { route } = this;
     const section = path == route.path ? route.label : undefined;
 
@@ -60,6 +60,7 @@ export class Sidebar extends NavLinks {
           aria-current={active ? 'page' : undefined}>
           {label ?? section ?? path}
         </Link>
+        {children}
       </li>
     );
   }

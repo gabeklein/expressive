@@ -30,23 +30,30 @@ class NavLinks extends Component {
     return <ul>{props.children}</ul>;
   }
 
-  Item(props: { path: string; active: boolean; label?: string; meta?: Record<string, any> }): Component.Node {
-    const { path, active, label } = props;
+  /**
+   * Renders a page's entry, a link by default.
+   *
+   * `children` is the `List` of pages below it, if any. An override which leaves it out hides those.
+   */
+  Item(props: { path: string; active: boolean; label?: string; meta?: Record<string, any>; children?: Component.Node }): Component.Node {
+    const { path, active, label, children } = props;
     return (
-      <Link to={path} aria-current={active ? 'page' : undefined}>
-        {label ?? (path || '/')}
-      </Link>
+      <li>
+        <Link to={path} aria-current={active ? 'page' : undefined}>
+          {label ?? (path || '/')}
+        </Link>
+        {children}
+      </li>
     );
   }
 
   /**
-   * Renders an anonymous (group) node. Default is transparent - flattens by
-   * passing children through. Override to wrap a group in a heading/section
-   * (the node's `label`/`meta` describe it), turning tree structure into nav
-   * sections with no explicit navigation layer.
+   * Renders a scope with no page of its own, by default only its `children`, a `List`.
+   *
+   * Override to put a heading above it - `label` and `meta` describe the scope.
    */
   Group(props: { path: string; active: boolean; label?: string; meta?: Record<string, any>; children?: Component.Node }): Component.Node {
-    return props.children;
+    return <li>{props.children}</li>;
   }
 
   render(): Component.Node {
@@ -67,7 +74,7 @@ class NavLinks extends Component {
           const inner = listing.inner.length > 0;
 
           return (
-            <Row key={i} listing={listing} router={router} Item={Item} Group={listing.page || !inner ? undefined : Group}>
+            <Row key={i} listing={listing} router={router} Entry={listing.page || !inner ? Item : Group}>
               {listing.inner.some(shown) && this.branch(listing.inner)}
             </Row>
           );
@@ -159,8 +166,7 @@ function listing(base: string, to: string, route: Route | undefined, children: C
   };
 }
 
-type ItemType = (props: Entry & { active: boolean }) => Component.Node;
-type GroupType = (props: Entry & { active: boolean; children?: Component.Node }) => Component.Node;
+type EntryType = (props: Entry & { active: boolean; children?: Component.Node }) => Component.Node;
 
 /**
  * Per-item reactive wrapper. `router` arrives as a prop and becomes a managed
@@ -170,8 +176,7 @@ type GroupType = (props: Entry & { active: boolean; children?: Component.Node })
 class Row extends Component {
   listing?: Listing = undefined;
   router?: Router = undefined;
-  Item?: ItemType = undefined;
-  Group?: GroupType = undefined;
+  Entry?: EntryType = undefined;
 
   /** Row never suspends itself; no boundary here - a suspending custom
    * `Item` bubbles to NavLinks (or above) rather than blanking one row. */
@@ -186,18 +191,10 @@ class Row extends Component {
 
   render() {
     const { entry } = this.listing!;
-    const { Group, active } = this;
-    const Item = this.Item!;
+    const { active } = this;
+    const Entry = this.Entry!;
 
-    if (Group)
-      return <Group {...entry} active={active}>{this.props.children}</Group>;
-
-    return (
-      <>
-        <Item {...entry} active={active} />
-        {this.props.children}
-      </>
-    );
+    return <Entry {...entry} active={active}>{this.props.children}</Entry>;
   }
 }
 

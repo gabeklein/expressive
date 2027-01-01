@@ -152,7 +152,7 @@ class Posts extends NavLinks {
   Item({ path, label, meta }: Parameters<NavLinks["Item"]>[0]) {
     if (path == this.route.path) return null;
 
-    return <Link to={path}>{label} <time>{meta?.date}</time></Link>;
+    return <li><Link to={path}>{label} <time>{meta?.date}</time></Link></li>;
   }
 }
 ```
