@@ -86,7 +86,7 @@ export const style = App.use(base, {
 });
 ```
 
-They apply only to elements written by a component styled through it, below that component's base declarations and rules; a component's own `_button` merges with the pack's. A declaration outside a rule throws, except a variable default ([Variables](#variables)). Each `use()` with maps is a separate scope - one class can serve an app shell and an embeddable widget - while `use()` without maps is shared per class. Children an app passes into a library component keep the app's rules. A component rendering host elements calls `style()`, even with no map - the pack is never inferred from context.
+They apply only to elements written by a component styled through it, below that component's base declarations and rules; a component's own `_button` adds to the pack's. Of a `<button _primary>`, it outranks the pack's `_primary` on what it declares and leaves the rest to it. A declaration outside a rule throws, except a variable default ([Variables](#variables)). Each `use()` with maps is a separate scope - one class can serve an app shell and an embeddable widget - while `use()` without maps is shared per class. Children an app passes into a library component keep the app's rules. A component rendering host elements calls `style()`, even with no map - the pack is never inferred from context.
 
 ## Layers and order
 

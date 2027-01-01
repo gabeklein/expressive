@@ -459,6 +459,66 @@ describe('Style', () => {
       expect(getComputedStyle(merged).color).toBe('green');
     });
 
+    describe('refined by a component', () => {
+      const themed = Kit.use({
+        _button: { color: 'blue', borderColor: 'gray', ':disabled': { color: 'gray', borderColor: 'silver' } },
+        _primary: { color: 'white', borderColor: 'navy', ':disabled': { borderColor: 'teal' } }
+      });
+
+      function draw(rules: object, props: object = {}) {
+        const Bar = () => createElement('button', { _primary: true, ...props });
+
+        return getComputedStyle(place(createElement(themed(Bar, rules), {})).querySelector('button')!);
+      }
+
+      it('will keep other pack rules over what it leaves alone', () => {
+        const { color, borderColor, order } = draw({ _button: { order: 2 } });
+
+        expect([color, borderColor, order]).toEqual(['white', 'navy', '2']);
+      });
+
+      it('will put its own declarations over other pack rules', () => {
+        const { color, borderColor } = draw({ _button: { color: 'red' } });
+
+        expect([color, borderColor]).toEqual(['red', 'navy']);
+      });
+
+      it('will keep a condition of the pack on what it declares', () => {
+        const { color, borderColor } = draw({ _button: { color: 'red' } }, { disabled: true });
+
+        expect([color, borderColor]).toEqual(['gray', 'teal']);
+      });
+
+      it('will keep a condition of the pack under a shorthand it declares', () => {
+        const { borderColor } = draw({ _button: { border: '1px solid red' } }, { disabled: true });
+
+        expect(borderColor).toBe('silver');
+      });
+
+      it('will drop a declaration set to false', () => {
+        const { color, borderColor } = draw({ _button: { borderColor: false } }, { _primary: false });
+
+        expect([color, borderColor]).toEqual(['blue', '']);
+      });
+
+      it('will merge repeated calls and a subclass', () => {
+        class Base extends Component {
+          render() {
+            return createElement('button', { _primary: true });
+          }
+        }
+
+        class Wide extends Base {}
+
+        themed(Base, { _button: { order: 2 } }, { _button: { flexGrow: 1 } });
+        themed(Wide, { _button: { order: 3 } });
+
+        const { color, order, flexGrow } = getComputedStyle(place(createElement(Wide, {})).querySelector('button')!);
+
+        expect([color, order, flexGrow]).toEqual(['white', '3', '1']);
+      });
+    });
+
     it('will reach subclasses and subcomponents without a call of their own', () => {
       class Card extends Component {
         Title() {
