@@ -118,6 +118,22 @@ function drop(entry: Entry) {
 
 const isSeat = (guard: Seat | Gate): guard is Seat => guard.prototype instanceof Model;
 
+const isClass = (guard: Function) => /^class\b/.test(Function.prototype.toString.call(guard));
+
+/** Every copy of `@expressive/mvc` that has made a Model, each listing its own. */
+const COPIES = Symbol.for("@expressive/mvc");
+
+/** The `Model` this copy of rpc builds on - what its Vite plugin takes off that list once a reload replaces it. */
+const OWN = Symbol.for("@expressive/rpc.model");
+
+const ONE = "Install one version, as a peer dependency of any package that uses it: `npm ls @expressive/mvc` shows each.";
+
+/** Throws where another copy of mvc has made a Model - a gate or route may leave its check to one, which nothing here waits on or hears fail. */
+function single() {
+  if ((globalThis as { [COPIES]?: unknown[] })[COPIES]?.some(copy => copy !== Model))
+    throw new Error(`Refused, as more than one copy of @expressive/mvc is loaded, and rpc can't wait on a check left to another copy's Model. ${ONE}`);
+}
+
 async function settle(model: Model) {
   try {
     await model.set();
@@ -126,13 +142,15 @@ async function settle(model: Model) {
   }
 }
 
-async function settleAll(built: Model[]) {
+async function settleAll(built: Model[], gated: boolean) {
   for (let done = 0; done < built.length; ) {
     const batch = built.slice(done);
 
     done = built.length;
     await Promise.all(batch.map(settle));
   }
+
+  if (gated) single();
 }
 
 function ungate(layer: Layer, built: Model[]) {
@@ -223,6 +241,8 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
       const guard = seats[i];
 
       if (guard && !isSeat(guard)) {
+        if (isClass(guard)) throw new TypeError(`The gate ${guard.name} is a class that doesn't extend this server's Model. Where it extends one, that is from another copy of @expressive/mvc. ${ONE}`);
+
         frame.layer = enter(frame.layer, steps[i]);
         gate = { at: i + 1, fn: guard };
         break;
@@ -230,6 +250,7 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
 
       frame.layer = enter(frame.layer, steps[i], guard);
       await frame.layer.seat?.ready;
+      if (guard) single();
     }
 
     if (!gate) return join(await run());
@@ -260,6 +281,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
   const { exchange } = parent;
   const layer = newLayer(parent.layer);
   const built: Model[] = [];
+  const capture = below && gate === undefined ? undefined : built;
   const lower: Frame = { exchange, layer, params: parent.params };
   let resolve!: (reply: T) => void;
   let reject!: (error: unknown) => void;
@@ -307,7 +329,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
     headers: new Headers(),
     early: [],
     decided: false,
-    ready: () => settleAll(built),
+    ready: () => settleAll(built, !!capture),
     refuse(error) {
       return (refusing ??= (async () => {
         try {
@@ -354,7 +376,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
     },
   };
 
-  const frame: Frame = { exchange, layer, stage: st, capture: below && gate === undefined ? undefined : built };
+  const frame: Frame = { exchange, layer, stage: st, capture };
 
   const answer = async (result: unknown, handler = true): Promise<void> => {
     if (st.sending) {
@@ -381,6 +403,8 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 
   st.after = (async () => {
     try {
+      if (capture) single();
+
       const result = await store.run(frame, run);
 
       if (st.decided) {
@@ -539,6 +563,7 @@ function watch() {
 /** Route server `get()` through the call's layer. */
 export function install() {
   installed = true;
+  Object.assign(globalThis, { [OWN]: Model });
   watch();
 
   const previous = resolver((Type, compute) => {

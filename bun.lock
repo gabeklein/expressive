@@ -26,7 +26,6 @@
         "@expressive/mvc": "workspace:*",
         "@expressive/react": "workspace:*",
         "@expressive/steps": "workspace:*",
-        "@expressive/ui": "^0.14.0",
         "@expressive/url": "workspace:*",
       },
       "devDependencies": {
@@ -36,7 +35,6 @@
         "@vitejs/plugin-react": "^5.0.0",
         "react": "^19.2.4",
         "react-dom": "^19.2.4",
-        "shiki": "^4.4.1",
         "typescript": "^5.9.3",
         "vite": "^8.0.0",
       },
