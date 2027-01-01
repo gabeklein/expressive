@@ -1,0 +1,265 @@
+---
+title: Arrays & Collections
+description: Reactive arrays and objects - copy-on-write, manual dispatch, child instances, has() and map()
+---
+
+An update follows an assignment. `this.items = [...]` is one; `this.items.push(item)` is not, since the property still holds the same array.
+
+Four ways to work with a list, by how much each update should touch:
+
+| | What re-runs |
+| --- | --- |
+| [Copy-on-write](#copy-on-write) | every reader of the array |
+| [Announce a mutation](#announcing-a-mutation) | every reader of the array |
+| [`has()`](#has) | readers of the index or member which changed |
+| [`map()`](#map) | readers of the key which changed |
+
+## Copy-on-write
+
+Replace the array instead of mutating it:
+
+```ts
+class TodoList extends Model {
+  items: string[] = [];
+
+  add(text: string) {
+    this.items = [...this.items, text];
+  }
+
+  remove(index: number) {
+    this.items = this.items.filter((_, i) => i !== index);
+  }
+}
+```
+
+Every reader of `items` updates, once, at the next flush. For a short list of plain values, this is enough.
+
+## Announcing a mutation
+
+To mutate in place, say so afterwards. `set(key)` dispatches an update event for a property without changing its value:
+
+```ts
+class TodoList extends Model {
+  items: string[] = [];
+
+  add(text: string) {
+    this.items.push(text);
+    this.set('items');
+  }
+}
+```
+
+Anything which read `items` re-runs, a computed included.
+
+## has()
+
+`has()` declares a collection which tracks its own contents:
+
+```ts
+import { Model, has } from '@expressive/mvc';
+
+class Game extends Model {
+  board = has<string>(Array(9).fill(''));
+
+  play(index: number) {
+    this.board.set(index, 'X');
+  }
+}
+```
+
+The field itself is read-only. Nothing or an iterable makes an ordered **list**, addressed by index. A `Model` class or a factory makes a **pool** of members it creates and owns.
+
+### Lists
+
+`get(index)` (negative counts from the end), `get(start, end)` for a range, `get(predicate)` for the first match, `set(index, value)` to replace, `put(index, ...values)` to insert, `push` to append, `pop(index?, count?)` to remove.
+
+`get(index)` subscribes to that index alone, `size` to the length, and iterating to the length and every index visited:
+
+```ts
+const game = Game.new();
+
+game.get(($) => {
+  console.log($.board.get(0));
+});
+
+game.board.set(0, 'X'); // reruns the effect
+game.board.set(5, 'O'); // does not - the effect only read index 0
+```
+
+Inserting or removing in the middle re-runs readers of the length and of every index which shifted.
+
+### Pools
+
+When entries have fields and methods of their own, make them Models, and give `has()` the class. `add(...args)` creates a member and returns it; `has(member)` and `delete(member)` take the member itself:
+
+```ts
+class Item extends Model {
+  text = '';
+  done = false;
+
+  toggle() {
+    this.done = !this.done;
+  }
+}
+
+class TodoList extends Model {
+  todos = has(Item);
+
+  protected new() {
+    this.todos.add({ text: 'Learn Expressive' });
+  }
+
+  clearDone() {
+    for (const item of this.todos)
+      if (item.done) this.todos.delete(item);
+  }
+}
+```
+
+`add` takes what `Item.new()` takes. A pool has no initial members; add them in `new()`. A view of one item re-renders when that item changes, and the list does not. [See it running](/examples/instructions/has).
+
+> An array of Models, `items = [Item.new()]`, tracks each item the same way, but owns none of them: removing one, or destroying the list, leaves it alive. Entries made with `new Item()` in an array are never activated.
+
+With a field's name after the class, `add` takes just that value:
+
+```ts
+class Roster extends Model {
+  players = has(Player, 'id');
+
+  join(id: string) {
+    return this.players.add(id); // new Player({ id })
+  }
+}
+```
+
+`add(item)` with an existing instance holds it instead of constructing. A second pool can track members of the first this way:
+
+```ts
+class TodoList extends Model {
+  todos = has(Item);
+  selected = has(Item);
+
+  select(item: Item) {
+    this.selected.add(item);
+  }
+}
+```
+
+A factory decides what joins. Returning `undefined` or `null` adds nothing, and `add` returns the same:
+
+```ts
+class Inbox extends Model {
+  messages = has((dto: MessageDto) =>
+    dto.deleted ? undefined : new Message({ info: dto, id: dto.id })
+  );
+}
+```
+
+A member which was not active when it joined is owned: it is destroyed when deleted, cleared, or when the owner is. One already active, such as a member of another pool, is a guest and only held. A member destroyed elsewhere leaves every collection it is in, so deleting a todo also deselects it.
+
+Lists and pools both have `map(fn)`, `filter(fn)`, `any(fn)`, `all(fn)` and `get(predicate)`, tracked like iteration:
+
+```ts
+class TodoList extends Model {
+  todos = has(Item);
+
+  get remaining() {
+    return this.todos.filter((item) => !item.done).length;
+  }
+}
+```
+
+> A collection of Components renders directly - `<ul>{this.todos}</ul>` - no `map` and no keys. See [Components](/mvc/guides/components).
+
+## map()
+
+For entries addressed by a key:
+
+```ts
+import { Model, map } from '@expressive/mvc';
+
+class Form extends Model {
+  values = map<string, string>();
+}
+
+const form = Form.new();
+
+form.get(($) => {
+  console.log($.values.get('email'));
+});
+
+form.values.set('email', 'ada@example.com'); // reruns the effect
+form.values.set('name', 'Ada'); // does not - the effect only read email
+```
+
+`get(key)` and `has(key)` track that key only. `size`, `keys()` and iteration track which keys there are; iteration, `values()`, `entries()` and `forEach()` also track the values.
+
+Given a factory, `set` calls it, and stores the result under its first argument:
+
+```ts
+class Room extends Model {
+  people = map((id: string) => new Person({ id }));
+
+  join(id: string) {
+    this.people.set(id);
+    return this.people.get(id)!;
+  }
+}
+```
+
+Ownership is the same as for a pool, and replacing an entry counts as deleting it. `set` for a key which exists builds a new value; check `has(key)` first to keep the old one.
+
+### Snapshots
+
+In a snapshot, a list or a pool is a plain array and a map is a `Map`. Models inside are exported too:
+
+```ts
+class ListState extends Model {
+  list = has([1, 2, 3]);
+  keyed = map([['a', 1]]);
+}
+
+const snapshot = ListState.new().get();
+
+snapshot.list; // [1, 2, 3]
+snapshot.keyed.get('a'); // 1
+```
+
+### Plain objects inside
+
+Neither tracks inside a plain array or object:
+
+```ts
+class ListState extends Model {
+  keyed = map<string, { value: number }>();
+}
+
+const state = ListState.new();
+
+state.keyed.set('a', { value: 1 });
+state.keyed.get('a')!.value = 2; // no update
+```
+
+Replace the entry, or make it a Model, whose fields track on their own:
+
+```ts
+class Cell extends Model {
+  value = '';
+}
+
+class Sheet extends Model {
+  cells = map((id: string, value = '') => new Cell({ value }));
+}
+```
+
+## In action
+
+Tic-tac-toe, where each cell of the board is one index and a move updates one square:
+
+<Playground of="featured/tictactoe" />
+
+## Next
+
+- [Reactivity](/mvc/guides/reactivity) - how tracking and batching work underneath.
+- [Owned collections example](/examples/instructions/has) - a pool of Component members, live.
+- [API: Instructions](/mvc/api/instructions) - `set`, `get`, `ref`, `def`, and the full `has` / `map` surface.

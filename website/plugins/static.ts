@@ -47,10 +47,14 @@ async function examplesIndex() {
 async function sitemap() {
   const paths = ['/', '/examples'];
 
-  for await (const file of glob('**/*.mdx', { cwd: at('app/(docs)') }))
-    paths.push(
-      `/docs/${file.replace(/\.mdx$/, '').replace(/(^|\/)index$/, '')}`
-    );
+  /** Pages of a section, by the rules of `app/` - but `_` files are parts of others, and an example is listed below. */
+  for await (const file of glob('(*)/**/{*.mdx,(*).tsx,index.tsx}', {
+    cwd: at('app')
+  }))
+    if (!/(^|\/)_|^\(examples\)/.test(file))
+      paths.push(
+        `/${file.replace(/\.\w+$/, '').replace(/[()]/g, '').replace(/\/index$/, '')}`
+      );
 
   for await (const file of glob('**/App.tsx', { cwd: at('../examples/pages') }))
     paths.push(`/examples/${dirname(file)}`);

@@ -1,0 +1,204 @@
+/* The frame `Docs` lays out, below the site's header - its own styles can't be extended for a `Frame` it defines. */
+#docs > div {
+  --mdx-offset: 130px;
+  min-height: calc(100vh - 56px);
+}
+
+#docs > div > aside {
+  top: 56px;
+  height: calc(100vh - 56px);
+  background: none;
+  border: 0;
+}
+
+/* The brand and the button to fold the sidebar. */
+#docs > div > aside > div > div:first-child {
+  display: none;
+}
+
+/* The page's contents, over it or beside it. */
+#docs > div > main > div:last-child,
+#docs > div > div:last-child {
+  top: 56px;
+}
+
+#docs > div > div:last-child {
+  height: calc(100vh - 56px);
+}
+
+#docs article h2 {
+  top: 56px;
+}
+
+/* The display face, as on every home page. */
+#docs article h1 {
+  font: 700 2rem/1.2 Rubik, sans-serif;
+  letter-spacing: -0.025em;
+}
+
+/* As wide as the text above it. */
+#docs article h2::after {
+  inset-inline: 16px;
+  height: 1px;
+}
+
+/* The pages fade out at either end while there are more, as their scrollbar is hidden. */
+#docs > div > aside > div {
+  --head: 16px;
+  padding-top: 0;
+}
+
+#docs > div > aside nav {
+  padding: var(--head) 0 48px;
+  scroll-padding-block: 48px;
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--head),
+    #000 calc(100% - 40px),
+    transparent
+  );
+}
+
+#docs > div > aside summary {
+  border-radius: 7px;
+}
+
+#docs > div > aside summary:hover {
+  background: var(--mdx-fill);
+}
+
+/* As quiet as the pages opposite. */
+#docs > div > div:last-child {
+  scrollbar-width: none;
+}
+
+/* The bar over a page is ruled as its headings are. */
+#docs > div > main > div:last-child details::after {
+  inset-inline: 16px;
+  height: 1px;
+}
+
+/* In line with the title of the contents, on the other side. */
+@media (min-width: 1280px) {
+  #docs > div > aside > div {
+    --head: 42px;
+  }
+}
+
+/* A finger, not a mouse. */
+@media (pointer: coarse) {
+  #docs aside nav a,
+  #docs aside nav summary,
+  #docs nav[aria-label='On this page'] a {
+    padding-block: 12px;
+  }
+
+  #docs > div > main > div:last-child summary {
+    height: 44px;
+  }
+}
+
+@media (max-width: 1279px) {
+  #docs > div {
+    --mdx-offset: 120px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  #docs > div {
+    --mdx-side: 248px;
+  }
+
+  #docs > div > aside > div {
+    width: 248px;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Its button alone, at the end of the site's header. */
+  #docs > div > header {
+    position: fixed;
+    inset: 0 0 auto auto;
+    z-index: 41;
+    padding: 0 14px;
+    background: none;
+    border: 0;
+  }
+
+  #docs > div > header button {
+    margin: -12px;
+    padding: 12px;
+  }
+
+  /* A cross, while the pages are open. */
+  #docs > div > header button[aria-expanded='true'] {
+    position: relative;
+
+    svg {
+      visibility: hidden;
+    }
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset: calc(50% - 1px) 14px auto;
+      height: 2px;
+      border-radius: 1px;
+      background: currentColor;
+      rotate: 45deg;
+    }
+
+    &::after {
+      rotate: -45deg;
+    }
+  }
+
+  html:has(#docs > div > header button[aria-expanded='true']) {
+    overflow: hidden;
+  }
+
+  #docs > div > header ~ div {
+    top: 56px;
+    animation: shade 200ms ease-out;
+  }
+
+  #docs > div > aside {
+    height: calc(100dvh - 56px);
+    background: var(--mdx-paper);
+    border-inline-start: 1px solid var(--mdx-line);
+    transform: translateX(100%);
+    transition:
+      transform 200ms ease-out,
+      visibility 200ms;
+  }
+
+  #docs > div > header:has(button[aria-expanded='true']) ~ aside {
+    transform: none;
+    transition: transform 200ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #docs > div > header ~ aside {
+    transition: none !important;
+  }
+
+  #docs > div > header ~ div {
+    animation: none;
+  }
+}
+
+/* Code scrolled below the copy button fades out before it. */
+#docs article button[aria-label^='Cop'] {
+  background: var(--mdx-raised);
+  box-shadow:
+    -4px 0 4px var(--mdx-raised),
+    8px 0 0 var(--mdx-raised);
+}
+
+@keyframes shade {
+  from {
+    opacity: 0;
+  }
+}

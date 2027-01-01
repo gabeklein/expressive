@@ -43,3 +43,10 @@ a:not(article *) {
   color: color-mix(in oklab, var(--mdx-soft) 70%, transparent);
   user-select: none;
 }
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}

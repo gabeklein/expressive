@@ -86,9 +86,9 @@ style(Community, ($) => ({
     background: fade($.fill, 50),
     edge: true,
     ':hover': { background: $.fill },
-    _span: { display: 'none', $lg: { display: 'inline' } },
-    _small: { display: 'none', $lg: { display: 'inline' } },
-    $lg: { width: 'auto', padding: [0, 10] }
+    _span: { display: 'none', $xl: { display: 'inline' } },
+    _small: { display: 'none', $xl: { display: 'inline' } },
+    $xl: { width: 'auto', padding: [0, 10] }
   },
   _small: {
     padding: [2, 6],

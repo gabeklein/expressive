@@ -3,56 +3,64 @@ import { Component, ref } from '@expressive/mvc';
 
 import { fade } from '../style';
 import { Copy } from './copy';
-import { Counter } from './counter';
 import { style } from './style';
 
-const version = __VERSIONS__['@expressive/web'];
+const GLOW = 'var(--glow, var(--purple))';
 
-export function Hero() {
+interface Props {
+  kicker: string;
+  /** Shown on lines of its own. */
+  title: Component.Node;
+  about: string;
+  /** What installs it. */
+  install: string;
+  /** What installing it does. */
+  label?: string;
+  links: Component.Node;
+  note?: Component.Node;
+  facts: string;
+  /** Smaller, for a page below the site's own. */
+  brief?: boolean;
+  /** Beside the pitch. */
+  children?: Component.Node;
+}
+
+/** What a home page opens with. */
+export function Hero({
+  kicker,
+  title,
+  about,
+  install,
+  label = 'Add to your app',
+  links,
+  note,
+  facts,
+  brief,
+  children
+}: Props) {
   return (
-    <section id="hero">
+    <section id="hero" _brief={brief}>
       <Aurora />
       <div _grid>
         <div _pitch>
           <h1>
-            <span _kicker>The full stack, made of classes</span>
-            <span _title>
-              Structure without
-              <br />
-              all the baggage.
-            </span>
+            <span _kicker>{kicker}</span>
+            <span _title>{title}</span>
           </h1>
-          <p>
-            Expressive is a framework for whole apps. Pages, routes, data and
-            jobs are all one kind of class, so there is less to install, less to
-            wire together, and less code in every feature.
-          </p>
+          <p>{about}</p>
         </div>
-        <div _demo>
-          <Counter />
-        </div>
+        <div _demo>{children}</div>
         <div>
-          <div _links>
-            <Start />
-          </div>
+          <div _links>{links}</div>
           <div _commands>
-            <Copy
-              label="Start an app"
-              command="npm install @expressive/web @expressive/mvc"
-            />
+            <Copy label={label} command={install} />
             <Copy
               label="Ask your agent"
               command="npx skills add gabeklein/expressive"
             />
           </div>
-          <p _note>
-            Already have a React app?{' '}
-            <a href="#react">Bring just the classes.</a>
-          </p>
-          <p _facts>
-            {__TESTS__.toLocaleString('en-US')} tests · 100% coverage · v{version} ·
-            MIT
-          </p>
+          {note && <p _note>{note}</p>}
+          <p _facts>{facts}</p>
         </div>
       </div>
     </section>
@@ -106,6 +114,11 @@ style(Hero, ($) => ({
     $lg: { lineHeight: 1.05 }
   },
   _demo: { minWidth: 0, $lg: { gridArea: '1 / 2 / span 2' } },
+  _brief: {
+    $lg: { minHeight: 0 },
+    _grid: { $lg: { padding: [72, 0] } },
+    _title: { fontSize: 'clamp(1.75rem, 8.5vw, 2.5rem)' }
+  },
   _links: {
     display: 'flex',
     flexWrap: 'wrap',
@@ -141,17 +154,29 @@ style(Hero, ($) => ({
 }));
 
 /** Where to go first - `last` on the page, larger and without the examples. */
-export function Start({ last }: { last?: boolean }) {
+export function Start({
+  start = '/mvc/getting-started',
+  docs = '/mvc/introduction',
+  examples = '/examples',
+  last
+}: {
+  start?: string;
+  docs?: string;
+  examples?: string;
+  last?: boolean;
+}) {
   return (
     <>
-      <Link _link _main _large={last} to="/docs/getting-started">
+      <Link _link _main _large={last} to={start}>
         Get Started
       </Link>
-      <Link _link _large={last} to="/docs">
-        View Docs
-      </Link>
-      {!last && (
-        <Link _link to="/examples">
+      {docs && (
+        <Link _link _large={last} to={docs}>
+          View Docs
+        </Link>
+      )}
+      {examples && !last && (
+        <Link _link to={examples}>
           See Examples
         </Link>
       )}
@@ -235,14 +260,14 @@ style(Aurora, ($) => ({
     left: -160,
     width: 576,
     height: 576,
-    background: fade($.purple, 20)
+    background: fade(GLOW, 20)
   },
   _second: {
     top: 64,
     right: -160,
     width: 672,
     height: 672,
-    background: fade($.purple, 10),
+    background: fade(GLOW, 10),
     animationDelay: -9000
   },
   _third: {
@@ -250,7 +275,7 @@ style(Aurora, ($) => ({
     left: '33%',
     width: 512,
     height: 512,
-    background: fade($.purple, 15),
+    background: fade(GLOW, 15),
     animationDelay: -17000
   }
 }));

@@ -8,11 +8,14 @@ import { Benefits } from './benefits';
 import { Comparison } from './comparison';
 import { Complicated } from './complicated';
 import { Context } from './context';
+import { Counter } from './counter';
 import { Footer } from './footer';
-import { Hero } from './hero';
+import { Hero, Start } from './hero';
 import { Product } from './product';
 import { Vibe } from './vibe';
 import { Viewed } from './viewed';
+
+const version = __VERSIONS__['@expressive/web'];
 
 const TITLE = 'Expressive - The full stack, made of classes';
 const ORIGIN = 'https://expressive.dev';
@@ -62,7 +65,28 @@ export default function Home() {
       <script type="application/ld+json" innerHTML={JSON.stringify(SCHEMA)} />
       <Background />
       <main>
-        <Hero />
+        <Hero
+          kicker="The full stack, made of classes"
+          title={
+            <>
+              Structure without
+              <br />
+              all the baggage.
+            </>
+          }
+          about="Expressive is a framework for whole apps. Pages, routes, data and jobs are all one kind of class, so there is less to install, less to wire together, and less code in every feature."
+          label="Start an app"
+          install="npm install @expressive/web @expressive/mvc"
+          links={<Start />}
+          note={
+            <>
+              Already have a React app?{' '}
+              <a href="#react">Bring just the classes.</a>
+            </>
+          }
+          facts={`${__TESTS__.toLocaleString('en-US')} tests · 100% coverage · v${version} · MIT`}>
+          <Counter />
+        </Hero>
         <Batteries />
         <Complicated />
         <Product />

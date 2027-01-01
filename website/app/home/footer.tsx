@@ -4,16 +4,22 @@ import { Community } from '../community';
 import { Logo } from '../logo';
 import { style } from './style';
 
-export function Footer() {
+export function Footer({
+  name = 'Expressive MVC',
+  docs = '/mvc/introduction'
+}: {
+  name?: string;
+  docs?: string;
+}) {
   return (
     <footer>
       <div _inner>
         <div _name>
           <Logo size={24} />
-          Expressive · MIT © 2026 Gabe Klein
+          {name} · MIT © 2026 Gabe Klein
         </div>
         <nav>
-          <Link _link to="/docs">
+          <Link _link to={docs}>
             Docs
           </Link>
           <Link _link to="/examples">

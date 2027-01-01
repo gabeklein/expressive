@@ -4,20 +4,17 @@ import { Model, get, type Component } from '@expressive/mvc';
 import { Stats } from './community';
 import { Header } from './header';
 import { NotFound } from './not-found';
+import { framing, trim } from './sections';
 import './theme.css';
 
 const Home = () => import('./home');
-
-/** Without the slash a static host adds to a folder. */
-const trim = (path: string) => path.replace(/(.)\/$/, '$1');
-const inDocs = (path: string) => /^\/docs(\/|$)/.test(path);
 
 /** Names an entry of the browser's history, where it has the Navigation API. */
 const entry = () =>
   (window as { navigation?: { currentEntry?: { key: string } } }).navigation
     ?.currentEntry?.key;
 
-/** Puts a page at the top, or on Back where it was left. The docs do so between their own pages. */
+/** Puts a page at the top, or on Back where it was left. A section does so between its own docs. */
 class Scroll extends Model {
   site = get(Site);
 
@@ -58,7 +55,7 @@ class Scroll extends Model {
         const back = traveled ? left.get(entry()) : undefined;
         shown = trim(path);
 
-        const within = inDocs(last) && inDocs(shown);
+        const within = framing(last) && framing(last) == framing(shown);
 
         if (last && last != shown && !within && !hash) place(back ?? 0);
 
@@ -76,11 +73,29 @@ export default class Site extends Route {
     const { path } = this.router;
 
     return (
-      <>
-        <link rel="canonical" href={`https://expressive.dev${trim(path)}`} />
-        {!inDocs(path) && <Header />}
-        {children}
-      </>
+      <html lang="en">
+        <head>
+          <title>Expressive MVC</title>
+          <link rel="canonical" href={`https://expressive.dev${trim(path)}`} />
+          <link rel="icon" href="/favicon.ico" sizes="48x48 32x32 16x16" />
+          <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+          <link rel="apple-touch-icon" href="/brand/icon-touch.png" />
+          <link rel="preconnect" href="https://fonts.googleapis.com" />
+          <link
+            rel="preconnect"
+            href="https://fonts.gstatic.com"
+            crossOrigin="anonymous"
+          />
+          <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Nunito:wght@700&family=Rubik:wght@600;700&display=swap"
+          />
+        </head>
+        <body>
+          <Header />
+          {children}
+        </body>
+      </html>
     );
   }
 

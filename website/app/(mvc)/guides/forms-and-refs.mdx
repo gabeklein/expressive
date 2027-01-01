@@ -1,0 +1,426 @@
+---
+title: Forms and Refs
+description: Validation, debouncing, touched and dirty state, and DOM handles
+---
+
+A form is a class with a field for each input and a getter for each rule. Two instructions help: `set` with a callback, to check a value as it is assigned, and `ref`, to hold a DOM element. There is no schema resolver and no field registration: for those, keep a form library.
+
+## The set callback
+
+`set(initial, callback)` creates a writable property whose callback runs when it is assigned a different value.
+
+```tsx
+class LoginForm extends Model {
+  email = set('', (value) => {
+    if (value.length > 120) throw false; // reject
+  });
+}
+```
+
+### Callback behaviors
+
+| Action                  | Effect                                                              |
+| ----------------------- | ------------------------------------------------------------------- |
+| `throw false`           | Reject the update. Value does not change. No event fires.           |
+| `throw true`            | Accept the update silently. Value changes, but no event is emitted. |
+| Return a function       | Called after the callback has run for the next accepted value, and with `null` when the instance is destroyed. |
+| Throw a regular `Error` | Rethrows to the caller.                                             |
+| Return `void`           | Accept normally.                                                    |
+
+> It is `throw false`, not `return false`. Any other returned value is ignored.
+
+## Validation
+
+A callback **refuses** a value, so the field never holds it. A getter **says whether the value is acceptable**, and can say why.
+
+```tsx
+class SignupForm extends Model {
+  // Reject: a hard cap that should never be stored.
+  name = set('', (value) => {
+    if (value.length > 50) throw false;
+  });
+
+  email = '';
+  password = '';
+
+  get emailError() {
+    if (!this.email) return;
+    return /^.+@.+\..+$/.test(this.email) ? undefined : 'Enter a valid email.';
+  }
+
+  get passwordError() {
+    if (!this.password) return;
+    return this.password.length >= 8 ? undefined : 'At least 8 characters.';
+  }
+
+  get valid() {
+    return (
+      this.name.length > 0 &&
+      Boolean(this.email) && !this.emailError &&
+      Boolean(this.password) && !this.passwordError
+    );
+  }
+
+  submit() {
+    const { name, email, password } = this;
+
+    if (this.valid) createAccount({ name, email, password });
+  }
+}
+```
+
+Each getter follows the fields it reads. `this.get()` would return every field at once, but the getters come with it, and on a `Component` so do `props` and `fallback`. So name what you send.
+
+> **Don't validate user input by rejecting it.** `throw false` discards the write, so a half-typed value never lands. `if (!value.includes('@')) throw false` makes the field impossible to type into - the first keystroke is rejected, so it can never reach a value containing `@`. Reject only what should never be stored at all; express "is this acceptable yet" as a getter, which also gives you somewhere to put the message.
+
+## Debouncing
+
+Declare an effect that reads the field. It runs again when the field changes, and what it returns runs first, to cancel the last one:
+
+```tsx
+class Search extends Model {
+  query = '';
+  results: string[] = [];
+
+  protected new() {
+    this.get(({ query }) => {
+      if (!query) return;
+
+      const abort = new AbortController();
+      const timer = setTimeout(() => this.search(query, abort.signal), 300);
+
+      return () => {
+        clearTimeout(timer);
+        abort.abort();
+      };
+    });
+  }
+
+  async search(query: string, signal: AbortSignal) {
+    const url = `/api/search?q=${encodeURIComponent(query)}`;
+
+    try {
+      const res = await fetch(url, { signal });
+      this.results = await res.json();
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  }
+}
+```
+
+The cleanup also runs when the instance is destroyed. Without the `AbortController`, a slow reply to an old query can arrive last and replace the newer results.
+
+A `set` callback can hold the same work, and return the function that cancels it.
+
+## Change tracking
+
+The callback receives the previous value too, so transitions are easy to detect:
+
+```tsx
+class Field extends Model {
+  touched = false;
+
+  value = set('', (next, prev) => {
+    if (next.length > 280) throw false; // never storable - write rejected
+    if (next !== '' && prev === '') this.touched = true;
+  });
+}
+```
+
+## Touched and dirty
+
+Both are ordinary state.
+
+**Touched.** Mark a field on blur, and show its error only then:
+
+```tsx
+class Signup extends Component {
+  email = '';
+  touched = {} as Record<string, boolean>;
+
+  touch(field: string) {
+    this.touched = { ...this.touched, [field]: true };
+  }
+
+  get emailError() {
+    if (!this.email) return 'Email is required.';
+    return /^.+@.+\..+$/.test(this.email) ? undefined : 'Enter a valid email.';
+  }
+
+  render() {
+    const { email, touched, emailError } = this;
+
+    return (
+      <>
+        <input
+          value={email}
+          onChange={(e) => (this.email = e.target.value)}
+          onBlur={() => this.touch('email')}
+        />
+        {touched.email && emailError && <p>{emailError}</p>}
+      </>
+    );
+  }
+}
+```
+
+`touch()` assigns a new object. Changing the old one would not update anything.
+
+**Dirty.** Compare with what was loaded:
+
+```tsx
+class ProfileForm extends Model {
+  name = '';
+  email = '';
+  saved = { name: '', email: '' };
+
+  load(data: { name: string; email: string }) {
+    Object.assign(this, data);
+    this.saved = { ...data };
+  }
+
+  reset() {
+    Object.assign(this, this.saved);
+  }
+
+  get dirty() {
+    return this.name !== this.saved.name || this.email !== this.saved.email;
+  }
+}
+```
+
+`dirty` is computed, so a save button `disabled={!form.dirty}` enables the moment an edit lands - and disables again if the user reverts it by hand.
+
+## Refs
+
+`ref()` declares a holder for a DOM element, like `useRef`, as a field of the class.
+
+```tsx
+import { Component, ref } from '@expressive/mvc';
+
+class VideoPlayer extends Component {
+  src = '';
+  video = ref<HTMLVideoElement>();
+
+  play() {
+    this.video.current?.play();
+  }
+
+  pause() {
+    this.video.current?.pause();
+  }
+
+  render() {
+    const { src, play, pause } = this;
+
+    return (
+      <div>
+        <video ref={this.is.video} src={src} />
+        <button onClick={play}>Play</button>
+        <button onClick={pause}>Pause</button>
+      </div>
+    );
+  }
+}
+
+<VideoPlayer src="movie.mp4" />;
+```
+
+The ref passes straight to `ref=`, since it is also a function. [Try it live](/examples/instructions/ref).
+
+> **Read it through `is` in `render()`.** Unlike `useRef`, a ref is a tracked field. A render that reads `this.video`, or destructures it, runs again when the element is set and when it is cleared. `this.is.video` reads it without subscribing.
+
+Each `ref` object has:
+
+- `.current` - the held value (get/set)
+- `.get()` - read the current value, or pass a callback to subscribe to changes
+- `.is` - the parent instance
+- `.key` - the property name on the instance
+
+### Ref with callback
+
+```tsx
+class AutoFocus extends Component {
+  input = ref<HTMLInputElement>((el) => {
+    el.focus();
+    return () => el.blur(); // when replaced, including by null on unmount
+  });
+
+  render() {
+    return <input ref={this.is.input} />;
+  }
+}
+```
+
+The callback runs when an element is set. Pass `false` as the second argument to run it for `null` too:
+
+```tsx
+node = ref<HTMLElement>((el) => {
+  console.log('value is:', el); // fires for null
+}, false);
+```
+
+### One handle per field
+
+`ref(this)` gives an object with a handle for each field, to read, assign or subscribe to it:
+
+```tsx
+class Form extends Model {
+  name = '';
+  email = '';
+  fields = ref(this);
+}
+
+const form = Form.new();
+form.fields.name.current = 'Alice'; // sets form.name
+form.fields.name.get(); // 'Alice'
+```
+
+A getter is included, and is read-only. These handles suit code that expects a `{ current }` object. Do **not** pass one as a JSX `ref`: React would assign the element to it, and `form.name` would become an `<input>`.
+
+### Binding inputs
+
+Pass a function to make your own handle for each field. It runs once per field, the first time that field is used. Here it returns a `ref` callback that ties an input to the field:
+
+```tsx
+class Form extends Component {
+  bind = ref(this, (key) => {
+    let release: (() => void) | undefined;
+
+    return (input: HTMLInputElement | null) => {
+      release?.();
+      release = undefined;
+
+      if (!input) return;
+
+      const fields = this as unknown as Record<string, string>;
+      const write = () => {
+        fields[key] = input.value;
+      };
+      const stop = this.set(key, () => {
+        input.value = fields[key];
+      });
+
+      input.value = fields[key];
+      input.addEventListener('input', write);
+
+      release = () => {
+        stop();
+        input.removeEventListener('input', write);
+      };
+    };
+  });
+}
+
+class Rename extends Form {
+  first = 'Ada';
+  last = 'Lovelace';
+
+  render() {
+    const { bind } = this.is;
+
+    return (
+      <form>
+        <input ref={bind.first} />
+        <input ref={bind.last} />
+      </form>
+    );
+  }
+}
+```
+
+Typing assigns the field, assigning the field changes the input, and neither renders the form again. [Forms](/examples/featured/forms) in the Playground builds on this.
+
+## Complete form example
+
+Validation, focus and submission in one class:
+
+```tsx
+import { Component, ref, set } from '@expressive/mvc';
+
+class ContactForm extends Component {
+  name = set('', (v) => {
+    if (v.length > 50) throw false;
+  });
+  email = '';
+  message = '';
+  submitting = false;
+  submitted = false;
+  error: string | null = null;
+
+  firstField = ref<HTMLInputElement>((el) => {
+    el.focus();
+  });
+
+  get emailError() {
+    if (!this.email) return;
+    return this.email.includes('@') ? undefined : 'Enter a valid email.';
+  }
+
+  get valid() {
+    return (
+      this.name.length > 0 &&
+      Boolean(this.email) && !this.emailError &&
+      this.message.length > 0
+    );
+  }
+
+  async submit() {
+    if (!this.valid) return;
+    this.submitting = true;
+    this.error = null;
+    try {
+      const { name, email, message } = this;
+      await api.submitContact({ name, email, message });
+      this.submitted = true;
+    } catch (e) {
+      this.error = (e as Error).message;
+    } finally {
+      this.submitting = false;
+    }
+  }
+
+  render() {
+    const {
+      is, name, email, message,
+      error, valid, submitting, submitted, submit
+    } = this;
+
+    if (submitted) return <p>Thanks for reaching out.</p>;
+
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}>
+        <input
+          ref={is.firstField}
+          value={name}
+          onChange={(e) => (this.name = e.target.value)}
+        />
+        <input
+          value={email}
+          onChange={(e) => (this.email = e.target.value)}
+        />
+        <textarea
+          value={message}
+          onChange={(e) => (this.message = e.target.value)}
+        />
+        {error && <p className="error">{error}</p>}
+        <button disabled={!valid || submitting}>
+          {submitting ? 'Sending...' : 'Send'}
+        </button>
+      </form>
+    );
+  }
+}
+```
+
+> Under `@expressive/dom` a text field uses `onInput` where React uses `onChange`: there, `onChange` is the browser's own `change` event, which waits for blur.
+
+## Next
+
+- [Testing](/mvc/guides/testing) - test `Model` classes without rendering.
+- [API: Instructions](/mvc/api/instructions) - every `set` and `ref` overload.

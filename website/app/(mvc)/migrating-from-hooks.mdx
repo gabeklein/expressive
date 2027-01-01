@@ -1,0 +1,530 @@
+---
+title: Migrating from Hooks
+description: One component at a time, in a React app that already exists
+---
+
+Expressive works beside hooks. Nothing has to be rewritten first, and a component you do not touch keeps working. This guide takes one component from hooks to a class.
+
+## The guiding principle
+
+Don't migrate hooks. **Migrate ownership.**
+
+A "feature" is a unit of behavior - a form, a wizard, a search page, a shopping cart, a chat thread. When you identify one, ask whether that behavior is a `Model` or a component.
+
+If the state is headless, testable without rendering, or useful as a domain model, extract it into a `Model` class. If the state is intrinsic to display logic - a shell, local router, tab panel, menu, editor surface, media player, form input, or toast host - put it directly on a `Component`.
+
+Start with the next feature you were going to change anyway. Routing and tests stay as they are. The one build setting to check is the React Compiler: with it on, a function component that calls `.get()` needs `'use no memo'`, or it [stops updating](/mvc/getting-started#react-compiler).
+
+## Step 1 - Install and import
+
+```bash
+npm install @expressive/mvc @expressive/react
+```
+
+Neither touches a state library you already use: Redux, Zustand, Jotai and TanStack Query keep working beside it.
+
+Import the adapter once in your entry module, then import everything else from the core by name:
+
+```ts
+// main.tsx
+import '@expressive/react';
+```
+
+```ts
+import { Model, Component, get, set, ref } from '@expressive/mvc';
+```
+
+## Step 2 - Find a good first target
+
+The best first migration target is a component that scores high on this checklist:
+
+- Uses **3 or more related `useState` calls**.
+- Has **1 or more `useEffect`** that syncs state values or fetches data.
+- Has **1 or more `useCallback`** whose dependency array is non-trivial.
+- Contains **business logic in the render body** (validation, transformation, coordination).
+- Would benefit from **testing** without rendering.
+
+Forms, wizards and dashboards usually qualify. Skip a component with one or two `useState` calls.
+
+Keep a query library where it caches and refetches server data. An async field loads once per instance, and does neither.
+
+## Step 3 - Choose the class shape
+
+Before moving code, choose the destination:
+
+- **`Component`** for state that belongs to one view. Usually it has a `render()`.
+- **`Component` without `render()`** for a wrapper. It renders its children, provides itself to them, and is their Suspense boundary.
+- **`Model`** for headless state and logic, even when it is contextual - placed above its readers with `<Component for>`, or held as a field of the Component that owns it.
+- **Hooks** for trivial local UI state.
+
+Don't create `UserFormState` plus `UserFormView` just because hooks were present. If the form's state, handlers, validation, lifecycle, and JSX are a single reusable control, `class UserForm extends Component` may be the cleanest migration.
+
+## Step 4 - Extract state, one pass at a time
+
+### 4a. Separate source state from derived state
+
+Start by identifying which hook values are directly written by events, async callbacks, or subscriptions. Those become class fields:
+
+```tsx
+// Before
+const [name, setName] = useState('');
+const [email, setEmail] = useState('');
+const [saving, setSaving] = useState(false);
+const dirty = name !== initial.name || email !== initial.email;
+```
+
+```tsx
+class UserForm extends Model {
+  initial = { name: '', email: '' };
+  name = '';
+  email = '';
+  saving = false;
+
+  get dirty() {
+    const { initial } = this;
+
+    return this.name !== initial.name || this.email !== initial.email;
+  }
+}
+```
+
+Derived values move to getters, not to extra fields that need to be synchronized.
+
+Write the class beside the existing component. Nothing renders it yet, so the app keeps working while you fill it in over the next steps; Step 4e moves the JSX in and retires the hooks.
+
+### 4b. Move effects
+
+For a `useEffect` that opens a client resource - a timer, a listener, a socket - declare an effect in `new()`. Its first run waits until the owning component commits, never during server render, and its returned function runs on destroy:
+
+```tsx
+protected new() {
+  this.get(() => {
+    const id = setInterval(() => this.poll(), 5000);
+    return () => clearInterval(id);
+  });
+}
+```
+
+Setup that accompanies the instance itself - a listener on its own state, an initial value computed from applied props - goes in `new()`, which runs once after activation wherever the instance is created, server included:
+
+```tsx
+protected new() {
+  this.set('query', () => {
+    this.page = 0;
+  });
+}
+```
+
+For a `useEffect` that syncs two values, delete it - replace the target with a computed property:
+
+```tsx
+// Before
+const [dirty, setDirty] = useState(false);
+useEffect(() => {
+  setDirty(name !== initial.name || email !== initial.email);
+}, [name, email]);
+```
+
+```tsx
+// After
+get dirty() {
+  const { name, email, initial } = this;
+
+  return name !== initial.name || email !== initial.email;
+}
+```
+
+For a `useEffect` that fetches once, use an async `set()`:
+
+```tsx
+user = set(async () => {
+  const res = await fetch(`/api/users/${this.userId}`);
+  return res.json();
+});
+```
+
+It runs once. An effect with `[userId]` ran again for another user, and this does not: give the element `key={userId}`, which makes a new instance, or fetch from an effect in `new()` that reads `userId`.
+
+For a `useEffect` that subscribes to an external source, store the external source's raw value and derive the resolved view from it:
+
+```tsx
+class Viewport extends Model {
+  width = Infinity; // desktop-first until measured
+
+  get compact() {
+    return this.width < 720;
+  }
+
+  protected new() {
+    this.get(() => {
+      const update = () => {
+        this.width = window.innerWidth;
+      };
+
+      update();
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    });
+  }
+}
+```
+
+The effect first runs once the owning component commits - and never during server render, so `window` is safe inside it. In a field initializer or the body of `new()` it would throw on the server. This effect takes no argument, so it runs once. One that reads fields from its argument, `this.get(({ query }) => …)`, runs again when they change. See [lifecycle hooks](/mvc/api/state#lifecycle-hooks).
+
+### 4c. Move handlers to methods
+
+```tsx
+// Before
+const save = useCallback(async () => {
+  setSaving(true);
+
+  try {
+    await api.save({ name, email });
+  } finally {
+    setSaving(false);
+  }
+}, [name, email]);
+```
+
+```tsx
+// After
+async save() {
+  this.saving = true;
+
+  try {
+    await api.save({ name: this.name, email: this.email });
+  } finally {
+    this.saving = false;
+  }
+}
+```
+
+Methods are bound: destructure `save` and pass it as a handler.
+
+### 4d. Verify without rendering
+
+The class runs without React, so check its behavior before wiring it in:
+
+```ts
+const form = UserForm.new();
+
+form.name = 'Ada';
+expect(form.dirty).toBe(true);
+```
+
+The component still runs on its hooks, so nothing has changed for a user yet.
+
+### 4e. Move the view into the class
+
+With the class complete, make it the component: extend `Component`, turn props into fields, move the body into `render()`, and delete the hook calls:
+
+```tsx
+// Before
+function UserFormView({ onSaved }: { onSaved: () => void }) {
+  // useState, dirty and useCallback(save) from 4a-4c
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save().then(onSaved);
+      }}>
+      <input value={name} onChange={(e) => setName(e.target.value)} />
+      <input value={email} onChange={(e) => setEmail(e.target.value)} />
+      <button disabled={!dirty || saving}>Save</button>
+    </form>
+  );
+}
+```
+
+```tsx
+// After
+class UserForm extends Component {
+  initial = { name: '', email: '' };
+  name = '';
+  email = '';
+  saving = false;
+
+  // ...dirty and save() as before
+
+  render(props = {} as { onSaved: () => void }) {
+    const { name, email, saving, dirty, save } = this;
+
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save().then(props.onSaved);
+        }}>
+        <input value={name} onChange={(e) => (this.name = e.target.value)} />
+        <input value={email} onChange={(e) => (this.email = e.target.value)} />
+        <button disabled={!dirty || saving}>Save</button>
+      </form>
+    );
+  }
+}
+
+<UserForm onSaved={close} />;
+```
+
+The instance is created when `<UserForm />` first renders and destroyed when it unmounts. Every field is now an optional, typed prop, and other props are declared on `render()`.
+
+A prop is assigned again on each render of the parent, so `<UserForm name={user.name} />` undoes what was typed whenever the parent renders. To fill in a form the user then edits, use `is`, which runs once:
+
+```tsx
+<UserForm is={() => ({ ...user, initial: user })} onSaved={close} />
+```
+
+If a field is an async `set()`, the Component is already its Suspense boundary. Set `fallback` to something: by default it shows nothing.
+
+The Component form is not shorter than the hook form. But the class provides itself, so a view that grows splits into functions that call `UserForm.get()`.
+
+If the state turns out to be shared - a second view needs it - keep it a `Model`, place it with `<Component for>`, and let each view read it with `.get()`. That's Step 5.
+
+## Step 5 - Share without Provider stacks
+
+`<Component for>` creates an instance and provides it to what it wraps:
+
+```tsx
+// Before
+const ThemeContext = createContext<{ color: string; toggle: () => void }>(
+  null!
+);
+
+function App() {
+  const [color, setColor] = useState('blue');
+  const toggle = useCallback(
+    () => setColor((c) => (c === 'blue' ? 'red' : 'blue')),
+    []
+  );
+  return (
+    <ThemeContext.Provider value={{ color, toggle }}>
+      <Header />
+      <Main />
+    </ThemeContext.Provider>
+  );
+}
+```
+
+```tsx
+// After
+class Theme extends Model {
+  color = 'blue';
+  toggle() {
+    this.color = this.color === 'blue' ? 'red' : 'blue';
+  }
+}
+
+function App() {
+  return (
+    <Component for={Theme}>
+      <Header />
+      <Main />
+    </Component>
+  );
+}
+
+function Header() {
+  const { color, toggle } = Theme.get();
+  return (
+    <button style={{ color }} onClick={toggle}>
+      {color}
+    </button>
+  );
+}
+```
+
+The class is the context key. Before, `Main` re-rendered with the context if it read any of it. Now each view re-renders for the fields it reads.
+
+One element provides one instance, and the instances in its fields. So several need one element, not one each:
+
+```tsx
+class Control extends Model {
+  theme = new Theme();
+  auth = new Auth();
+}
+
+<Component for={Control}>
+  <App />
+</Component>;
+
+function Header() {
+  const { color } = Theme.get();
+  // resolves from Control.theme
+}
+```
+
+> App-wide state needs one element at the top - a `Global` Component without a `render()`, whose fields are `Theme` and the rest. Anything below finds each with `Theme.get()`. [See it in the Playground.](/examples/composition/globals)
+
+Extend `Component` instead when the owner has something to show or to catch: a `Boundary` that handles errors for what it wraps, or a `Toasts` that renders messages beside the app.
+
+## Step 6 - Collapse custom hooks into classes
+
+A custom hook that returns an object is the easiest to move. This:
+
+```ts
+function useCart() {
+  const [items, setItems] = useState<Item[]>([]);
+  const total = useMemo(
+    () => items.reduce((s, i) => s + i.price * i.qty, 0),
+    [items]
+  );
+  const add = useCallback((item: Item) => setItems((xs) => [...xs, item]), []);
+  const remove = useCallback(
+    (id: string) => setItems((xs) => xs.filter((x) => x.id !== id)),
+    []
+  );
+  return { items, total, add, remove };
+}
+```
+
+Becomes:
+
+```ts
+class Cart extends Model {
+  items: Item[] = [];
+
+  get total() {
+    return this.items.reduce((s, i) => s + i.price * i.qty, 0);
+  }
+
+  add(item: Item) {
+    this.items = [...this.items, item];
+  }
+
+  remove(id: string) {
+    this.items = this.items.filter((x) => x.id !== id);
+  }
+}
+```
+
+Each call of `useCart()` made a separate cart. One `Cart` is shared by everything under its `<Component for>`, and runs in a test without rendering.
+
+## Step 7 - Bridge to existing React hooks
+
+A router, a translation or a query library gives you hooks: `useNavigate`, `useSearchParams`, `useTranslation`, `useQuery`. Read the hook in a small function component and pass what it returns as a prop:
+
+```tsx
+class SearchPage extends Component {
+  query = '';
+
+  get results() {
+    return search(this.query);
+  }
+
+  render() {
+    const { results } = this;
+
+    return <ul>{results.map((r) => <li key={r}>{r}</li>)}</ul>;
+  }
+}
+
+function SearchRoute() {
+  const [params] = useSearchParams();
+
+  return <SearchPage query={params.get('q') ?? ''} />;
+}
+```
+
+`SearchPage` stays testable as `SearchPage.new({ query: 'shoes' })`, with no router in sight.
+
+A hook can also be called at the top of `render()`, which suits one whose result the view calls, such as `navigate` or `t`. The rules of hooks then apply to that `render()`, and the class no longer runs under `@expressive/dom`:
+
+```tsx
+class Checkout extends Component {
+  saving = false;
+
+  async place() {
+    this.saving = true;
+
+    try {
+      await api.placeOrder();
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  render() {
+    const navigate = useNavigate();
+    const { saving, place } = this;
+
+    return (
+      <button
+        disabled={saving}
+        onClick={() => place().then(() => navigate('/dashboard'))}>
+        Place order
+      </button>
+    );
+  }
+}
+```
+
+Methods and getters run outside render, so a hook called there throws.
+
+## Step 8 - Leave the rest alone
+
+Leave components with a single `useState`, components that only show their props, and components on a store you are not replacing. A finished migration has a few classes where the behavior is, and many unchanged components beneath them.
+
+## Common pitfalls
+
+### Mutating arrays and objects
+
+A field updates when it is assigned a different value. Pushing onto an array does not assign it:
+
+```ts
+this.items.push(item); // no update
+this.items = [...this.items, item]; // works
+```
+
+This is the same habit as with `useState`. For a collection you change often, such as a game board or a live list, declare it with `has()` and change it in place:
+
+```ts
+import { has } from '@expressive/mvc';
+
+class Game extends Model {
+  board = has<string>(Array(9).fill(''));
+
+  play(index: number, mark: string) {
+    this.board.set(index, mark); // updates, in place
+  }
+}
+```
+
+A `has()` list tracks per index, so a component reading `board.get(4)` only re-renders when that cell changes; `map()` does the same for entries keyed by name. See [Arrays & Collections](/mvc/guides/collections) for the full contract, or [poke the tic-tac-toe example](/examples/featured/tictactoe) to watch it work.
+
+`this.set('items')`, with no value, announces a change you made in place.
+
+### Forgetting `Model.new()` when constructing outside React
+
+```ts
+const counter = new Counter(); // constructs but does NOT activate
+const counter = Counter.new(); // constructs AND activates - always use this
+```
+
+The first logs `Counter-XXXXXX was constructed but never activated.` if nothing activates it by the end of the tick.
+
+Inside React, `<Counter />` and `<Component for={Counter}>` handle activation for you.
+
+### Treating `render()` as a lifecycle
+
+`render()` runs on every render, so do not start work there. Timers, listeners and anything that touches `window` go in an effect declared in `new()`. Setup of the instance itself goes in the body of `new()`.
+
+### Assigning to a destructured variable
+
+```tsx
+let { count } = Counter.get();
+count = 5; // changes the variable, not the state
+```
+
+Take the instance as well, and assign to it:
+
+```tsx
+const { is: counter, count } = Counter.get();
+counter.count = 5;
+```
+
+## Next
+
+- [Model Classes](/mvc/guides/state-classes) - defining fields, methods, and lifecycle.
+- [Reactivity](/mvc/guides/reactivity) - how tracking and computed values work.
+- [Components](/mvc/guides/components) - the `Component` class for self-rendering state.

@@ -1,4 +1,5 @@
 import '@examples/global.css';
+import './frame.css';
 
 import { render } from '@expressive/web';
 import { jsx } from '@expressive/web/jsx-runtime';

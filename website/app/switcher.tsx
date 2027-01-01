@@ -1,0 +1,130 @@
+import { Link, Router } from '@expressive/web';
+import { Component, get, ref } from '@expressive/mvc';
+
+import { Community } from './community';
+import { Icon } from './icon';
+import { SECTIONS, within } from './sections';
+import { fade, style } from './style';
+
+/** Names the section being read, over a menu of them all. */
+export class Switcher extends Component {
+  router = get(Router);
+  open = false;
+
+  toggle = ref<HTMLButtonElement>();
+  root = ref<HTMLDivElement>((root) => {
+    const outside = ({ target }: Event) => {
+      if (!root.contains(target as Node)) this.open = false;
+    };
+
+    const escape = (event: KeyboardEvent) => {
+      if (event.key != 'Escape' || !this.open) return;
+
+      event.stopPropagation();
+      this.open = false;
+      this.toggle.current?.focus();
+    };
+
+    addEventListener('pointerdown', outside);
+    addEventListener('focusin', outside);
+    root.addEventListener('keydown', escape);
+
+    return () => {
+      removeEventListener('pointerdown', outside);
+      removeEventListener('focusin', outside);
+      root.removeEventListener('keydown', escape);
+    };
+  });
+
+  render() {
+    const { is, open, root, router, toggle } = this;
+    const here = within(router.path);
+    const label = here?.label ?? 'Explore';
+
+    return (
+      <div _root ref={root}>
+        <button
+          ref={toggle}
+          type="button"
+          aria-expanded={open}
+          aria-label={here ? `Section: ${label}` : 'Sections'}
+          onClick={() => (is.open = !open)}>
+          {label}
+          <Icon of="updown" />
+        </button>
+        {open && (
+          <nav aria-label="Sections" onClick={() => (is.open = false)}>
+            {SECTIONS.map(({ to, label, about }) => (
+              <Link
+                _item
+                _here={to == here?.to}
+                aria-current={to == here?.to || undefined}
+                key={to}
+                to={to}>
+                <strong>{label}</strong>
+                <small>{about}</small>
+              </Link>
+            ))}
+            <hr />
+            <Link _item to="/examples">
+              <strong>All examples</strong>
+              <small>Each one running beside its source</small>
+            </Link>
+            <div _community>
+              <Community _place />
+            </div>
+          </nav>
+        )}
+      </div>
+    );
+  }
+}
+
+style(Switcher, ($) => ({
+  _root: { $md: { position: 'relative' } },
+  _button: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    padding: [0, 10],
+    fontSize: '0.875rem',
+    fontWeight: 600,
+    color: $.ink,
+    edge: true,
+    borderRadius: 8,
+    ':hover': { background: $.fill }
+  },
+  _nav: {
+    display: 'grid',
+    gap: 2,
+    position: 'absolute',
+    inset: ['calc(100% + 6px)', 12, 'auto'],
+    fontSize: '0.875rem',
+    padding: 6,
+    background: $.raised,
+    edge: true,
+    borderRadius: 10,
+    boxShadow: '0 12px 32px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5))',
+    animation: 'settle 120ms ease-out',
+    $still: { animation: 'none' },
+    $md: { inset: ['calc(100% + 6px)', 'auto', 'auto', -6], width: 300 }
+  },
+  _item: {
+    display: 'grid',
+    padding: [8, 10],
+    lineHeight: 1.4,
+    borderRadius: 7,
+    ':hover': { background: $.fill }
+  },
+  _here: {
+    background: fade($.accent, 12),
+    ':hover': { background: fade($.accent, 12) },
+    _strong: { color: $.accent }
+  },
+  _community: { row: true, $md: { display: 'none' } },
+  _place: { padding: [8, 10], color: $.soft },
+  _strong: { fontWeight: 600, color: $.ink },
+  _small: { fontSize: '0.75rem', color: $.soft },
+  _hr: { width: '100%', margin: [4, 0], border: 0, edge: 'Top' }
+}));

@@ -1,0 +1,510 @@
+---
+title: Comparisons
+description: The same feature built with Zustand, Jotai, Redux and MobX, side by side
+---
+
+How Expressive relates to other state libraries. For hooks alone, see [Why Classes?](/mvc/why-classes)
+
+Any library makes a counter short. The difference shows when a feature splits: one owner, several views, each re-rendering only for what it reads. The markup below is the same in every tab.
+
+> Run on 2026-12-30 with React 19.3, Zustand 5.1, Jotai 3.1, Redux Toolkit 2.17, MobX 7.1 and TypeScript.
+
+## One feature, two views
+
+A player owns a track and a play state. `Title` shows the track; `Toggle` plays and pauses. Pausing should not re-render `Title`, and does not in any tab but Hooks.
+
+<Compare labels={['Expressive', 'Hooks', 'Zustand', 'Jotai', 'Redux', 'MobX']}>
+
+```tsx
+import { Component } from '@expressive/mvc';
+
+class Player extends Component {
+  track = 'Intro';
+  playing = false;
+
+  toggle() {
+    this.playing = !this.playing;
+  }
+
+  render() {
+    return (
+      <>
+        <Title />
+        <Toggle />
+      </>
+    );
+  }
+}
+
+function Title() {
+  const { track } = Player.get();
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const { playing, toggle } = Player.get();
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+```
+
+```tsx
+import { createContext, useContext, useState } from 'react';
+
+const PlayerContext = createContext<{
+  track: string;
+  playing: boolean;
+  toggle: () => void;
+} | null>(null);
+
+function usePlayer() {
+  const player = useContext(PlayerContext);
+
+  if (!player)
+    throw new Error('Player missing');
+
+  return player;
+}
+
+function Player() {
+  const [playing, setPlaying] = useState(false);
+  const toggle = () => setPlaying(p => !p);
+
+  return (
+    <PlayerContext.Provider value={{ track: 'Intro', playing, toggle }}>
+      <Title />
+      <Toggle />
+    </PlayerContext.Provider>
+  );
+}
+
+function Title() {
+  const { track } = usePlayer();
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const { playing, toggle } = usePlayer();
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+
+// every consumer re-renders on any change
+```
+
+```tsx
+import { createContext, useContext, useState } from 'react';
+import { createStore, useStore, type StoreApi } from 'zustand';
+
+type PlayerState = { track: string; playing: boolean; toggle(): void };
+
+const makePlayer = () => createStore<PlayerState>(set => ({
+  track: 'Intro',
+  playing: false,
+  toggle: () => set(s => ({ playing: !s.playing })),
+}));
+
+const PlayerContext = createContext<StoreApi<PlayerState> | null>(null);
+
+function usePlayer<T>(select: (s: PlayerState) => T) {
+  const store = useContext(PlayerContext);
+
+  if (!store)
+    throw new Error('Player missing');
+
+  return useStore(store, select);
+}
+
+function Player() {
+  const [store] = useState(makePlayer);
+
+  return (
+    <PlayerContext.Provider value={store}>
+      <Title />
+      <Toggle />
+    </PlayerContext.Provider>
+  );
+}
+
+function Title() {
+  const track = usePlayer(s => s.track);
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const playing = usePlayer(s => s.playing);
+  const toggle = usePlayer(s => s.toggle);
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+```
+
+```tsx
+import { atom, createStore, Provider, useAtom, useAtomValue } from 'jotai';
+import { useState } from 'react';
+
+const trackAtom = atom('Intro');
+const playingAtom = atom(false);
+
+function Player() {
+  const [store] = useState(() => createStore());
+
+  return (
+    <Provider store={store}>
+      <Title />
+      <Toggle />
+    </Provider>
+  );
+}
+
+function Title() {
+  const track = useAtomValue(trackAtom);
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const [playing, setPlaying] = useAtom(playingAtom);
+  const toggle = () => setPlaying(p => !p);
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+
+// the Provider scopes every atom in the subtree
+// to this store, not just the player's
+```
+
+```tsx
+import { configureStore, createSlice } from '@reduxjs/toolkit';
+import { Provider, useDispatch, useSelector } from 'react-redux';
+import { useState } from 'react';
+
+const player = createSlice({
+  name: 'player',
+  initialState: { track: 'Intro', playing: false },
+  reducers: {
+    toggle: (s) => { s.playing = !s.playing; },
+  },
+});
+
+type State = ReturnType<typeof player.reducer>;
+
+function Player() {
+  const [store] = useState(() =>
+    configureStore({ reducer: player.reducer }));
+
+  return (
+    <Provider store={store}>
+      <Title />
+      <Toggle />
+    </Provider>
+  );
+}
+
+function Title() {
+  const track = useSelector((s: State) => s.track);
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const playing = useSelector((s: State) => s.playing);
+  const dispatch = useDispatch();
+  const toggle = () => dispatch(player.actions.toggle());
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+```
+
+```tsx
+import { makeAutoObservable } from 'mobx';
+import { observer } from 'mobx-react-lite';
+import { createContext, useContext, useState } from 'react';
+
+class PlayerState {
+  track = 'Intro';
+  playing = false;
+
+  constructor() {
+    makeAutoObservable(this, {}, { autoBind: true });
+  }
+
+  toggle() {
+    this.playing = !this.playing;
+  }
+}
+
+const PlayerContext = createContext<PlayerState | null>(null);
+
+function usePlayer() {
+  const player = useContext(PlayerContext);
+
+  if (!player)
+    throw new Error('Player missing');
+
+  return player;
+}
+
+function Player() {
+  const [state] = useState(() => new PlayerState());
+
+  return (
+    <PlayerContext.Provider value={state}>
+      <Title />
+      <Toggle />
+    </PlayerContext.Provider>
+  );
+}
+
+const Title = observer(() => {
+  const { track } = usePlayer();
+
+  return <h2>{track}</h2>;
+});
+
+const Toggle = observer(() => {
+  const { playing, toggle } = usePlayer();
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+});
+```
+
+</Compare>
+
+Each tab needs three things: a store for each player, a way to carry it to the views, and a way for a view to say what it reads.
+
+| | The store | Carried by | What a view reads |
+| --- | --- | --- | --- |
+| Hooks | `useState` | a context you write | everything in the context |
+| Zustand | `createStore` | a context you write | a selector |
+| Jotai | atoms, in a store | its `Provider` | one atom at a time |
+| Redux Toolkit | a slice, in a store | its `Provider` | a selector |
+| MobX | an observable class | a context you write | what it uses, inside `observer()` |
+| Expressive | the `Component` | the `Component` | what it destructures |
+
+A store that exists once per app needs less: Zustand and Jotai then need no context at all, and those tabs would be close to the length of the first.
+
+`Player`'s fields are also its props: `<Player track="Verse" />`.
+
+## Shared state
+
+In Expressive a class is its own context key. Another class asks for `Theme` with `get(Theme)`, and a function component with `Theme.get()`. The other libraries reach a component this way, but have no counterpart for `Panel` below, a class that finds the theme above it by itself.
+
+<Compare labels={['Expressive', 'React Context', 'Zustand', 'Jotai']}>
+
+```tsx
+import { Model, get } from '@expressive/mvc';
+
+class Theme extends Model {
+  mode = 'light';
+
+  toggle() {
+    this.mode = this.mode === 'light' ? 'dark' : 'light';
+  }
+}
+
+class Panel extends Model {
+  theme = get(Theme);
+
+  get dark() {
+    return this.theme.mode === 'dark';
+  }
+}
+
+function ModeBadge() {
+  const { mode, toggle } = Theme.get();
+
+  return <button onClick={toggle}>{mode}</button>;
+}
+
+// provided with <Component for={Theme}>
+```
+
+```tsx
+import { createContext, useContext, useState, type ReactNode } from 'react';
+
+const ThemeContext = createContext<{
+  mode: string;
+  toggle: () => void;
+} | null>(null);
+
+function ThemeProvider({ children }: { children: ReactNode }) {
+  const [mode, setMode] = useState('light');
+
+  const toggle = () =>
+    setMode(m => (m === 'light' ? 'dark' : 'light'));
+
+  return (
+    <ThemeContext.Provider value={{ mode, toggle }}>
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+
+function ModeBadge() {
+  const theme = useContext(ThemeContext);
+
+  if (!theme)
+    throw new Error('ThemeProvider missing');
+
+  return <button onClick={theme.toggle}>{theme.mode}</button>;
+}
+```
+
+```tsx
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createStore, useStore, type StoreApi } from 'zustand';
+
+type ThemeState = { mode: string; toggle(): void };
+
+const ThemeContext = createContext<StoreApi<ThemeState> | null>(null);
+
+const makeTheme = () => createStore<ThemeState>(set => ({
+  mode: 'light',
+  toggle: () => set(s =>
+    ({ mode: s.mode === 'light' ? 'dark' : 'light' })),
+}));
+
+function ThemeProvider({ children }: { children: ReactNode }) {
+  const [store] = useState(makeTheme);
+
+  return (
+    <ThemeContext.Provider value={store}>
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+
+function ModeBadge() {
+  const store = useContext(ThemeContext);
+
+  if (!store)
+    throw new Error('ThemeProvider missing');
+
+  const { mode, toggle } = useStore(store);
+
+  return <button onClick={toggle}>{mode}</button>;
+}
+```
+
+```tsx
+import { atom, createStore, Provider, useAtom } from 'jotai';
+import { useState, type ReactNode } from 'react';
+
+const modeAtom = atom('light');
+
+function ThemeProvider({ children }: { children: ReactNode }) {
+  const [store] = useState(() => createStore());
+
+  return (
+    <Provider store={store}>
+      {children}
+    </Provider>
+  );
+}
+
+function ModeBadge() {
+  const [mode, setMode] = useAtom(modeAtom);
+
+  const toggle = () =>
+    setMode(m => (m === 'light' ? 'dark' : 'light'));
+
+  return <button onClick={toggle}>{mode}</button>;
+}
+
+// note: the Provider scopes every atom in the
+// subtree to this store, not just the theme
+```
+
+</Compare>
+
+## vs Zustand
+
+Zustand is a small store that you read with selectors.
+
+- **A selector for each read.** Expressive subscribes to what you destructure. In Zustand, reading the whole store re-renders for any change, and picking several values takes `useShallow`.
+- **One store per app is the default.** For one per component, Zustand's guide has you put a `createStore` in a React context. A `Component` or `<Component for>` is that already.
+- **Lifecycle.** An instance has setup, teardown and effects. A Zustand store has `subscribe`, and lives until nothing refers to it.
+- **What Zustand has:** ready-made middleware for persistence, Immer and the Redux DevTools, a much smaller size, and no classes.
+
+## vs Redux Toolkit
+
+In Redux an event is dispatched, a reducer computes the next state, and a selector reads it. In Expressive a method assigns a field:
+
+```tsx
+class Counter extends Model {
+  count = 0;
+
+  increment() {
+    this.count++;
+  }
+}
+```
+
+- **Async.** An async method, where Redux Toolkit has thunks, listeners and RTK Query.
+- **Fetching.** RTK Query caches, dedupes and refetches. Expressive has nothing like it: an async field loads once. Keep a query library.
+- **History.** Redux keeps a log of every action, and its DevTools can go back to any of them. [`@expressive/inspect`](https://github.com/gabeklein/expressive/tree/main/packages/inspect#readme) shows the live instances, who owns them and what changed, and cannot replay.
+
+## vs MobX
+
+MobX is the closest relative: both track what is read, and both let you assign to fields.
+
+- **No `observer()`.** A MobX component that reads an observable without it does not update, and MobX's own docs call forgetting it the most common mistake. In Expressive, `render()` and `.get()` do the tracking. The [React Compiler](/mvc/getting-started#react-compiler) can still break `.get()`, just as quietly.
+- **No `makeAutoObservable()`.** Extending `Model` does it, and methods come bound.
+- **Arrays and objects.** MobX tracks changes inside them, so `items.push()` updates. Expressive tracks the field, so assign a new array, or declare the list with `has()`.
+- **Context, lifecycle and Suspense** are part of Expressive. MobX leaves them to React and to you.
+
+Expressive decides where things go; you decide what they do and how they look. MobX leaves both to you.
+
+## When not to use Expressive
+
+- Your team does not write classes.
+- Your app is mostly server-rendered, or built on server components, with little state in the browser.
+- Your function components depend on the React Compiler. Those that call `.get()` would have to opt out.
+- What you need is a cache for server data. That is a query library.
+- What you have works.
+- You rely on time travel in the Redux DevTools.
+
+export const faq = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: [
+    {
+      '@type': 'Question',
+      name: 'How is Expressive MVC different from MobX?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'MobX is the closest relative - both use tracked reactivity with direct mutation. In Expressive, finding instances through context, lifecycle with cleanup, async values that suspend, and components that track without an observer() wrapper are built in. MobX tracks changes inside arrays and objects by default, and Expressive tracks the field.',
+      },
+    },
+    {
+      '@type': 'Question',
+      name: 'When should I use Zustand or Jotai instead of Expressive MVC?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'Use Zustand when state is a modest shared store and the team wants minimal API surface with no classes. Use Jotai when state decomposes into small independent values with sparse dependencies. Use Expressive when state comes with behavior, derived values and a lifecycle that belong together.',
+      },
+    },
+    {
+      '@type': 'Question',
+      name: 'When should I not use Expressive MVC?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'When your team does not write classes, your app is mostly server-rendered with little client state, your function components depend on the React Compiler, what you need is a cache for server data, or you rely on time travel in the Redux DevTools.',
+      },
+    },
+    {
+      '@type': 'Question',
+      name: 'Is Expressive MVC actively maintained?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'Yes. The first commit is from 2019 and the first npm release from 2021. It has not reached 1.0, so a minor version can contain a breaking change. Continuous integration requires tests to cover every statement, branch, function and line of every package.',
+      },
+    },
+  ],
+};
+
+<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faq) }} />

@@ -4,7 +4,7 @@ Positioning for the adoption question: whether to render Expressive MVC with `@e
 
 ## What it is
 
-A renderer for MVC components with no React underneath: in the browser, to a string on a server, and hydrating that string in place. `Model`, `Component`, instructions, context and `@expressive/url` are the same packages; what changes is the host. The renderer with all of mvc is about 28 kB gzip, about 33 kB with the styling system ([measured per import shape](https://expressive.dev/docs/guides/bundle-size/)). That replaces `react` + `react-dom` - it doesn't add to them.
+A renderer for MVC components with no React underneath: in the browser, to a string on a server, and hydrating that string in place. `Model`, `Component`, instructions, context and `@expressive/url` are the same packages; what changes is the host. The renderer with all of mvc is about 28 kB gzip, about 33 kB with the styling system ([measured per import shape](https://expressive.dev/mvc/guides/bundle-size/)). That replaces `react` + `react-dom` - it doesn't add to them.
 
 `@expressive/web` builds whole apps on it: file routes, prerendering, typed server calls. `@expressive/email` renders its JSX and styles as email HTML.
 

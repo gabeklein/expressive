@@ -1,5 +1,5 @@
 import { Glob } from 'bun';
-import { dirname, join, normalize } from 'path';
+import { basename, dirname, join, normalize } from 'path';
 import { withWorkspaceLinks } from './workspace-links';
 
 /**
@@ -109,7 +109,7 @@ const headings = (text: string) =>
 const routes = new Map<string, Set<string>>();
 
 for (const { path, text } of docs) {
-  if (!path.startsWith('website/app')) continue;
+  if (!path.startsWith('website/app') || basename(path).startsWith('_')) continue;
 
   // A page is served at its place in `app/`, where `(name)` stands for `name`.
   const route = path
@@ -128,6 +128,11 @@ for (const { path, text } of docs) {
 
   routes.set(route, anchors);
 }
+
+/** A page written as a component has no headings to check, only an address. */
+for (const pattern of ['website/app/(*)/index.tsx', 'website/app/(*)/**/(*).tsx'])
+  for await (const path of new Glob(pattern).scan('.'))
+    routes.set(path.replace(/^website\/app|[()]|(\/index)?\.tsx$/g, ''), new Set());
 
 const at = (path: string, text: string, index: number) =>
   `${path}:${text.slice(0, index).split('\n').length}`;
@@ -210,7 +215,7 @@ for (const { path, text } of docs) {
   }
 
   // --- internal docs links must resolve, anchors included ---
-  for (const match of text.matchAll(/\]\((\/docs\/[^)\s]*)\)/g)) {
+  for (const match of text.matchAll(/(?:\]\(|href=")(\/(?:mvc|jsx|orm|web)(?:[/#][^)"\s]*)?)[)"]/g)) {
     const [, target] = match;
     const [route, anchor] = target.split('#');
     const anchors = routes.get(route.replace(/\/$/, ''));

@@ -8,7 +8,7 @@ export function NotFound() {
       <title>Not Found</title>
       <h1>Not Found</h1>
       <p>This page could not be found.</p>
-      <Link _back to="/docs">
+      <Link _back to="/mvc/introduction">
         Back to Docs
       </Link>
     </main>
