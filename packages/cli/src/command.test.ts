@@ -1363,6 +1363,33 @@ describe('peer', () => {
       expect(lines).toHaveLength(1);
     });
 
+    it("will be called what its package's bin calls it, whatever a bundler named the class", async () => {
+      const script = join(root, 'dist/cli.mjs');
+
+      class Sql$1 extends Leaf {}
+
+      const usage = async (pkg?: object) => {
+        if (pkg) writeFileSync(join(root, 'package.json'), JSON.stringify(pkg));
+
+        lines.length = 0;
+        process.argv = [argv[0], script, '--help'];
+        process.exitCode = undefined;
+        main({ url: pathToFileURL(script).href }, Sql$1);
+        await settled();
+
+        return lines.join('\n').match(/Usage: (\S+)/)![1];
+      };
+
+      mkdirSync(join(root, 'dist'));
+      writeFileSync(script, '');
+      writeFileSync(join(root, 'dist/package.json'), '{}');
+
+      expect(await usage()).toBe('sql$1');
+      expect(await usage({ name: 'kit' })).toBe('sql$1');
+      expect(await usage({ name: 'kit', bin: { other: './other.mjs', sql: './dist/cli.mjs' } })).toBe('sql');
+      expect(await usage({ name: '@scope/sql', bin: 'dist/cli.mjs' })).toBe('sql');
+    });
+
     it('will exit five seconds after a command that says so, with its code', async () => {
       const EXITS = Symbol.for('@expressive/cli#exits');
       const exit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);

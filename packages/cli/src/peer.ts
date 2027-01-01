@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 const LOCKS: [string, string][] = [
   ['bun.lock', 'bun add -d'],
@@ -126,6 +126,27 @@ function owner(file: string) {
   }
 }
 
+/** What its package's `bin` calls the running script, or `undefined` where that has no entry for it. */
+function binName() {
+  const script = process.argv[1];
+
+  if (!script || !existsSync(script)) return;
+
+  const file = realpathSync(script);
+
+  for (const dir of upward(dirname(file))) {
+    if (!existsSync(join(dir, 'package.json'))) continue;
+
+    const { name, bin } = manifest(dir);
+
+    if (!name) continue;
+
+    const bins: [string, string][] = typeof bin == 'string' ? [[unscoped(name), bin]] : Object.entries(bin ?? {});
+
+    return bins.find(([, path]) => resolve(dir, path) == file)?.[0];
+  }
+}
+
 /** `description` of an installed package. */
 function described(pkg: string) {
   const at = locate(pkg);
@@ -133,4 +154,4 @@ function described(pkg: string) {
   return at && (manifest(at).description as string | undefined);
 }
 
-export { described, discover, distance, install, locate, owner, peer, unscoped };
+export { binName, described, discover, distance, install, locate, owner, peer, unscoped };
