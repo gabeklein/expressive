@@ -242,7 +242,10 @@ async function ungated(module: Module, sources: Sources, owned: (file: string) =
   const name = basename(file);
 
   if (!/^(index\.|_)/.test(name) || exportsDefault(module)) return [];
-  if (commonjs(module)) return ["Its exports are CommonJS, which gates nothing here - a gate is `export default`."];
+
+  const used = commonjs(module);
+
+  if (used) return [`Its use of \`${used}\` reads as CommonJS exports, which gate nothing here - a gate is \`export default\`. If \`${used}\` is something else, rename it.`];
 
   if (body.some(node => node.type === "ExportNamedDeclaration" && node.specifiers.some(spec => nameOf(spec.exported) === "default")))
     return ["Its default is exported as a type alone, which gates nothing - drop `type` for a gate."];
@@ -261,26 +264,62 @@ async function ungated(module: Module, sources: Sources, owned: (file: string) =
   return found.flat();
 }
 
-/** Whether a module may export as CommonJS - by any use of `exports` or `module.exports`, or with no `import` or `export`, of `module` or `this`. */
-function commonjs({ body }: Module): boolean {
+/** What a module may export with as CommonJS, if anything - `exports` or `module` where nothing it is within declares one, or `this` in a file with no `import` or `export`. */
+function commonjs({ body }: Module): string | undefined {
   const script = !body.some(isModule);
-  const imported = body.flatMap(node => node.type === "ImportDeclaration" && node.importKind !== "type" ? node.specifiers.filter(spec => spec.type !== "ImportSpecifier" || spec.importKind !== "type").map(spec => spec.local.name) : []);
-  const free = (node: any, name: string) => node?.type === "Identifier" && node.name === name && !imported.includes(name);
 
-  const uses = (node: any): boolean => {
-    if (!node || typeof node != "object") return false;
-    if (Array.isArray(node)) return node.some(uses);
+  const search = (node: any, own: string[], inner: boolean): string | undefined => {
+    if (!node || typeof node != "object") return;
 
-    const { type, object, property, computed } = node;
+    if (Array.isArray(node)) {
+      for (const each of node) {
+        const found = search(each, own, inner);
+        if (found) return found;
+      }
+      return;
+    }
 
-    if (type === "TSExportAssignment" || free(node, "exports") || (script && (type === "ThisExpression" || free(node, "module")))) return true;
-    if (type === "MemberExpression" && free(object, "module") && (computed ? property.type !== "Literal" || property.value === "exports" : property.name === "exports")) return true;
+    const { type } = node;
 
-    return Object.entries(node).some(([key, value]) => (computed || node.shorthand || (key !== "key" && key !== "property")) && uses(value));
+    if (type === "TSExportAssignment") return "export =";
+    if (type === "ThisExpression") return script && !inner ? "this" : undefined;
+    if (type === "Identifier" && (node.name === "exports" || node.name === "module") && !own.includes(node.name)) return node.name;
+    if (type === "ImportDeclaration" || type === "ExportAllDeclaration" || (type === "ExportNamedDeclaration" && node.source) || (type === "UnaryExpression" && node.operator === "typeof" && node.argument.type === "Identifier")) return;
+    if (type === "ExportSpecifier") return search(node.local, own, inner);
+
+    const within = [...own, ...declares(node, script)];
+    const unbound = inner || type === "FunctionDeclaration" || type === "FunctionExpression" || type === "PropertyDefinition" || type === "StaticBlock";
+
+    for (const [key, value] of Object.entries(node)) {
+      if (!node.computed && !node.shorthand && (key === "key" || key === "property")) continue;
+
+      const found = search(value, within, unbound);
+      if (found) return found;
+    }
   };
 
-  return body.some(node => node.type !== "ImportDeclaration" && uses(node));
+  return search({ type: "Program", body }, [], false);
 }
+
+/** Names a node declares for what is in it. A script runs in a function given `exports` and `module`, which a `var` or function there only declares again. */
+function declares({ type, body, params, param, init, left }: any, script: boolean): string[] {
+  const statements = (Array.isArray(body) ? body : [init, left]).map(node => node?.declaration ?? node);
+  const declared = statements.flatMap((node: any) =>
+    !node || node.declare ? []
+      : node.type === "VariableDeclaration" ? (script && node.kind === "var" ? [] : node.declarations.flatMap((each: any) => bound(each.id)))
+      : node.type === "ImportDeclaration" ? (node.importKind === "type" ? [] : node.specifiers.filter((spec: any) => spec.importKind !== "type").map((spec: any) => spec.local.name))
+      : node.type === "ClassDeclaration" || (node.type === "FunctionDeclaration" && !script) ? bound(node.id)
+      : []);
+
+  return [...declared, ...(Array.isArray(params) ? params.flatMap(bound) : []), ...(type === "CatchClause" ? bound(param) : [])];
+}
+
+const bound = (node: any): string[] =>
+  !node ? []
+    : node.type === "Identifier" ? [node.name]
+    : node.type === "ObjectPattern" ? node.properties.flatMap((each: any) => bound(each.value ?? each))
+    : node.type === "ArrayPattern" ? node.elements.flatMap(bound)
+    : bound(node.left ?? node.argument ?? node.parameter);
 
 const beside = (path: string) => ["", ".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"].map(ext => path.replace(ext && /\.[cm]?jsx?$/, "") + ext).find(file => statSync(file, { throwIfNoEntry: false })?.isFile());
 
