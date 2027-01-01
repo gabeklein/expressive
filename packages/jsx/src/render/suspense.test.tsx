@@ -2095,6 +2095,36 @@ describe('suspense and recovery', () => {
     expect(root.textContent).toBe('ready');
   });
 
+  it('will hand catch a failed load read through a getter', async () => {
+    const load = mockPromise<string>();
+
+    class App extends Component {
+      data = set(() => load);
+      fallback: Component.Node = <i>loading</i>;
+
+      get text() {
+        return this.data;
+      }
+
+      catch(error: Error) {
+        this.fallback = <b>{error.message}</b>;
+        return new Promise<void>(() => {});
+      }
+
+      render() {
+        return <p>{this.text}</p>;
+      }
+    }
+
+    const root = place(<App />);
+    expect(root.textContent).toBe('loading');
+
+    load.reject(new Error('offline'));
+    await flushMicrotasks();
+
+    expect(root.textContent).toBe('offline');
+  });
+
   it('will show a fallback catch sets while its boundary is hidden', async () => {
     const pending = mockPromise<void>();
 
