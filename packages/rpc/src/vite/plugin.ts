@@ -59,6 +59,16 @@ const NEXT = "x-expressive-next";
 const INDEX = ["ts", "js", "mts", "mjs"].map(ext => `index.${ext}`);
 const REACHED = "rpc";
 
+/** Take the `Model` a reload replaced off the list of mvc copies, where it would refuse a gate. Returns rpc's own as now loaded. */
+function renewed(last: unknown): unknown {
+  const { [Symbol.for("@expressive/rpc.model")]: own, [Symbol.for("@expressive/mvc")]: copies = [] } = globalThis as { [key: symbol]: unknown };
+  const at = (copies as unknown[]).indexOf(last);
+
+  if (at >= 0) (copies as unknown[]).splice(at, 1);
+
+  return own;
+}
+
 export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options = {}): Plugin {
   const base = path.split("/").filter(Boolean).map(part => "/" + part).join("");
   let root = "";
@@ -320,6 +330,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       const { runner } = environment;
       const resolve: Resolve = async (spec, importer) => (await environment.pluginContainer.resolveId(spec, importer))?.id;
       let installed: unknown;
+      let own: unknown;
 
       const runtime = async (): Promise<Runtime> => {
         const { bind, handler, install, route, scoped, serverFor, verify } = await runner.import(RUNTIME);
@@ -327,6 +338,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         if (installed !== install) {
           installed = install;
           install();
+          own = renewed(own);
         }
 
         return { bind, handler, route, scoped, serverFor, verify };
