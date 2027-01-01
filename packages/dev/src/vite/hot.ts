@@ -582,9 +582,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     const at = relative(root, file);
 
     if (type !== "update") {
-      const unresolved = [...broken].map(id => environment.moduleGraph.getModuleById(id)!);
+      const importing = [...modules.flatMap(({ importers }) => [...importers]), ...[...broken].map(id => environment.moduleGraph.getModuleById(id)!)];
 
-      for (const each of [...modules, ...unresolved]) environment.moduleGraph.invalidateModule(each);
+      for (const each of [...modules, ...importing]) environment.moduleGraph.invalidateModule(each);
     }
 
     const count = await queued(() => drop([...modules.map(({ id }) => id!), ...broken]));
