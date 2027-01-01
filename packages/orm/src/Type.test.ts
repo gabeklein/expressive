@@ -2300,6 +2300,23 @@ describe("views", () => {
     expect(() => Broken.table).toThrow("both use column name");
   })
 
+  it("will throw each time fields fail to collect", () => {
+    class User extends connect() {
+      name = str();
+      other = str({ column: "name" });
+    }
+
+    class Post extends connect() {
+      title = str();
+      broken = def(() => { throw new Error("Not today."); });
+      body = str();
+    }
+
+    for (const [type, message] of [[User, "both use column name"], [Post, "Not today."]] as const)
+      for (const use of [() => type.new({} as any), () => type.fields, () => type.fields])
+        expect(use).toThrow(message);
+  })
+
   it("will wait for a parent still loading", async () => {
     class User extends connect() {
       name = str();

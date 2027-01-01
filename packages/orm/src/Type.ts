@@ -797,7 +797,14 @@ abstract class Type extends Model {
     let fields = FIELDS.get(this);
 
     if (!fields) {
-      (Model.new as Function).call(this).set(null);
+      try {
+        (Model.new as Function).call(this).set(null);
+      }
+      catch (error) {
+        FIELDS.delete(this);
+        throw error;
+      }
+
       fields = FIELDS.get(this)!;
     }
 
@@ -861,6 +868,7 @@ abstract class Type extends Model {
     const type = this as unknown as typeof Type;
 
     scoped(type);
+    void type.fields;
 
     return awaitable(placeholder(() => (Model.new as Function).call(type, async (entity: Type) => {
       const { loaded } = type;
