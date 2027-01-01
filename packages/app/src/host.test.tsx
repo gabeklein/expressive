@@ -1,15 +1,17 @@
 import { Component, Model, pending, set } from '@expressive/mvc';
-import { Button, GridLayout, Label, StackLayout, TextField, unsetValue } from '@nativescript/core';
+import * as core from '@nativescript/core';
+import { Label, StackLayout, unsetValue } from '@nativescript/core';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { children, flushMicrotasks, mockPromise, mockWarn } from '../test.setup';
 import { Portal, style } from '.';
 import { render } from './client';
+import { Button, GridLayout, native, TextField } from './nativescript';
 
 const warn = mockWarn();
 
 function mount(node: Component.Node) {
-  const root = new GridLayout();
+  const root = new core.GridLayout();
   const done = render(node, root);
 
   return { root, done };
@@ -28,10 +30,10 @@ afterEach(() => {
 });
 
 it('will create views for tags', () => {
-  const { root } = mount(<stackLayout><label text="hi" /></stackLayout>);
+  const { root } = mount(<view><text>hi</text></view>);
   const [layout] = children(root);
 
-  expect(layout).toBeInstanceOf(StackLayout);
+  expect(layout).toBeInstanceOf(core.FlexboxLayout);
   expect(children(layout)[0]).toMatchObject({ text: 'hi' });
 });
 
@@ -47,12 +49,12 @@ it('will update and unset properties', async () => {
     editable = true;
 
     render() {
-      return <textField hint={this.hint} editable={this.editable} />;
+      return <TextField hint={this.hint} editable={this.editable} />;
     }
   }
 
   const { instance: field, root } = create(Field);
-  const view = children(root)[0] as TextField;
+  const view = children(root)[0] as core.TextField;
 
   expect(view).toMatchObject({ hint: 'name', editable: true });
 
@@ -71,12 +73,12 @@ it('will attach, swap and remove event listeners through one native listener', a
     handler: (() => void) | undefined = first;
 
     render() {
-      return <button onTap={this.handler}>Go</button>;
+      return <Button onTap={this.handler}>Go</Button>;
     }
   }
 
   const { instance: tap, root, done } = create(Tap);
-  const button = children(root)[0] as Button & { notify(name: string): void; listeners: Map<string, Set<unknown>> };
+  const button = children(root)[0] as core.Button & { notify(name: string): void; listeners: Map<string, Set<unknown>> };
 
   const [listener] = button.listeners.get('tap')!;
 
@@ -103,7 +105,7 @@ it('will attach, swap and remove event listeners through one native listener', a
 });
 
 it('will skip an empty handler', () => {
-  const { root } = mount(<button onTap={null as any} />);
+  const { root } = mount(<Button onTap={null as any} />);
 
   expect((children(root)[0] as any).listeners.size).toBe(0);
 });
@@ -113,7 +115,7 @@ it('will set up a view before showing it', async () => {
     more = false;
 
     render() {
-      return <stackLayout>{this.more && <label text="late" onLoaded={() => {}} />}</stackLayout>;
+      return <view>{this.more && <text label="later">late</text>}</view>;
     }
   }
 
@@ -123,14 +125,14 @@ it('will set up a view before showing it', async () => {
   const insert = layout.insertChild.bind(layout);
 
   layout.insertChild = (view: any, index) => {
-    inserted.push({ text: view.text, loaded: view.listeners.get('loaded')?.size });
+    inserted.push({ text: view.text, label: view.accessibilityLabel });
     return insert(view, index);
   };
 
   list.more = true;
   await flushMicrotasks();
 
-  expect(inserted).toEqual([{ text: 'late', loaded: 1 }]);
+  expect(inserted).toEqual([{ text: 'late', label: 'later' }]);
 });
 
 it('will reset parsed grid specs to empty', async () => {
@@ -138,12 +140,12 @@ it('will reset parsed grid specs to empty', async () => {
     rows: string | undefined = '*, *';
 
     render() {
-      return <gridLayout rows={this.rows} />;
+      return <GridLayout rows={this.rows} />;
     }
   }
 
   const { instance: grid, root } = create(Grid);
-  const view = children(root)[0] as GridLayout;
+  const view = children(root)[0] as core.GridLayout;
 
   grid.rows = undefined;
   await flushMicrotasks();
@@ -156,7 +158,7 @@ it('will drop style values native views reject', async () => {
     color = 'var(--brand)';
 
     render() {
-      return <label style={{ color: this.color }} />;
+      return <text style={{ color: this.color }} />;
     }
   }
 
@@ -181,12 +183,14 @@ it('will drop style values native views reject', async () => {
 });
 
 it('will apply style rules and inline styles to views', async () => {
+  const Title = native(Label);
+
   class Card extends Component {
     big = true;
     text = 'one';
 
     render() {
-      return <label text={this.text} _title={this.big} style={{ fontSize: this.big ? 32 : undefined }} className={this.big ? 'card' : ''} />;
+      return <Title text={this.text} _title={this.big} style={{ fontSize: this.big ? 32 : undefined }} className={this.big ? 'card' : ''} />;
     }
   }
 
@@ -214,7 +218,7 @@ it('will apply style rules and inline styles to views', async () => {
 it('will warn once for a conditional rule it drops', () => {
   class Pressed extends Component {
     render() {
-      return <stackLayout><button _press /><button _press /></stackLayout>;
+      return <view><button _press /><button _press /></view>;
     }
   }
 
@@ -249,7 +253,7 @@ it('will set function and object refs', async () => {
     ref: unknown = fn;
 
     render() {
-      return <label ref={this.ref as any} />;
+      return <text ref={this.ref as any} />;
     }
   }
 
@@ -281,7 +285,7 @@ it('will attach only the latest ref once a suspended view shows', async () => {
     value = set(() => loaded);
 
     render() {
-      return <label text={this.value} />;
+      return <text>{this.value}</text>;
     }
   }
 
@@ -293,12 +297,12 @@ it('will attach only the latest ref once a suspended view shows', async () => {
   function Page() {
     const { page, ref } = Nav.get();
 
-    return page == 'next' ? <stackLayout ref={ref}><Loads /></stackLayout> : <label text="home" />;
+    return page == 'next' ? <view ref={ref}><Loads /></view> : <text>home</text>;
   }
 
   class App extends Component {
     nav = new Nav();
-    fallback = <label text="loading" />;
+    fallback = <text>loading</text>;
 
     render() {
       return <Page />;
@@ -323,7 +327,7 @@ it('will render a portal into a view', async () => {
     open = true;
 
     render() {
-      return this.open && <Portal into={target}><label text="modal" /></Portal>;
+      return this.open && <Portal into={target}><text>modal</text></Portal>;
     }
   }
 
@@ -342,7 +346,7 @@ it('will render a portal into a view', async () => {
 it('will reject a selector as a portal target', () => {
   const Any = Portal as any;
 
-  expect(() => mount(<Any into="#modal"><label /></Any>)).toThrow('Portal targets must be views on a native host.');
+  expect(() => mount(<Any into="#modal"><text /></Any>)).toThrow('Portal targets must be views on a native host.');
 });
 
 it('will replace a root rendered into the same view', async () => {
@@ -350,15 +354,15 @@ it('will replace a root rendered into the same view', async () => {
     value = 0;
 
     render() {
-      return <label text={String(this.value)} />;
+      return <text>{String(this.value)}</text>;
     }
   }
 
-  const root = new GridLayout();
+  const root = new core.GridLayout();
   let first!: Count;
 
   render(<Count is={(value) => { first = value; }} />, root);
-  render(<label text="second" />, root);
+  render(<text>second</text>, root);
 
   first.value = 1;
   await flushMicrotasks();

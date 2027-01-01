@@ -7,14 +7,14 @@ const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;
 export class Root extends Route {
   catch(error: Error): Promise<void> | void {
     if (error instanceof NotFound) {
-      this.fallback = <stackLayout padding={24}><label text="Not found" /><button text="Home" onTap={() => this.router.go('/')} /></stackLayout>;
+      this.fallback = <view style={{ padding: 24, gap: 12 }}><text>Not found</text><button onTap={() => this.router.go('/')}>Home</button></view>;
       return;
     }
 
     console.error(error);
 
     return new Promise<void>((retry) => {
-      this.fallback = <stackLayout padding={24}><label text="Something went wrong" />{DEV && <label textWrap text={error.message} />}<button text="Try again" onTap={() => retry()} /></stackLayout>;
+      this.fallback = <view style={{ padding: 24, gap: 12 }}><text>Something went wrong</text>{DEV && <text>{error.message}</text>}<button onTap={retry}>Try again</button></view>;
     });
   }
 }

@@ -1,6 +1,8 @@
 import type { Plugin } from 'vite';
 
 const CORE = /(^|[\\/])@nativescript[\\/]core([\\/]|$)/;
+/** What a route module may import that has to reach `resolveId`, where Vite would leave it to Node. An alias does that, even to the same name. */
+const NATIVE = ['@nativescript/core', '@expressive/app/nativescript'];
 const EMPTY = '\0expressive:nativescript';
 const BUNDLE = '@expressive/app:bundle';
 const ENTRY = 'virtual:entry-with-polyfills';
@@ -35,6 +37,7 @@ export function native(): Plugin {
       const scan = !bundled && command == 'build' && !isSsrBuild;
 
       return {
+        resolve: { alias: NATIVE.slice(+bundled).map((name) => ({ find: name, replacement: name })) },
         define: { __API_URL__: JSON.stringify(process.env.API_URL ?? '') },
         ...(bundled && command == 'serve' && { server: { host: lan() || '127.0.0.1', cors: false } }),
         ...(scan && { build: { rolldownOptions: { external: [/^@nativescript\//] } } })

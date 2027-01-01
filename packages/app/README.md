@@ -1,7 +1,7 @@
 <h1 align="center">@expressive/app</h1>
 
 <p align="center">
-  Native apps on Expressive: pages from files and server calls, rendered to NativeScript views.
+  Native apps on Expressive: pages from files and server calls, rendered to native views.
 </p>
 
 ---
@@ -27,10 +27,10 @@ export default class Order extends Route {
 
   render() {
     return (
-      <stackLayout>
-        <label>Order {this.id}: {this.amount}</label>
+      <view>
+        <text>Order {this.id}: {this.amount}</text>
         <button onTap={() => this.go('/')}>Home</button>
-      </stackLayout>
+      </view>
     );
   }
 }

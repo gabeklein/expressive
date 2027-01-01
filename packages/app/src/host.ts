@@ -3,13 +3,20 @@ import { PORTAL, flatten, inserted, isVNode, render as renderWith, vnode } from 
 import type { Claim, Container, Fiber, Host, RenderNode, Styles, StyleTarget } from '@expressive/jsx';
 
 import { NativeNode, element, fragment, hold, marker, release, text } from './nodes';
-import { create } from './tags';
+import { VIEW } from './native-view';
+import { bodyOf, create, EVENTS, fit, specOf } from './tags';
 
 const RESERVED = ['children', 'className', 'key', 'ref', 'style'];
 const TARGET = {} as StyleTarget;
 const PARSED = ['rows', 'columns'];
 const listeners = new WeakMap<View, Map<string, { handler: Function; listener: (data: any) => void }>>();
 const refs = new WeakMap<Fiber, unknown>();
+
+/** Style of a `scroll` that its content takes. */
+const CONTENT = /^(padding|gap$|rowGap$|columnGap$|align(Items|Content)$|justifyContent$|flexWrap$)/;
+const EDGE: Record<string, string> = { start: 'flex-start', end: 'flex-end' };
+const DOWN: Record<string, string> = { start: 'top', center: 'middle', end: 'bottom' };
+const ACROSS: Record<string, string> = { start: 'left', end: 'right' };
 
 const PLAIN = /^\.[\w-]+\{/;
 
@@ -35,7 +42,7 @@ const native: Host = {
   text: (_, value) => text(value) as never,
   marker: (_, kind) => marker(kind) as never,
   fragment: () => fragment() as never,
-  mount: (fiber, value, parent, before) => parent.insertBefore(hold(element(create(value.type as string))) as never, before),
+  mount: (fiber, value, parent, before) => parent.insertBefore(hold(element(build(value.type as string, value.props))) as never, before),
   patch(fiber, value, previous) {
     const view = viewOf(fiber);
     const last = fiber.props!;
@@ -72,13 +79,37 @@ function viewOf(fiber: Fiber) {
   return (fiber.start as unknown as NativeNode).view!;
 }
 
+function build(type: string, props: Record<PropertyKey, any>) {
+  return type == 'native' ? new (props[VIEW] as new () => View)() : create(type, props);
+}
+
+let quiet = false;
+
 function prop(view: View, key: string, next: unknown) {
-  if (!/^on[A-Z]/.test(key)) {
-    (view as any)[key] = next ?? (PARSED.includes(key) ? '' : unsetValue);
+  const spec = specOf(view);
+
+  if (!spec) {
+    if (/^on[A-Z]/.test(key)) listen(view, key[2].toLowerCase() + key.slice(3), next, (data) => [data]);
+    else (view as any)[key] = next ?? (PARSED.includes(key) ? '' : unsetValue);
     return;
   }
 
-  const name = key[2].toLowerCase() + key.slice(3);
+  const event = spec.events?.[key];
+
+  if (event) listen(view, event[0], next, () => !quiet && [event[1](view)]);
+  else if (EVENTS[key]) listen(view, EVENTS[key], next, ({ state }) => !(state > 1) && []);
+  else if (key == 'label') {
+    view.accessible = next != null || (unsetValue as never);
+    view.accessibilityLabel = (next ?? unsetValue) as string;
+  } else if (spec.props?.[key]) {
+    quiet = true;
+    spec.props[key](view, next);
+    quiet = false;
+  } else if (__DEV__) console.warn(`"${key}" is not a prop of this tag - dropped.`);
+}
+
+/** Calls `next` with what `read` makes of each event, unless that is false. */
+function listen(view: View, name: string, next: unknown, read: (data: any) => unknown[] | false) {
   let map = listeners.get(view);
 
   if (!map) listeners.set(view, (map = new Map()));
@@ -90,7 +121,14 @@ function prop(view: View, key: string, next: unknown) {
     map.delete(name);
   } else if (current) current.handler = next;
   else {
-    const entry = { handler: next, listener: (data: any) => entry.handler(data) };
+    const entry = {
+      handler: next,
+      listener(data: any) {
+        const args = read(data);
+
+        if (args) entry.handler(...args);
+      }
+    };
 
     map.set(name, entry);
     view.on(name, entry.listener);
@@ -98,8 +136,8 @@ function prop(view: View, key: string, next: unknown) {
 }
 
 function style(view: View, previous: Claim | undefined, next: Claim) {
-  const before = previous ? flatten(previous) : {};
-  const after = flatten(next);
+  const before = previous ? translate(flatten(previous)) : {};
+  const after = translate(flatten(next));
 
   if ((previous?.className || '') !== next.className) view.className = next.className;
 
@@ -108,18 +146,50 @@ function style(view: View, previous: Claim | undefined, next: Claim) {
 
   for (const [key, value] of Object.entries(after))
     if (before[key] !== value) assign(view, key, value);
+
+  fit(view, (after.flexShrink ?? after.flex) != null);
+}
+
+/** CSS as NativeScript spells it. A `px` is a point, where NativeScript's own is a pixel of the screen. */
+function translate(declarations: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+
+  for (const [key, given] of Object.entries(declarations)) {
+    const value = typeof given == 'string' ? given.replace(/(\d)px\b/g, '$1') : given;
+    const edge = EDGE[value as string] ?? value;
+
+    if (key == 'justifySelf') out.horizontalAlignment = ACROSS[value as string] ?? value;
+    else if (key == 'textAlign') out.textAlignment = value;
+    else if (key == 'alignSelf') {
+      out.alignSelf = edge;
+      out.verticalAlignment = DOWN[value as string] ?? value;
+    } else if (key == 'border' && typeof value == 'string') {
+      const [width, , ...color] = value.split(' ');
+
+      out.borderWidth = width == 'none' ? 0 : width;
+      out.borderColor = color.join(' ') || undefined;
+    } else out[key] = /^(align|justify)/.test(key) ? edge : value;
+  }
+
+  return out;
 }
 
 function assign(view: View, key: string, value: unknown) {
-  const style = view.style as any;
+  const style = (CONTENT.test(key) ? bodyOf(view) : view).style as any;
+  const initial = specOf(view)?.style?.[key] ?? unsetValue;
   const variable = typeof value == 'string' && value.includes('var(');
+
+  if (!(key in style)) {
+    if (__DEV__) console.warn(`Style "${key}" is not one native views have - dropped.`);
+    return;
+  }
 
   if (!variable)
     try {
-      return void (style[key] = value ?? unsetValue);
+      return void (style[key] = value ?? initial);
     } catch {}
 
-  style[key] = unsetValue;
+  style[key] = initial;
   if (__DEV__) console.warn(`Style "${key}: ${value}" is not a value native views accept - dropped.`);
 }
 

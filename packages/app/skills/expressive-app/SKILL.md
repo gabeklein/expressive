@@ -1,6 +1,6 @@
 ---
 name: expressive-app
-description: Native apps on Expressive MVC (@expressive/app) - pages from an app/ folder and server calls from api/, rendered to NativeScript views on iOS and Android. Use when building or debugging an @expressive/app app - setup, routes and calls natively, native tags and events, style() on views, refs, hot reload, builds. File routes and api/ rules live in the expressive-dev skill, the Model API in expressive-mvc.
+description: Native apps on Expressive MVC (@expressive/app) - pages from an app/ folder and server calls from api/, rendered to native views on iOS and Android. Use when building or debugging an @expressive/app app - setup, routes and calls natively, tags such as view, row, text and input, NativeScript's own views, style(), refs, hot reload, builds. File routes and api/ rules live in the expressive-dev skill, the Model API in expressive-mvc.
 ---
 
 # Native apps
@@ -83,40 +83,95 @@ The dev server answers this machine only and refuses other origins. For a device
 
 To render into a layout or `ContentView` built elsewhere, use `render(node, view)` from `@expressive/app/client`. It returns an unmount function.
 
-## Tags and props
+## Tags
 
-Tags are NativeScript view classes with a lowercase first letter:
-- layouts: `absoluteLayout`, `dockLayout`, `flexboxLayout`, `gridLayout`, `stackLayout`, `wrapLayout`, `contentView`, `scrollView`;
-- views: `activityIndicator`, `button`, `datePicker`, `htmlView`, `image`, `label`, `listPicker`, `placeholder`, `progress`, `searchBar`, `segmentedBar`, `slider`, `switch`, `textField`, `textView`, `timePicker`, `webView`.
+| Tag | Does | Props |
+|---|---|---|
+| `view` | stacks children in a column | |
+| `row` | lays children out in a row | |
+| `scroll` | scrolls any number of children | `horizontal` |
+| `layers` | puts children in one space, later ones in front | |
+| `text` | shows text, wrapping | `lines` |
+| `button` | the platform's button | `disabled` |
+| `input` | edits text | `value`, `onChange`, `onSubmit`, `placeholder`, `type`, `multiline`, `disabled` |
+| `image` | shows a picture | `src`, `fit` |
+| `switch` | on or off | `value`, `onChange`, `disabled` |
+| `spinner` | shows loading | |
 
-Props and children:
+Every tag takes `onTap`, `onLongPress`, `label` (for screen readers), `ref`, `style`, `key` and `_rule` props. Nothing else - there is no `onClick`, `className` or HTML tag.
 
-- Props set view properties of the same name (`text`, `hint`, `isEnabled`, `src`). `null` or `undefined` resets one to its default; `false` is assigned as-is, so `text={cond && 'x'}` shows "false".
-- `on` + event name attaches a listener: `onTap`, `onTextChange`, `onCheckedChange`. The handler gets NativeScript's event data, `object` typed as the view; other fields are untyped. A view is set up - props, listeners, children - before it joins its parent, so `onLoaded` sees it complete; `onUnloaded` fires as it leaves.
-- Text children of a layout render as `label`s. Text children of a text view (`label`, `button`, `textField`, `textView`) become its `text`.
+- `onChange` and `onSubmit` receive the value, not an event. `onTap` and `onLongPress` receive nothing.
+- `onChange` tells only what the user did, never a `value` your code set. A handler that leaves `value` as it was does not undo what was typed.
+- Text outside a tag renders as `text`. `text` and `button` hold text alone - put styled parts side by side in a `row`.
+- `multiline` is settled when the input is created, and has no `onSubmit`.
+- `fit` is `contain` unless `cover`, `fill` or `none`.
+- `ref` receives the NativeScript view once it is attached.
 - `isElement`, `typeOf`, `propsOf` and `childrenOf` from `@expressive/app/jsx-runtime` read elements passed as children.
-- `ref` takes a callback or `{ current }` object and receives the view once it is attached.
 
 ```tsx
-class Counter extends Component {
-  count = 0;
+class Note extends Component {
+  note = '';
+  saving = false;
 
   render() {
     return (
-      <stackLayout>
-        <label _title>Count: {this.count}</label>
-        <button onTap={() => this.count++}>Increment</button>
-      </stackLayout>
+      <layers>
+        <scroll _page>
+          <text _title>Note</text>
+          <input multiline value={this.note} onChange={(note) => (this.note = note)} />
+        </scroll>
+        {this.saving && <spinner />}
+        <button _save onTap={this.save}>Save</button>
+      </layers>
     );
   }
 }
+
+style(Note, {
+  _page: { padding: 16, gap: 12 },
+  _title: { fontSize: 28, fontWeight: 700 },
+  _save: { alignSelf: 'end', justifySelf: 'end', margin: 20 }
+});
 ```
+
+## Layout
+
+- Layout is flexbox: `gap`, `padding`, `margin`, `alignItems`, `justifyContent`, `flexGrow`, `flexWrap`. No `display`, `position`, CSS grid or `overflow`.
+- In `layers` a child fills the space unless `alignSelf` places it vertically and `justifySelf` horizontally: `start`, `center`, `end`. The front child gets the taps, so a cover blocks what is behind it.
+- In a `row` too narrow for its children, `text`, `input` and layouts give up space, down to their longest word. Anything else keeps its size. In a column only a `scroll` gives up space. `flexShrink` overrides either.
+- On a `scroll`, `padding`, `gap`, alignment and `flexWrap` apply to its content.
+- A `scroll` draws every child. There is no list that draws only visible rows.
 
 ## Styles
 
-`style(Component, map)`, `_rule` props and the `style` prop work as in expressive-jsx - see expressive-dom's Styles section for the grammar. Declarations land on `view.style`, so values are NativeScript style values. `style()` maps are typed as CSS - write lengths as strings (`fontSize: '32'`, `margin: '12'`) and pass NativeScript-only properties (`horizontalAlignment`, `textAlignment`, `placeholderColor`) through the `style` prop, which also takes numbers. A value native views reject - an invalid color, a `$` variable's `var(--x)` - is dropped, with a dev warning. `className` sets the view's NativeScript CSS class.
+`style(Component, map)`, `_rule` props and the `style` prop work as in expressive-jsx - see expressive-dom's Styles section for the grammar. A rule named for a tag (`_text`) styles each one the component renders.
 
-Rules with conditions - `:state`, `@media`, `$` conditions - have no native equivalent and are dropped; dev builds warn once per rule. There is no unit pack yet - `Css` is the web pack and is not exported here.
+- A number is a point, and so is `px`.
+- `border` takes `'1px solid #ccc'`, all sides alike. `lineHeight` is points, not a ratio.
+- Text styles (`color`, `fontSize`, `fontWeight`) reach the views inside. `multiline` inputs have a `fontSize` of their own, 17.
+- A property or value native views don't have is dropped, with a dev warning. So is a `var()`.
+- Rules with conditions - `:state`, `@media`, `$` conditions - are dropped; dev builds warn once per rule.
+- NativeScript-only properties (`placeholderColor`) go through the `style` prop.
+
+## NativeScript's views
+
+For what no tag covers, `@expressive/app/nativescript` exports NativeScript's views as components under their own names, typed with their own props. Use a tag where there is one - these tie a screen to NativeScript.
+
+```tsx
+import { native, Slider } from '@expressive/app/nativescript';
+import { MapView } from 'some-map-plugin';
+
+const Map = native(MapView);
+
+<Slider minValue={0} maxValue={10} value={this.size} onValueChange={(event) => (this.size = event.value)} />
+```
+
+- Layouts: `AbsoluteLayout`, `DockLayout`, `FlexboxLayout`, `GridLayout`, `StackLayout`, `WrapLayout`, `ContentView`, `ScrollView`.
+- Views: `ActivityIndicator`, `Button`, `DatePicker`, `HtmlView`, `Image`, `Label`, `ListPicker`, `Placeholder`, `Progress`, `SearchBar`, `SegmentedBar`, `Slider`, `Switch`, `TextField`, `TextView`, `TimePicker`, `WebView`.
+- `native(Class)` makes one from a plugin's view or your own.
+- Props set properties of the same name; `null` or `undefined` resets one. `on` and an event's name listens, receiving NativeScript's event.
+- They mix with tags as parent or child. `row`, `col` and the like go on these, not on tags.
+- Tag rules in `style()` don't match them. A `_rule` prop on one works.
 
 ## Hot reload
 
@@ -128,5 +183,5 @@ Edits to `render()`, methods and `style()` rules patch in place - Model state su
 
 ## Not supported
 
-- `listView` and other template-driven views; plugin and custom view classes.
+- NativeScript's `ListView` and other template-driven views.
 - Server rendering and hydration.

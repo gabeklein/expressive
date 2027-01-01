@@ -93,6 +93,13 @@ it('will empty NativeScript where a module loads on the server', () => {
   expect(load('/app/main.ts')).toBeUndefined();
 });
 
+it('will have Vite resolve what it empties, not Node', () => {
+  const names = (options: Options) => setup(options).added.resolve.alias.map(({ find, replacement }: { find: string; replacement: string }) => find == replacement && find);
+
+  expect(names({ bundled: false })).toEqual(['@nativescript/core', '@expressive/app/nativescript']);
+  expect(names({})).toEqual(['@expressive/app/nativescript']);
+});
+
 describe("NativeScript's build", () => {
   afterEach(() => {
     vi.useRealTimers();

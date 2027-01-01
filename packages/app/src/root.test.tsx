@@ -28,7 +28,7 @@ it('will show where nothing was found, with a way home', async () => {
   const stop = Router.on({ setup(self) { router = self; } });
   const { text, tap } = show(() => {
     if (Router.get().path != '/') throw new NotFound();
-    return <label text="home" />;
+    return <text>home</text>;
   });
 
   stop();
@@ -46,7 +46,7 @@ it('will log an error nothing caught, name it in dev, and render again on retry'
 
   const { text, tap } = show(() => {
     if (broken) throw error;
-    return <label text="page" />;
+    return <text>page</text>;
   });
 
   await vi.waitFor(() => expect(text()).toEqual(['Something went wrong', 'broke', 'Try again']));

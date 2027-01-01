@@ -39,6 +39,10 @@
       "types": "./dist/fetch.d.ts",
       "default": "./dist/fetch.js"
     },
+    "./nativescript": {
+      "types": "./dist/nativescript.d.ts",
+      "default": "./dist/nativescript.js"
+    },
     "./node": {
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"

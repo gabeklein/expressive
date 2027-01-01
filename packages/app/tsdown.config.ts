@@ -12,6 +12,7 @@ export default defineConfig({
     config: 'src/config.ts',
     server: 'src/server.ts',
     fetch: 'src/fetch.ts',
+    nativescript: 'src/nativescript.ts',
     node: 'src/node.ts',
     cli: 'src/cli.ts',
     reader: 'src/reader.ts',

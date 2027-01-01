@@ -1,4 +1,7 @@
-import { ContentView, Label, LayoutBase, TextBase, View } from '@nativescript/core';
+import { ContentView, LayoutBase, TextBase, View } from '@nativescript/core';
+import type { Label } from '@nativescript/core';
+
+import { bodyOf, create, fit } from './tags';
 
 type Kind = 1 | 3 | 8 | 11;
 
@@ -9,7 +12,9 @@ class NativeNode {
   constructor(
     readonly nodeType: Kind,
     private value: string | null = null,
-    readonly view?: View
+    readonly view?: View,
+    /** The view its children go in. */
+    readonly body = view
   ) {}
 
   get nodeValue() {
@@ -79,7 +84,7 @@ class NativeNode {
     const parent = this.parentNode;
     if (!parent) return;
 
-    const view = parent.view;
+    const view = parent.body;
     const own = this.view || labels.get(this);
 
     if (view instanceof LayoutBase && own?.parent === view) view.removeChild(own);
@@ -103,7 +108,7 @@ const elements = new WeakMap<View, NativeNode>();
 function element(view: View) {
   let node = elements.get(view);
 
-  if (!node) elements.set(view, (node = new NativeNode(1, null, view)));
+  if (!node) elements.set(view, (node = new NativeNode(1, null, view, bodyOf(view))));
 
   return node;
 }
@@ -139,7 +144,7 @@ function labelOf(node: NativeNode) {
   let label = labels.get(node);
 
   if (!label) {
-    labels.set(node, (label = new Label()));
+    labels.set(node, (label = create('text') as Label));
     label.text = node.nodeValue!;
   }
 
@@ -147,7 +152,7 @@ function labelOf(node: NativeNode) {
 }
 
 function attach(parent: NativeNode, node: NativeNode) {
-  const { view, childNodes } = parent;
+  const { body: view, childNodes } = parent;
   const own = view instanceof LayoutBase && viewOf(node);
 
   if (own) {
@@ -157,7 +162,10 @@ function attach(parent: NativeNode, node: NativeNode) {
       .find((sibling) => sibling?.parent === view);
 
     view.insertChild(own, next ? view.getChildIndex(next) : view.getChildrenCount());
+    fit(own);
   }
+
+  if (__DEV__ && view instanceof TextBase && node.view && !pending.has(node)) console.warn('Text and buttons hold text alone - a view inside one is not shown.');
 
   syncText(parent);
   syncContent(parent);
@@ -177,7 +185,7 @@ function syncText(node: NativeNode | null) {
 }
 
 function syncContent(node: NativeNode) {
-  const { view } = node;
+  const { body: view } = node;
 
   if (!(view instanceof ContentView)) return;
 

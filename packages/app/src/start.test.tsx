@@ -28,8 +28,8 @@ afterEach(() => {
 const create = () => (vi.mocked(Application.run).mock.calls[0][0] as { create(): GridLayout }).create();
 
 it('will start the app once on a root layout', () => {
-  start(() => <label text="hello" />);
-  start(() => <label text="again" />);
+  start(() => <text>hello</text>);
+  start(() => <text>again</text>);
 
   expect(Application.run).toHaveBeenCalledTimes(1);
 
@@ -40,7 +40,7 @@ it('will start the app once on a root layout', () => {
 });
 
 it('will unmount the previous tree when the app recreates its root', () => {
-  start(() => <label text="hello" />);
+  start(() => <text>hello</text>);
 
   const first = create();
   const second = create();
@@ -64,7 +64,7 @@ it('will send calls to the dev server its modules load from', async () => {
 it('will tell its page to calls made from it', async () => {
   const path = () => (globalThis as unknown as Record<symbol, () => string | undefined>)[LIVE]();
 
-  start(() => <Router path="/order/7"><label /></Router>);
+  start(() => <Router path="/order/7"><text /></Router>);
   expect(path()).toBeUndefined();
 
   create();

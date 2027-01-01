@@ -5,10 +5,79 @@ import type { LayoutBase, View } from '@nativescript/core';
 vi.mock('@nativescript/core', () => {
   const unsetValue = Symbol('unset');
 
+  const known = new Proxy({}, { has: (_, key) => key != 'cursor' });
+  const [UNSPECIFIED, EXACTLY, AT_MOST] = [0, 1e6, 2e6];
+
+  const layout = {
+    UNSPECIFIED,
+    EXACTLY,
+    AT_MOST,
+    makeMeasureSpec: (size: number, mode: number) => mode + size,
+    getMeasureSpecMode: (spec: number) => Math.floor(spec / 1e6) * 1e6,
+    getMeasureSpecSize: (spec: number) => spec % 1e6,
+    toDevicePixels: (value: number) => value
+  };
+
   class View {
     parent: View | null = null;
     className = '';
-    style: Record<string, unknown> = {};
+    style: Record<string, any> = Object.create(known);
+    isCollapsed = false;
+    effectiveWidth = -2;
+    effectiveHeight = -2;
+    effectiveMinWidth = 0;
+    effectivePaddingLeft = 0;
+    effectivePaddingRight = 0;
+    effectiveMarginLeft = 0;
+    effectiveMarginRight = 0;
+    effectiveMarginTop = 0;
+    effectiveMarginBottom = 0;
+    insets = { left: 0, right: 0, top: 0, bottom: 0 };
+    /** What it takes where nothing limits it, and each spec it was measured with. */
+    natural: [number, number] = [0, 0];
+    specs: [number, number][] = [];
+    measured: [number, number] = [0, 0];
+
+    get flexShrink() {
+      return this.style.flexShrink ?? 1;
+    }
+
+    get flexGrow() {
+      return this.style.flexGrow ?? 0;
+    }
+
+    get alignSelf() {
+      return this.style.alignSelf ?? 'auto';
+    }
+
+    getSafeAreaInsets() {
+      return this.insets;
+    }
+
+    getMeasuredWidth() {
+      return this.measured[0];
+    }
+
+    getMeasuredHeight() {
+      return this.measured[1];
+    }
+
+    measure(width: number, height: number) {
+      this.specs.push([width, height]);
+      this.onMeasure(width, height);
+    }
+
+    onMeasure(width: number, height: number) {
+      this.measured = [width, height].map((spec, side) => {
+        const size = layout.getMeasureSpecSize(spec);
+        const mode = layout.getMeasureSpecMode(spec);
+
+        return mode == EXACTLY ? size : mode == AT_MOST ? Math.min(size, this.natural[side]) : this.natural[side];
+      }) as [number, number];
+    }
+
+    onLayout() {}
+
     listeners = new Map<string, Set<(data: object) => void>>();
 
     on(name: string, listener: (data: object) => void) {
@@ -27,6 +96,10 @@ vi.mock('@nativescript/core', () => {
 
   class LayoutBase extends View {
     children: View[] = [];
+
+    eachLayoutChild(callback: (child: View) => void) {
+      this.children.forEach((child) => callback(child));
+    }
 
     getChildAt(index: number) {
       return this.children[index];
@@ -69,11 +142,47 @@ vi.mock('@nativescript/core', () => {
   }
 
   class TextBase extends View {
-    text = '';
+    #text = '';
+
+    get text() {
+      return this.#text;
+    }
+
+    set text(value: string) {
+      this.#text = value;
+      this.notify('textChange');
+    }
+  }
+
+  class FlexboxLayout extends LayoutBase {
+    get flexDirection() {
+      return this.style.flexDirection ?? 'row';
+    }
+
+    set flexDirection(value: string) {
+      this.style.flexDirection = value;
+    }
+
+    get alignItems() {
+      return this.style.alignItems ?? 'stretch';
+    }
+
+    _getReorderedChildAt(index: number) {
+      return this.children[index];
+    }
+
+    _expandFlexItems() {
+      return 'expanded';
+    }
+
+    _shrinkFlexItems() {
+      return 'shrunk';
+    }
   }
 
   return {
     unsetValue,
+    Utils: { layout },
     View,
     LayoutBase,
     ContentView,
@@ -84,7 +193,7 @@ vi.mock('@nativescript/core', () => {
     Button: class Button extends TextBase {},
     DatePicker: class DatePicker extends View {},
     DockLayout: class DockLayout extends LayoutBase {},
-    FlexboxLayout: class FlexboxLayout extends LayoutBase {},
+    FlexboxLayout,
     GridLayout: class GridLayout extends LayoutBase {},
     HtmlView: class HtmlView extends View {},
     Image: class Image extends View {},
