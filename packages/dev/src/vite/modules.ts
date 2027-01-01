@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { dirname, join, relative, resolve as resolvePath } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
@@ -27,12 +28,31 @@ export function appOwned(root: string, platform: string) {
   return holds(root) ? [platform, "@expressive/mvc"] : [platform];
 }
 
+/** The manifest of the `@expressive/rpc` which code in `dir` imports. */
+function rpcFrom(dir: string): string | undefined {
+  const file = join(dir, "node_modules/@expressive/rpc/package.json");
+
+  return existsSync(file) ? realpathSync(file) : dir === dirname(dir) ? undefined : rpcFrom(dirname(dir));
+}
+
+/** Where `file` imports another copy of `@expressive/rpc` than this package runs, both versions and what to say of them. */
+export function splitRpc(root: string, owner: string, file: string) {
+  const [theirs, ours] = [file, fileURLToPath(import.meta.url)].map(from => rpcFrom(dirname(from)));
+
+  if (!theirs || theirs === ours) return;
+
+  const [found, used] = [theirs, ours!].map(manifest => JSON.parse(readFileSync(manifest, "utf8")).version as string);
+  const [importer, app, own] = [file, dirname(theirs), dirname(ours!)].map(path => relative(root, path));
+
+  return { found, used, text: `${importer} imports @expressive/rpc ${found} (${app}), but ${owner} runs on ${used} (${own})` };
+}
+
 const ENTRY = "expressive:route-modules";
 const CALLS = "\0expressive:call:";
 const SHEET = "\0expressive:sheet";
 const COMPONENT = "expressive:component";
 const ROUTE = "expressive:route";
-const SCRIPT = /\.[cm]?[jt]sx?$/;
+export const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 const BLANK = `const Blank = new Proxy(Error, {
   get(target, key, type) {

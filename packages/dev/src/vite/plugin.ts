@@ -21,7 +21,7 @@ import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
 import { documentEntry, outline, partsOf } from "./document";
-import { altered, appOwned, devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from "./modules";
+import { altered, appOwned, devModules, routeModules, ROUTES_ENV, SCRIPT, splitRpc, stubbed, stubOf, type Kept } from "./modules";
 import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
@@ -57,6 +57,8 @@ const SETTINGS = "settings.ts";
 const INDEX = "settings-index.ts";
 
 const OWN = "@expressive/dev";
+const RPC = "@expressive/rpc";
+const ONE_RPC = "install one version. `npm ls @expressive/rpc` shows each.";
 
 /** The plugin's API - `config()` loads the app's settings: `index.dev.ts`'s when it exists, else `index.ts`'s. */
 export interface Host {
@@ -229,7 +231,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   };
   const serverFile = ({ file, name, path }: ServerModule): ApiFile => ({ file, name, path, kind: "call" });
 
-  const own = (id: string, importer?: string) => id === "@expressive/rpc" && importer === callId;
+  let warned = false;
+
   const builtNames = [...new Set([OWN, owner])].flatMap(name => [`${name}/fetch`, `${name}/node`]);
 
   const generatedPath = (id: string, importer?: string) => {
@@ -683,6 +686,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       aliases = user.resolve;
       build = env.command !== "build" ? undefined : env.isSsrBuild ? "server" : "client";
       prerendering = user.build?.rollupOptions?.input === PRERENDER_ENTRY;
+      warned = prerendering;
       settings = build && (await buildConfig(project, user.resolve));
 
       const reserved = reservedApi(root);
@@ -827,7 +831,16 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           return generated;
       }
 
-      if (own(id, importer)) return this.resolve(id, fileURLToPath(import.meta.url), { skipSelf: true });
+      if (id === RPC) {
+        const split = !warned && !options.ssr && importer && importer !== callId && splitRpc(root, owner, importer.split("?")[0]);
+
+        if (split && split.found !== split.used) {
+          warned = true;
+          this.warn(`${split.text}. The client uses ${split.used} for both - ${ONE_RPC}`);
+        }
+
+        return this.resolve(id, fileURLToPath(import.meta.url), { ...options, skipSelf: true });
+      }
 
       const api = !options.ssr && existsSync(apiDir);
 
@@ -972,7 +985,14 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const problem = !options?.ssr && (await guardScript(code, path));
 
       if (problem) this.error(`${relative(root, path)} ${problem}`);
-      if (options?.ssr) return;
+      if (options?.ssr) {
+        const split = this.environment.name !== ROUTES_ENV && code.includes(RPC) && SCRIPT.test(path) && !path.includes("/node_modules/") && splitRpc(root, owner, path);
+
+        if (split && [...importsOf(path, code)].some(([from, names]) => (from === RPC || from.startsWith(`${RPC}/`)) && names.length))
+          this.error(`${split.text}. On the server each keeps its own request and error classes, so neither sees the other's - ${ONE_RPC}`);
+
+        return;
+      }
 
       if (id === path) dropped(path);
       if (!types.has(extname(path))) await opens(this, code, path);
