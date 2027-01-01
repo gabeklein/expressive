@@ -1,4 +1,4 @@
-import { Current, Forbidden, NotFound } from "@expressive/rpc";
+import { Current, Forbidden } from "@expressive/rpc";
 import { dispatch, failure, layer, serverFor, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
 export type Exports = Record<string, unknown>;
@@ -157,7 +157,11 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
       const at = caught ?? { route: route!, params: params! };
       return layer(() => (handler as Function).call(thisOf(at.params, at.route.rest, tail)), undefined, { params: at.params, dev });
     }
-    if (!verbs.length) throw new NotFound(api.missing?.(segments, pathname) ?? `No route in api/ serves ${pathname} - paths under ${api.prefix} belong to api/.`);
+    if (!verbs.length) {
+      const message = api.missing?.(segments, pathname) ?? `No route in api/ serves ${pathname} - paths under ${api.prefix} belong to api/.`;
+
+      return Response.json({ message }, { status: 404 });
+    }
 
     const allow = verbs.flatMap(verb => (verb === "GET" ? [verb, "HEAD"] : [verb])).join(", ");
     const reply = Response.json({ message: `${pathname} does not answer ${method}.` }, { status: 405 });

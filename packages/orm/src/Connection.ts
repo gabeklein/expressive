@@ -100,9 +100,12 @@ const COLLECT = Symbol.for("@expressive/orm.collect");
 const RETIRE = Symbol.for("@expressive/mvc.retire");
 const SESSION = Symbol.for("@expressive/orm.session");
 const BOUND = Symbol.for("@expressive/orm.bound");
+const FAILED = Symbol.for("@expressive/orm.failed");
 const MAX_READ = 256 * 1024;
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
+/** Transactions a request failed in, its error already a reply. */
+const UNDONE = new WeakSet<Connection.Journal>();
 /** Transactions whose function has settled - before the commit, so no statement slips in between. */
 const SETTLED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
@@ -115,6 +118,8 @@ const ended = () => refusal("This session has ended, and its client may be in us
 const refusal = (message: string) => Object.assign(new Error(message), { [REFUSED]: "statement" });
 
 const settled = () => refusal("This transaction has ended, and a statement begun in it would run outside it. Await what it starts inside, or start it outside. A timer or worker first started inside a transaction belongs to it - start it at module level.");
+
+const undone = () => refusal("A request answered in this transaction failed, so it rolls back, and nothing more can run in it. Write what should be kept outside the transaction, or return an error Response instead of throwing one.");
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
@@ -242,9 +247,25 @@ function carried<T>(result: T, within: <R>(run: () => R) => R): T {
   return (reply ? new Response(stream, reply) : stream) as T;
 }
 
+/** Roll back the transactions open here once their function settles - for an error answered rather than thrown. */
+export const undo = () => (globalThis as { [FAILED]?: () => void })[FAILED]?.();
+
+/** The transactions' storage - also lets `@expressive/rpc` and `/dev`, through a shared symbol, roll back those open around a throw they answer. */
 function scope(){
   share();
-  return context ??= local<Scope>("Transactions");
+
+  if (!context) {
+    const opened = context = local<Scope>("Transactions");
+    const shared = globalThis as { [FAILED]?: () => void };
+    const other = shared[FAILED];
+
+    shared[FAILED] = () => {
+      opened.getStore()?.forEach(journal => UNDONE.add(journal));
+      other?.();
+    };
+  }
+
+  return context;
 }
 
 /** Runs `run` in no transaction - a change is heard in the context of whichever began listening or wrote it. */
@@ -723,7 +744,7 @@ abstract class Connection extends Model {
     return sessions?.getStore()?.get(this);
   }
 
-  /** The current session's client, for a statement about to start - call again right before sending one, as the session or transaction may end meanwhile. */
+  /** The current session's client, for a statement about to start - call again right before sending one, as the session or transaction may end, or a request in it fail, meanwhile. */
   _lent(){
     const { client, lease } = this._session() || {};
 
@@ -734,6 +755,9 @@ abstract class Connection extends Model {
 
     if (journal && SETTLED.has(journal))
       throw settled();
+
+    if (journal && UNDONE.has(journal))
+      throw undone();
 
     return client;
   }
@@ -866,6 +890,7 @@ abstract class Connection extends Model {
    * A transaction belongs to the client it opened on - inside it, a nested `session` with another client runs on that client, outside the transaction.
    * Rollback restores entities changed inside and destroys those created; entities deleted inside are destroyed on commit.
    * Other statements on the connection wait until it ends, unless the driver pools.
+   * Around a request `@expressive/rpc` or `/dev` answers, a throw in its gate, route or call rolls back too, save a `Redirect`. Any later statement inside throws; otherwise this still resolves to what `fn` did - the error reply. An error status returned commits.
    * Throws when the driver has no `transact`, or the runtime no `AsyncLocalStorage`.
    *
    * @example
@@ -904,20 +929,22 @@ abstract class Connection extends Model {
     this._transactions.set(abort, closed);
     open?.set(abort, closed);
 
-    let result: T;
-    let effects: unknown[];
+    let result!: T;
+    let effects: unknown[] = [];
 
     try {
       this._check();
-      result = await storage.run(new Map(outer).set(this._holder(), journal), () => {
+      await storage.run(new Map(outer).set(this._holder(), journal), () => {
         const within = snapshot(storage);
 
         return this.transact!(() => Promise.race([replaced, (async () => {
           try {
-            const result = carried(await fn(), within);
+            result = carried(await fn(), within);
+
+            if (UNDONE.has(journal))
+              throw journal;
 
             this._check();
-            return result;
           }
           finally {
             SETTLED.add(journal);
@@ -928,7 +955,9 @@ abstract class Connection extends Model {
     }
     catch (error) {
       journal.undo.reverse().forEach(apply => apply());
-      throw error;
+
+      if (error !== journal)
+        throw error;
     }
     finally {
       CLOSED.add(journal);

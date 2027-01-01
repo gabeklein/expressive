@@ -3,7 +3,7 @@ import { Context, Model } from "@expressive/mvc";
 import { resolver } from "@expressive/mvc/host";
 
 import { bodyOf, capped, originOf, parsed } from "./body";
-import { refusal, RULED, toReply, withHeaders, type Source } from "./reply";
+import { refusal, RULED, toReply, undo, withHeaders, type Source } from "./reply";
 
 interface Layer {
   context: Context;
@@ -470,6 +470,7 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
         } else controller.enqueue(typeof value == "string" ? encoder.encode(value) : value);
       } catch (error) {
         if (cancelled) return;
+        within(() => undo(error));
         end();
         console.error(error);
         controller.error(error);

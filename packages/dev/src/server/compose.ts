@@ -258,6 +258,10 @@ const FILES = new WeakSet<Response>();
 const BOUND = Symbol.for("@expressive/orm.bound");
 /** How `@expressive/orm` reads a body in the session open here. */
 const SESSION = Symbol.for("@expressive/orm.session");
+/** Rolls back the transactions `@expressive/orm` has open here. */
+const FAILED = Symbol.for("@expressive/orm.failed");
+
+const undo = () => (globalThis as { [FAILED]?: () => void })[FAILED]?.();
 
 type Source = { next(): Promise<{ done: boolean; value?: any }>; stop(reason?: unknown): Promise<void> };
 
@@ -293,6 +297,7 @@ function watched(reply: Response, tasks: Promise<unknown>[]): Response {
 
         controller.close();
       } catch (error) {
+        within(undo);
         controller.error(error);
       }
 

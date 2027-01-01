@@ -2218,6 +2218,31 @@ describe("on delete", () => {
     expect(await Upload.count()).toBe(2);
   })
 
+  it("will roll back where a request inside answered a throw, still resolving", async () => {
+    const { db, Upload } = setup();
+    const failed = () => (globalThis as any)[Symbol.for("@expressive/orm.failed")]();
+    const effect = vi.fn();
+
+    await Upload.insert({ path: "a.png" });
+    Upload.on({ delete: row => () => effect(row) });
+
+    await expect(db.transaction(async () => {
+      await db.transaction(async () => {
+        await Upload.delete(1);
+        failed();
+        await expect(Upload.count()).rejects.toThrow("A request answered in this transaction failed");
+      });
+      return "reply";
+    })).resolves.toBe("reply");
+
+    expect(effect).not.toHaveBeenCalled();
+    expect(await Upload.count()).toBe(1);
+
+    failed();
+    await db.transaction(() => Upload.delete(1));
+    expect(await Upload.count()).toBe(0);
+  })
+
   it("will run inside the transaction", async () => {
     const { db, Upload } = setup();
     const calls: string[] = [];

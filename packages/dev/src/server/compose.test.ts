@@ -548,6 +548,37 @@ describe("settle", () => {
     }
   });
 
+  it("will roll back a database transaction open around it when its body fails", async () => {
+    const FAILED = Symbol.for("@expressive/orm.failed");
+    const inside: unknown[] = [];
+    const { app, log } = session(() => new Response(new ReadableStream({ pull: () => { throw new Error("mid"); } }, { highWaterMark: 0 })));
+
+    (globalThis as any)[FAILED] = () => inside.push(store.getStore());
+
+    try {
+      await expect((await app(page("/api/work"))).text()).rejects.toThrow("mid");
+      await vi.waitFor(() => expect(log).toEqual(["closed"]));
+      expect(inside).toEqual(["session"]);
+    } finally {
+      delete (globalThis as any)[FAILED];
+    }
+  });
+
+  it("will not roll back a database transaction for a path no route serves", async () => {
+    const FAILED = Symbol.for("@expressive/orm.failed");
+    const failed = vi.fn();
+    const { app } = session(() => "ok");
+
+    (globalThis as any)[FAILED] = failed;
+
+    try {
+      expect((await app(page("/api/nothing"))).status).toBe(404);
+      expect(failed).not.toHaveBeenCalled();
+    } finally {
+      delete (globalThis as any)[FAILED];
+    }
+  });
+
   it("will mark what next resolves, for the session not to read it again", async () => {
     let marked: unknown;
     const app = compose({ handle: async ({ next }) => void (marked = (await next() as any)[Symbol.for("@expressive/orm.bound")]) });
