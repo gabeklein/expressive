@@ -1,4 +1,4 @@
-import { expect, pause, test } from '../../../e2e';
+import { expect, pause, test } from '../../../../../examples/e2e';
 
 test('will hold the screen when deferred and flash the fallback when urgent', async ({ page, open }) => {
   await page.clock.install();

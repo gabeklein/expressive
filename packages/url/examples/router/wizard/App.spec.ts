@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '../../../../../examples/e2e';
 
 test('will gate steps with guards and complete the application', async ({ page, open }) => {
   await open('router/wizard');

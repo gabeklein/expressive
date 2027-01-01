@@ -1,10 +1,16 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 
+const root = fileURLToPath(new URL('../', import.meta.url));
 const react = 5180;
 const dom = 5181;
 
 export default defineConfig({
-  testMatch: ['pages/**/*.spec.ts', 'coverage.spec.ts'],
+  testDir: '..',
+  testMatch: ['examples/**/*.spec.ts', 'packages/*/examples/**/*.spec.ts'].map(
+    (path) => `${root}${path}`
+  ),
+  outputDir: 'test-results',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

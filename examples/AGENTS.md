@@ -2,11 +2,17 @@
 
 Guide for the example pages. The website, a `/web` app, is where they are browsed: each ships as a crawlable, prerendered page. What is here beside them serves one page at a time, for editing and specs.
 
+## Where a page lives
+
+A group about one package is in that package: `packages/<pkg>/examples/<group>/<page>/`. Others are in `pages/<group>/<page>/`. Either way a group has an `index.ts` manifest, `pages/index.ts` orders the groups, and the page's address is `/examples/<group>/<page>` - so moving a group keeps its links. This guide covers both.
+
+A package with such a group excludes `examples` in its `tsconfig.json`, has an `examples/tsconfig.json` like url's, and is named in the `include` of the one here. A section of the website names the groups its playground offers in its `(playground).tsx`.
+
 ## Pages are code-first
 
 Each crawlable page exists to serve the source being demonstrated: prerendered output lists every file as copy-pasteable code, which hydration swaps for a read-only viewer beside the running example. Agents crawling these pages are looking for "how to do a thing" - the source is the content. Never add marketing or pitch prose to these pages.
 
-## Page conventions (`pages/**/App.tsx`)
+## Page conventions (`App.tsx`)
 
 Declaration order:
 
@@ -43,11 +49,11 @@ Every page runs on `@expressive/react` and `@expressive/dom` unchanged. Keep it 
 
 ## Specs
 
-Each page has a Playwright spec beside it: `pages/<group>/<page>/App.spec.ts`. `coverage.spec.ts` fails when a page lacks one. Specs are excluded from the published source.
+Each page has a Playwright spec, `App.spec.ts`, beside it. `coverage.spec.ts` fails when a page lacks one. Specs are excluded from the published source.
 
 ```bash
 cd examples && bun run e2e                           # both hosts
-bunx playwright test pages/router/            # one group (trailing slash: exact folder)
+bunx playwright test examples/router/         # one group (trailing slash: exact folder)
 ```
 
 - Import `{ expect, test }` from `e2e.ts`. `open('<group>/<page>')` loads the page standalone on the project's host (`/?page=`, React and dom on a server each). Any `pageerror` or `console.error` fails the test.

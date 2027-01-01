@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '../../../../../examples/e2e';
 
 test('will filter and sort via query and walk back through it', async ({ page, open }) => {
   await open('router/query');

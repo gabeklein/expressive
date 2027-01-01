@@ -4,7 +4,9 @@ import { compressToBase64 } from 'lz-string';
 const FILES = import.meta.glob<string>(
   [
     '@examples/{pages,common}/**/*.{ts,tsx,css}',
-    '!@examples/**/{index,*.spec}.ts'
+    '!@examples/**/{index,*.spec}.ts',
+    '../../packages/*/examples/*/*/*.{ts,tsx,css}',
+    '!../../packages/*/examples/**/*.spec.ts'
   ],
   { query: '?raw', import: 'default' }
 );
@@ -35,7 +37,7 @@ const HTML = `\
 
 const json = (value: object) => JSON.stringify(value, null, 2);
 
-/** What is directly in a folder of `examples/`, by path from `as`. */
+/** What is directly in a folder, by path from `as`. */
 async function read(folder: string, as = '') {
   const found = Object.entries(FILES).flatMap(([path, load]) => {
     const [, file] = path.split(`/${folder}/`);
@@ -53,7 +55,7 @@ async function read(folder: string, as = '') {
 /** An example as a Vite project of its own, on React and the published packages. */
 async function projectFor(name: string) {
   const [own, common] = await Promise.all([
-    read(`pages/${name}`),
+    read(name),
     read('common', 'common/')
   ]);
 

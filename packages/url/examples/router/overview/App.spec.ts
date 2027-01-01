@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '../../../../../examples/e2e';
 
 test('will navigate in memory between routes and params', async ({ page, open }) => {
   await open('router/overview');

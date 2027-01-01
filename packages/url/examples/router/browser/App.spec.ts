@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '../../../../../examples/e2e';
 
 test('will follow links, persist layout, and walk history', async ({ page, open }) => {
   await open('router/browser');

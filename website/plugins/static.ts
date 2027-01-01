@@ -19,12 +19,18 @@ const INVITE =
 const leaves = (dirs: Directory[]): Directory[] =>
   dirs.flatMap((dir) => (dir.children ? leaves(dir.children) : dir));
 
-async function examplesIndex() {
+async function examples() {
   const { module } = await runnerImport<{ tree: Directory[] }>(
     at('../examples/tree.ts')
   );
 
-  const sections = module.tree.map((group) =>
+  return module.tree;
+}
+
+async function examplesIndex() {
+  const tree = await examples();
+
+  const sections = tree.map((group) =>
     [
       `## ${group.label}`,
       ...leaves(group.children ?? []).map(
@@ -56,8 +62,8 @@ async function sitemap() {
         `/${file.replace(/\.\w+$/, '').replace(/[()]/g, '').replace(/\/index$/, '')}`
       );
 
-  for await (const file of glob('**/App.tsx', { cwd: at('../examples/pages') }))
-    paths.push(`/examples/${dirname(file)}`);
+  for (const { path } of leaves(await examples()))
+    paths.push(`/examples/${path}`);
 
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
