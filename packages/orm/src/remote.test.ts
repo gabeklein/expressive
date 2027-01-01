@@ -1863,13 +1863,16 @@ describe("serve", () => {
 
     Note.read = () => true;
 
-    const reply = await db.transaction(async () => {
+    const around = (request: object) => db.transaction(async () => {
       await Note.insert({ text: "before" });
-      return Note["server"]({ address: "/note" })({ v: 1, op: "insert", data: { text: "a" } });
+      return Note["server"]({ address: "/note" })({ v: 1, ...request });
     });
 
-    expect(reply).toMatchObject({ error: { code: "denied" } });
+    await expect(around({ op: "insert", data: { text: "a" } })).resolves.toMatchObject({ error: { code: "denied" } });
     expect(await Note.count()).toBe(0);
+
+    await expect(around({ op: "nothing" })).resolves.toMatchObject({ error: { code: "malformed" } });
+    expect(await Note.count()).toBe(1);
   });
 
   it("will not answer for a class with its own server", async () => {

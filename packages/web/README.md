@@ -480,7 +480,8 @@ export default config({
 - `next(request)` forwards a rewritten request. Anything other than a `Request` throws, so a wrapper
   that calls back with its own value (`db.transaction(next)`) fails loudly - wrap it: `() => next()`.
   A transaction so wrapped rolls back when a gate, route or call below throws, and the
-  error reply is still sent. A query in it after that throws, so log a failure outside it. A thrown `Redirect`
+  error reply is still sent. A query in it after that throws, and answers 500 in place of that reply: guard it
+  with `if (reply.ok)`, and log a failure outside the transaction. A thrown `Redirect`
   commits, and so does a returned `Response`, whatever its status.
   To read the body and still pass it on, read `request.clone()`.
 - `next()` resolves a `Response` with mutable headers (a 101 upgrade as is); a throw below resolves

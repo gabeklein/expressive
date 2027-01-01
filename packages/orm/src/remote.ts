@@ -695,7 +695,9 @@ async function serve(type: typeof Type, body: unknown): Promise<unknown> {
     if (!(error instanceof RemoteError) || error.code == "failed")
       throw error;
 
-    undo();
+    if (error.code == "denied" || error.code == "referenced")
+      undo();
+
     return { error: { code: error.code, message: error.message } };
   }
 }
