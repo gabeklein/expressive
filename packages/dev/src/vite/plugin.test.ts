@@ -197,7 +197,7 @@ describe("vite host", { timeout: 30_000 }, () => {
 
       expect(warn).toHaveBeenCalledOnce();
       expect(warn.mock.calls[0][0]).toContain(`app/index.tsx imports @expressive/rpc 0.0.1 (${COPY}), but @expressive/web runs on ${RUNS} (`);
-      expect(warn.mock.calls[0][0]).toContain(`The client uses ${RUNS} for both - install one version.`);
+      expect(warn.mock.calls[0][0]).toContain(`The client uses ${RUNS} for both - keep one copy: match the versions`);
     });
 
     it("will not warn of a second copy of one version", async () => {

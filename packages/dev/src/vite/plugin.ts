@@ -58,7 +58,7 @@ const INDEX = "settings-index.ts";
 
 const OWN = "@expressive/dev";
 const RPC = "@expressive/rpc";
-const ONE_RPC = "install one version. `npm ls @expressive/rpc` shows each.";
+const ONE_RPC = "keep one copy: match the versions, then `npm dedupe`. `npm ls @expressive/rpc` shows each.";
 
 /** The plugin's API - `config()` loads the app's settings: `index.dev.ts`'s when it exists, else `index.ts`'s. */
 export interface Host {
