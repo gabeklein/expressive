@@ -95,7 +95,7 @@ class NavLink extends Link {
 }
 ```
 
-`active` includes pages below; `match === true` is this page exactly. `NavLinks` renders a menu from the declared routes. Give each a `label`, and override `Item`, `List` and `Group` for its markup.
+`active` includes pages below; `match === true` is this page exactly. `NavLinks` renders a menu from the declared routes. Give each a `label`, and override `Item`, `List` and `Group` for its markup. Each renders its `children`, the pages below it, or they are hidden.
 
 ## Guards
 
