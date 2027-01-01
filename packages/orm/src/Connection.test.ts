@@ -72,6 +72,35 @@ describe("using", () => {
     await db.close();
   })
 
+  it("will refuse a second class of one name on a shared connection", async () => {
+    const db = Memory.new();
+    const made = () => class User extends Type { name = str(); };
+
+    await made().query();
+    await expect((async () => made().query())()).rejects.toThrow('Two classes named User would share table "user", each reading the other\'s rows. Give each its own connection, or one a `static table`.');
+    await db.close();
+  })
+
+  it("will refuse a class assigned a connection whose name comes to another's table", async () => {
+    class Ta extends Type { name = str(); }
+
+    const db = Memory.new([Ta]);
+
+    class ta extends Type { static connection = db; name = str(); }
+
+    await expect((async () => ta.query())()).rejects.toThrow('Ta and ta would share table "ta"');
+    await db.close();
+  })
+
+  it("will let a class made anew take its table on an assigned connection", async () => {
+    const db = Memory.new();
+    const made = () => class User extends Type { static connection = db; name = str(); };
+
+    await made().insert({ name: "a" });
+    expect(await made().count()).toBe(1);
+    await db.close();
+  })
+
   it("will join a class after a view of it", async () => {
     class User extends Type { name = str(); }
     class View extends User {}

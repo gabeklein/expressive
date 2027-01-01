@@ -90,6 +90,9 @@ const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
 const LISTED = new WeakSet<Query.Table>();
+
+/** Classes of each connection, by the table their key or name comes to. */
+const CLAIMED = new WeakMap<Connection, Map<string, Query.Table>>();
 const PLACE = new WeakMap<Connection, string>();
 const PLACES = new Set<string>();
 const VIEW = {} as { of(type: Query.Table): boolean };
@@ -276,22 +279,24 @@ function tabled(type: Query.Table) {
   return "table" in Object.getPrototypeOf(type);
 }
 
-/** Throws where two classes take one table from their keys or names, by `names`. One set with `static table` may be shared. */
-function apart(names: Iterable<[Query.Table, string]>) {
-  const tables = new Map<string, Query.Table>();
+/**
+ * Takes the table `name` comes to for `type`, and throws where another of `claimed` has it. One set with `static table` may be shared.
+ *
+ * With `again`, a class of the same name takes it over, as one a hot reload made anew does.
+ */
+function claim(claimed: Map<string, Query.Table>, type: Query.Table, name: string, again?: boolean) {
+  if (!name || tabled(type))
+    return;
 
-  for (const [type, name] of names) {
-    if (!name || tabled(type))
-      continue;
+  const table = (type.schema ? `${type.schema}.` : "") + underscore(name);
+  const other = claimed.get(table);
 
-    const table = (type.schema ? `${type.schema}.` : "") + underscore(name);
-    const other = tables.get(table);
+  if (other && other !== type && !(again && other.name === type.name))
+    throw new Error(other.name === type.name
+      ? `Two classes named ${type.name} would share table "${table}", each reading the other's rows. Give each its own connection, or one a \`static table\`.`
+      : `${other.name} and ${type.name} would share table "${table}", each reading the other's rows - their names come to the same one. Bind them by different keys: Connection.new({ User, Person }), or give one \`static table\`.`);
 
-    if (other)
-      throw new Error(`${other.name} and ${type.name} would share table "${table}", each reading the other's rows - their names come to the same one. Bind them by different keys: Connection.new({ User, Person }), or give one \`static table\`.`);
-
-    tables.set(table, type);
-  }
+  claimed.set(table, type);
 }
 
 function ambient(type: Query.Table): Connection | undefined {
@@ -304,7 +309,10 @@ function ambient(type: Query.Table): Connection | undefined {
     into._named(type);
 
   check(into.constructor, type);
-  apart([...into.using, type].filter(type => LISTED.has(type) || !VIEW.of(type)).map(type => [type, NAMED.get(type) ?? type.name]));
+
+  if (!VIEW.of(type))
+    claim(CLAIMED.get(into)!, type, type.name);
+
   (into.using as Set<Query.Table>).add(type);
   type.connection = into;
 
@@ -515,7 +523,10 @@ abstract class Connection extends Model {
       check(new.target, type);
     }
 
-    apart(entries.map(([key, type]) => [type, Array.isArray(using) ? type.name : key]));
+    const claimed = new Map<string, Query.Table>();
+
+    for (const [key, type] of entries)
+      claim(claimed, type, Array.isArray(using) ? type.name : key);
 
     for (const type of seen)
       for (let of = type; !of.hasOwnProperty("table") && VIEW.of(of);) {
@@ -526,6 +537,7 @@ abstract class Connection extends Model {
       }
 
     super();
+    CLAIMED.set(this, claimed);
 
     this.using = new Set(entries.map(([key, type]) => {
       if (!Array.isArray(using))
@@ -948,4 +960,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, bound, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };
+export { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, tabled, VIEW };
