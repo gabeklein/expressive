@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1283,6 +1284,23 @@ describe("subscribe", () => {
 })
 
 describe("transaction", () => {
+  it("will take in a query made inside and begun where the runtime lost track", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    const db = Memory.new([User]);
+    const lost = new AsyncResource("lost");
+
+    await db.transaction(async () => {
+      await User.insert({ name: "A" });
+
+      const query = User.query();
+
+      await expect(lost.runInAsyncScope(() => query.then())).resolves.toMatchObject([{ name: "A" }]);
+    });
+  })
+
   it("will run one at a time across session clients", async () => {
     class User extends Type {
       name = str();

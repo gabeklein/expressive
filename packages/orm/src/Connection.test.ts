@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Connection, PLACE, RETIRE } from './Connection';
@@ -669,6 +670,50 @@ describe("session", () => {
 
     expect(await db.session(() => 3)).toBe(3);
     await expect(db.session(() => { throw new Error("nope") })).rejects.toThrow("nope");
+
+    await db.close();
+  })
+
+  it("will run a query fn returns, and one begun outside any session, on its client", async () => {
+    const db = Clients.new([User]);
+    const outside = new AsyncResource("outside");
+    const [client, other] = [{}, {}];
+    const used: unknown[] = [];
+    const select = db.select.bind(db);
+
+    db.select = (...args) => {
+      used.push(db._session()?.client);
+      return select(...args);
+    };
+
+    await db.session(() => User.query(), client);
+
+    let query!: Type.Query<User>;
+
+    await db.session(async () => {
+      query = User.query();
+      await outside.runInAsyncScope(() => query.then());
+    }, client);
+
+    await expect(query).rejects.toThrow("made in a session which has ended");
+    await Store.new().session(() => { query = User.query(); }, client);
+    await query;
+
+    let late!: Promise<unknown>;
+
+    await db.session(() => {
+      late = new Promise(resolve => setTimeout(resolve)).then(async () => {
+        const query = User.query();
+        await outside.runInAsyncScope(() => query.then());
+      });
+    }, client);
+
+    await late;
+    await db.session(async () => { await query; }, other);
+    await db.session(() => { query = User.query(); });
+    await query;
+    await User.query();
+    expect(used).toEqual([client, client, undefined, client, other, undefined, undefined]);
 
     await db.close();
   })

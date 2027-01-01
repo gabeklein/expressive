@@ -1,3 +1,4 @@
+import { kept } from '../Connection';
 import { Field, omits, row, scoped } from '../Field';
 import type { Type } from '../Type';
 import { Computed } from './Computed';
@@ -679,9 +680,10 @@ function assigns(data: Builder.Insert){
 
 function thenable<T, X extends {}>(run: () => Promise<T>, members: X): Promise<T> & X {
   const query = create(Query.prototype) as Promise<T>;
+  const start = kept(run);
 
   return assign(query, {
-    then: (resolve, reject) => run().then(resolve, reject),
+    then: (resolve, reject) => start().then(resolve, reject),
     catch: reject => query.then(undefined, reject),
     finally: done => query.then(
       value => Promise.resolve(done?.()).then(() => value),
