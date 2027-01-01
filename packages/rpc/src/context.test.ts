@@ -1086,6 +1086,64 @@ describe("layer", () => {
     });
   });
 
+  describe("background", () => {
+    class Session extends Model { user = "ada"; }
+
+    it("will keep a call's scope open until its tasks settle, one handing over another", async () => {
+      const req = request();
+      const waitUntil = vi.fn();
+      const seen: unknown[] = [];
+      let session!: Session;
+
+      bind(req, {}, { waitUntil });
+
+      const reply = await walk(req, ["a"], [undefined, Session], () => {
+        const { background, ctx } = Current.get();
+
+        session = Session.get();
+        background(tick().then(async () => {
+          seen.push(Session.get() === session, session.get(null));
+          ctx.waitUntil(tick().then(() => seen.push(session.get(null))));
+        }));
+
+        return "reply";
+      });
+
+      expect([reply, ...seen]).toEqual(["reply"]);
+      await waitUntil.mock.calls[0][0];
+      expect(waitUntil).toHaveBeenCalledTimes(2);
+      expect(session.get(null)).toBe(false);
+      await waitUntil.mock.calls[1][0];
+      await tick();
+      expect(seen).toEqual([true, false, false]);
+      expect(session.get(null)).toBe(true);
+    });
+
+    it("will log a rejection, run a thenable once, and take work once the scope has closed", async () => {
+      const then = vi.fn((done: () => void) => done());
+      let current!: Current;
+      let late!: Promise<void>;
+
+      await call([], () => {
+        current = Current.get();
+        current.background(Promise.reject(new Error("late")));
+        current.background({ then } as unknown as Promise<void>);
+        late = tick().then(tick).then(() => current.background(Promise.reject(new Error("later"))));
+      });
+
+      await late;
+      await tick();
+      expect(then).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls).toEqual([["waitUntil:", new Error("late")], ["waitUntil:", new Error("later")]]);
+    });
+
+    it("will throw for a function", async () => {
+      await call([], () => {
+        expect(() => Current.get().background((async () => {}) as never)).toThrow("Background work is a promise already started");
+      });
+    });
+  });
+
   describe("stream", () => {
     it("will hold the request until its body closes, each pull in the request's scope", async () => {
       class Session extends Model { user = "ada"; }

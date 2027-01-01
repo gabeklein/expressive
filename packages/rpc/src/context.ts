@@ -153,7 +153,26 @@ function open(request: Request): Exchange {
   if (signal.aborted) leave();
   else signal.addEventListener("abort", leave, { once: true });
 
-  return { origin, request: bodyOf(origin), ctx: ctxOf(origin), root: newLayer(), done: [], open: 0, left, leave };
+  const exchange: Exchange = { origin, request: bodyOf(origin), ctx: ctxOf(origin), root: newLayer(), done: [], open: 0, left, leave };
+  const { waitUntil } = exchange.ctx;
+
+  exchange.ctx.waitUntil = task => {
+    if (typeof task?.then != "function")
+      throw new TypeError("Background work is a promise already started - call the function, and pass what it returns.");
+
+    const work = Promise.resolve(task);
+
+    if (exchange.open) {
+      const end = () => close(exchange);
+
+      exchange.open++;
+      work.then(end, end);
+    }
+
+    waitUntil(work);
+  };
+
+  return exchange;
 }
 
 function close(exchange: Exchange) {
@@ -662,13 +681,27 @@ export class Current extends Model {
   /**
    * The host's execution context, with stand-ins where it lacks a member.
    *
-   * The stand-in `waitUntil` runs the promise and logs a throw, `passThroughOnException` does nothing, `props` is `{}`.
+   * `waitUntil` is `background`. Its stand-in logs a rejection, `passThroughOnException`'s does nothing, `props` is `{}`.
    */
   get ctx(): ExecutionCtx {
     return frame().exchange.ctx;
   }
   set ctx(_: ExecutionCtx) {
     readOnly();
+  }
+
+  /**
+   * Keep the request's scope, and the host, open until `task` settles - work the reply doesn't wait for.
+   *
+   * Takes a promise already started, not a function. A rejection is logged, by the host where it has a `waitUntil`.
+   * Works in calls, gates and routes. A database session stays open for it where `handle` uses `settle`.
+   * Not durable: a host that stops drops it. A task that never settles holds the scope, and that session, for good.
+   *
+   * @example
+   * Current.get().background(notify());
+   */
+  background(task: Promise<unknown>): void {
+    frame().exchange.ctx.waitUntil(task);
   }
 
   /**

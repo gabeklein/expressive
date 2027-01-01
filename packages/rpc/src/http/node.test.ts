@@ -152,6 +152,31 @@ describe("node response backpressure", () => {
     expect(cancel).toHaveBeenCalled();
   });
 
+  it("will cancel the body and abort the request when only the connection closes, leaving a reused one no listeners", async () => {
+    const socket = new EventEmitter();
+    const cancel = vi.fn();
+    const stream = () => new Response(new ReadableStream({ pull: () => new Promise(() => {}), cancel }));
+
+    const res = Object.assign(outgoing(), { socket });
+    const { signal } = toRequest(incoming("GET", "/", {}), res);
+    const sent = send(res, stream());
+
+    expect(socket.listenerCount("close")).toBe(2);
+    socket.emit("close");
+    await sent;
+    expect([signal.aborted, cancel.mock.calls.length]).toEqual([true, 1]);
+
+    const next = Object.assign(outgoing(), { socket });
+
+    toRequest(incoming("GET", "/", {}), next);
+    await send(next, new Response("ok"));
+    next.emit("close");
+    expect(socket.listenerCount("close")).toBe(0);
+
+    toRequest(incoming("GET", "/", {}), Object.assign(outgoing(), { socket, stream: {} }));
+    expect(socket.listenerCount("close")).toBe(0);
+  });
+
   it("will destroy the response when its body fails", async () => {
     const res = outgoing();
     const body = new ReadableStream({ pull: () => Promise.reject(new Error("gone")) });

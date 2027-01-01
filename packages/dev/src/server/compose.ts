@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { HttpError, Redirect, type Env, type ExecutionCtx } from "@expressive/rpc";
 import { bind, failure } from "@expressive/rpc/protocol";
 
@@ -60,7 +61,10 @@ export function compose(settings: Settings = {}, { api, pages, server, dev = fal
       if (!assets) return new Response("Not found.", { status: 404 });
 
       try {
-        return mutable(await (pages ? page(forward, assets, pages) : assets.fetch(forward)));
+        const file = mutable(await (pages ? page(forward, assets, pages) : assets.fetch(forward)));
+
+        FILES.add(file);
+        return file;
       } catch (error) {
         return refuse(error, dev);
       }
@@ -78,14 +82,28 @@ export function compose(settings: Settings = {}, { api, pages, server, dev = fal
   };
 }
 
-async function around(handle: NonNullable<Settings["handle"]>, args: Omit<HandleArgs, "next">, below: (request: Request) => Promise<Response>, failed: (reply: Response) => Response): Promise<Response> {
+async function around(handle: NonNullable<Settings["handle"]>, args: Omit<HandleArgs, "next" | "settle">, below: (request: Request) => Promise<Response>, failed: (reply: Response) => Response): Promise<Response> {
   let taken: Promise<Response> | undefined;
   let returned = false;
+  let settling = false;
+  let answer!: (reply: Response | Promise<Response>) => void;
+
+  const { ctx } = args;
+  const { waitUntil } = ctx;
+  const tasks: Promise<unknown>[] = [];
+  const settled = new Promise<Response>(resolve => (answer = resolve));
+
+  ctx.waitUntil = task => {
+    const work = Promise.resolve(task);
+
+    tasks.push(Promise.allSettled([work]));
+    waitUntil(work);
+  };
 
   const take = (request: Request) => (taken = below(request));
 
   const next = (request?: Request) => {
-    if (returned) throw new Error("next() was called after handle returned - await it inside handle.");
+    if (returned) throw new Error(`next() was called after ${settling ? "settle() sent the reply" : "handle returned - await it inside handle"}.`);
     if (taken) throw new Error("next() runs once per request.");
     if (request !== undefined && !(request instanceof Request))
       throw new TypeError(`next() forwards a Request, not ${kind(request)} - to wrap it, pass a function that calls it: () => next().`);
@@ -93,8 +111,37 @@ async function around(handle: NonNullable<Settings["handle"]>, args: Omit<Handle
     return take(request ?? args.request);
   };
 
+  const settle = async (from: Response | Promise<Response>) => {
+    if (settling) throw new Error("settle() runs once per request.");
+    if (returned) throw new Error("settle() was called after handle returned - await it inside handle.");
+
+    settling = true;
+
+    const sending = (async () => {
+      const reply = await from;
+
+      if (!(reply instanceof Response)) throw new TypeError(`settle() sends a Response, not ${kind(reply)} - pass it next(), called: settle(next()).`);
+
+      returned = true;
+      void taken?.then(unused => discard(unused, reply), noop);
+
+      return args.request.method === "HEAD" ? headless(args.request, reply) : FILES.has(reply) ? reply : watched(reply, tasks);
+    })();
+
+    answer(sending);
+    await sending;
+
+    while (tasks.length) await tasks.pop();
+  };
+
   try {
-    const result = await handle({ ...args, next });
+    const handled = (async () => handle({ ...args, next, settle }))();
+    const result = await Promise.race([settled, handled]);
+
+    if (settling) {
+      waitUntil(handled.then(late => void (late instanceof Response && discard(late)), error => console.error(error)));
+      return await settled;
+    }
 
     returned = true;
 
@@ -107,6 +154,7 @@ async function around(handle: NonNullable<Settings["handle"]>, args: Omit<Handle
   } catch (error) {
     returned = true;
     void taken?.then(reply => discard(reply), noop);
+    if (settling) void settled.then(reply => discard(reply), noop);
     throw error;
   }
 }
@@ -199,6 +247,42 @@ async function follow(assets: Assets, request: Request): Promise<Response> {
   discard(reply);
 
   return assets.fetch(new Request(to, request));
+}
+
+/** Replies from `assets`, their bodies no part of the app's work. */
+const FILES = new WeakSet<Response>();
+
+/** `reply` read in the current async context, its body's end added to `tasks`. */
+function watched(reply: Response, tasks: Promise<unknown>[]): Response {
+  if (!reply.body) return reply;
+
+  const within = AsyncLocalStorage.snapshot();
+  const reader = reply.body.getReader();
+  let cancelled = false;
+  let end!: () => void;
+
+  tasks.push(new Promise<void>(resolve => (end = resolve)));
+
+  return new Response(new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await within(() => reader.read());
+
+        if (cancelled) return;
+        if (!done) return controller.enqueue(value);
+
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+
+      end();
+    },
+    cancel(reason) {
+      cancelled = true;
+      return within(() => reader.cancel(reason)).finally(end);
+    },
+  }, { highWaterMark: 0 }), reply);
 }
 
 const mutable = (reply: Response) => (reply.status === 101 ? reply : new Response(reply.body, reply));
