@@ -66,7 +66,9 @@ declare namespace Connection {
 
 type Scope = Map<object, Connection.Journal>;
 
-type Session = { loaded: Map<Type.Class, Map<unknown, Type>>; client?: unknown; ended?: boolean };
+type Session = { loaded: Map<Type.Class, Map<unknown, Type>>; client?: unknown; lease?: Lease };
+/** A client's stay in the session given it, shared with those nested in it - `open` as `Connection._transactions`. */
+type Lease = { ended?: boolean; open: Map<(error: Error) => void, Promise<void>> };
 type Sessions = Map<Connection, Session>;
 type Holder = { _active?: Promise<void> };
 
@@ -96,7 +98,8 @@ const RETIRE = Symbol.for("@expressive/mvc.retire");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
-const STALE: Session = { loaded: new Map() };
+
+const ended = () => new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own. A timer or worker first started inside a session belongs to it - start it at module level.");
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
@@ -121,23 +124,14 @@ function scope(){
  * Runs `run` in the transaction and session it was made in, where it is called in none.
  *
  * A query returned from an async function runs as that settles, which Bun does outside both.
- * A session with a client, over since, is `STALE` to it - others may be using that client by now.
  */
 export function kept<T>(run: () => Promise<T>): () => Promise<T> {
-  const journals = context?.getStore();
-  const held = sessions?.getStore();
-  const live = Array.from(held || []).filter(([, { client, ended }]) => client && !ended);
-
-  const inSession = async () => {
-    if (!held || sessions!.getStore())
-      return run();
-
-    const over = live.filter(([, { ended }]) => ended).map(([db]) => [db, STALE] as const);
-
-    return sessions!.run(new Map([...held, ...over]), run);
+  const hold = <S>(storage: Storage<S> | undefined, run: () => Promise<T>) => {
+    const made = storage?.getStore();
+    return made ? () => storage!.getStore() ? run() : storage!.run(made, run) : run;
   };
 
-  return () => journals && !context!.getStore() ? context!.run(journals, inSession) : inSession();
+  return hold(context, hold(sessions, run));
 }
 
 function resolve(codecs: Codecs, name: string, field: Field): [Connection.Codec, Field] {
@@ -533,12 +527,17 @@ abstract class Connection extends Model {
   }
 
   _session(){
-    const session = sessions?.getStore()?.get(this);
+    return sessions?.getStore()?.get(this);
+  }
 
-    if (session === STALE)
-      throw new Error("This query was made in a session which has ended. Await it inside.");
+  /** The current session's client, for a statement about to start - call again right before sending one, as the session may end meanwhile. */
+  _lent(){
+    const { client, lease } = this._session() || {};
 
-    return session;
+    if (lease?.ended)
+      throw ended();
+
+    return client;
   }
 
   _identity(){
@@ -585,8 +584,9 @@ abstract class Connection extends Model {
    * `client` is the driver's own handle, as the driver documents it; a driver that takes none ignores it, and its transactions run one at a time.
    * On a driver that takes one, every statement inside runs on `client`, a transaction included; statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside. The handle a connection was built on counts as a client. The connection never closes it.
    * A nested call starts a fresh identity map and keeps the outer client unless given one - an entity the inner call deletes or changes stays as it was in the outer map.
-   * Work started inside that outlives `fn` - a promise not awaited, a `waitUntil` - keeps the session's map and client; end a client only once that work settles.
-   * A query made inside and first awaited outside any session, once this one ended, throws if it had a client.
+   * Once `fn` settles a session given a client has ended, and a statement begun in it after that throws - the client may be serving someone else. Keep `fn` open until such work settles, or run it in a session of its own.
+   * A transaction still open then rolls back before this resolves. A statement already sent finishes - closing the client under it leaves its outcome unknown.
+   * Without a client, that work keeps the session's map.
    * Outside any session the connection keeps one identity map for the process. `close()` destroys only the entities in that map.
    * Throws where the runtime has no `AsyncLocalStorage`, for a `client` that isn't an object, or for one the driver can't run statements on - before `fn` runs.
    *
@@ -602,13 +602,22 @@ abstract class Connection extends Model {
 
     const storage = sessions ??= local<Sessions>("Sessions");
     const outer = storage.getStore();
-    const session: Session = { loaded: new Map(), client: client ?? outer?.get(this)?.client };
+    const given = outer?.get(this);
+    const lease: Lease | undefined = client == null ? given?.lease : { open: new Map() };
+    const session: Session = { loaded: new Map(), client: client ?? given?.client, lease };
 
     try {
       return await storage.run(new Map(outer).set(this, session), async () => await fn());
     }
     finally {
-      session.ended = true;
+      if (lease && lease !== given?.lease) {
+        lease.ended = true;
+
+        await Promise.all(Array.from(lease.open, ([abort, closed]) => {
+          abort(ended());
+          return closed;
+        }));
+      }
     }
   }
 
@@ -681,7 +690,12 @@ abstract class Connection extends Model {
     });
 
     replaced.catch(() => {});
-    this._transactions.set(abort, new Promise(resolve => end = resolve));
+
+    const closed = new Promise<void>(resolve => end = resolve);
+    const open = this._session()?.lease?.open;
+
+    this._transactions.set(abort, closed);
+    open?.set(abort, closed);
 
     let result: T;
     let effects: unknown[];
@@ -703,6 +717,7 @@ abstract class Connection extends Model {
     finally {
       CLOSED.add(journal);
       this._transactions.delete(abort);
+      open?.delete(abort);
       release();
       end();
     }
@@ -754,13 +769,15 @@ abstract class Connection extends Model {
     this._check();
   }
 
-  /** Throws where an edit replaced this connection, or one whose transaction this runs in. */
+  /** Throws where an edit replaced this connection or one whose transaction this runs in, or the session's client was given back. */
   _check(){
     const journals = Array.from(context?.getStore()?.values() || []);
     const error = this._retired || journals.map(journal => REPLACED.get(journal)).find(Boolean);
 
     if (error)
       throw error;
+
+    this._lent();
   }
 
   /**

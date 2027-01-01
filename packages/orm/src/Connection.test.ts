@@ -616,6 +616,11 @@ describe("session", () => {
       return super.select(...args);
     }
 
+    async insert(...args: Parameters<Connection["insert"]>){
+      await this.idle();
+      return super.insert(...args);
+    }
+
     protected async transact<T>(fn: () => Promise<T>){
       return fn();
     }
@@ -681,9 +686,10 @@ describe("session", () => {
     const used: unknown[] = [];
     const select = db.select.bind(db);
 
-    db.select = (...args) => {
+    db.select = async (...args) => {
+      const rows = await select(...args);
       used.push(db._session()?.client);
-      return select(...args);
+      return rows;
     };
 
     await db.session(() => User.query(), client);
@@ -695,25 +701,15 @@ describe("session", () => {
       await outside.runInAsyncScope(() => query.then());
     }, client);
 
-    await expect(query).rejects.toThrow("made in a session which has ended");
+    await expect(query).rejects.toThrow("This session has ended");
     await Store.new().session(() => { query = User.query(); }, client);
     await query;
 
-    let late!: Promise<unknown>;
-
-    await db.session(() => {
-      late = new Promise(resolve => setTimeout(resolve)).then(async () => {
-        const query = User.query();
-        await outside.runInAsyncScope(() => query.then());
-      });
-    }, client);
-
-    await late;
     await db.session(async () => { await query; }, other);
     await db.session(() => { query = User.query(); });
     await query;
     await User.query();
-    expect(used).toEqual([client, client, undefined, client, other, undefined, undefined]);
+    expect(used).toEqual([client, client, undefined, other, undefined, undefined]);
 
     await db.close();
   })
@@ -1211,21 +1207,148 @@ describe("session", () => {
     await db.close();
   })
 
-  it("will keep its map and client for work that outlives it", async () => {
+  it("will keep its map for work that outlives it", async () => {
     const db = Store.new([User]);
-    const client = {};
     const { id } = await User.insert({ name: "Gabe" });
-    let later!: Promise<[unknown, User]>;
+    let later!: Promise<User>;
 
     await db.session(() => {
-      later = new Promise(res => setTimeout(res)).then(async () => [db._session()!.client, await User.get(id)]);
+      later = new Promise(res => setTimeout(res)).then(() => User.get(id));
+    });
+
+    await expect(later).resolves.toMatchObject({ name: "Gabe" });
+    expect(db._loaded.get(User)?.get(id)).toBeUndefined();
+
+    await db.close();
+  })
+
+  it("will refuse its client to work that outlives it, unless in a session of its own", async () => {
+    const db = Clients.new([User]);
+    const client = {};
+    const wait = () => new Promise(res => setTimeout(res));
+    const work: Promise<unknown>[] = [];
+
+    await User.insert({ name: "Gabe" });
+
+    const run = (fn: () => unknown) => work.push(Promise.allSettled([wait().then(fn)]).then(([result]) => result.status));
+
+    await db.session(async () => {
+      await db.session(() => {
+        run(() => User.query());
+        run(() => db.transaction(() => User.query()));
+        run(() => db.session(() => User.query()));
+        run(() => db.session(() => User.query(), client));
+      });
+
+      await expect(User.query()).resolves.toHaveLength(1);
     }, client);
 
-    const [seen, user] = await later;
+    await expect(Promise.all(work)).resolves.toEqual(["rejected", "rejected", "rejected", "fulfilled"]);
+    await expect(User.query()).resolves.toHaveLength(1);
 
-    expect(seen).toBe(client);
-    expect(db._loaded.get(User)?.get(id)).toBeUndefined();
-    expect(user.name).toBe("Gabe");
+    await db.close();
+  })
+
+  it("will stay open for work handed over, the response sent before it", async () => {
+    const db = Clients.new([User]);
+    const wait = (ms = 0) => new Promise(res => setTimeout(res, ms));
+    const log: string[] = [];
+
+    function respond(handle: (later: (task: Promise<unknown>) => void) => unknown){
+      let ended!: Promise<unknown>;
+
+      const response = new Promise<unknown>((resolve, reject) => {
+        const background: Promise<unknown>[] = [];
+
+        ended = db.session(async () => {
+          try {
+            resolve(await handle(task => background.push(Promise.allSettled([task]))));
+          }
+          catch (error) {
+            reject(error);
+          }
+
+          while (background.length)
+            await background.pop();
+        }, {}).catch(reject).then(() => log.push("end"));
+      });
+
+      return { response, ended };
+    }
+
+    let forgotten!: Promise<unknown>;
+
+    const ok = respond(async later => {
+      later(Promise.reject(new Error("failed task")));
+      later(wait(5).then(async () => {
+        await User.insert({ name: "log" });
+        log.push("log");
+        later(wait(5).then(() => User.insert({ name: "nested" })).then(() => log.push("nested")));
+      }));
+      forgotten = wait(40).then(() => User.insert({ name: "forgotten" }));
+      forgotten.catch(() => {});
+      await wait(1);
+      return "ok";
+    });
+
+    await expect(ok.response).resolves.toBe("ok");
+    log.push("response");
+    await ok.ended;
+
+    expect(log).toEqual(["response", "log", "nested", "end"]);
+    await expect(forgotten).rejects.toThrow("This session has ended");
+    expect((await User.query()).map(row => row.name).sort()).toEqual(["log", "nested"]);
+
+    const failed = respond(() => { throw new Error("handler") });
+
+    await expect(failed.response).rejects.toThrow("handler");
+    await failed.ended;
+    await db.close();
+  })
+
+  it("will end an open transaction before resolving, even one never settling", async () => {
+    const db = Clients.new([User]);
+    const undone = vi.fn();
+    let work!: Promise<unknown>;
+
+    await db.session(() => {
+      work = db.transaction(() => {
+        db._journal()!.undo.push(undone);
+        return new Promise(() => {});
+      });
+      work.catch(() => {});
+
+      return vi.waitFor(() => expect(db._transactions.size).toBe(1));
+    }, {});
+
+    expect(undone).toHaveBeenCalled();
+    expect(db._transactions.size).toBe(0);
+    await expect(work).rejects.toThrow("This session has ended");
+
+    await db.close();
+  })
+
+  it("will run a job in a session of its own past the end of the request's", async () => {
+    const db = Clients.new([User]);
+    const [request, own] = [{}, {}];
+    const used: unknown[] = [];
+    const insert = db.insert.bind(db);
+    let job!: Promise<unknown>;
+
+    db.insert = (...args) => {
+      used.push(db._session()?.client);
+      return insert(...args);
+    };
+
+    await db.session(async () => {
+      job = db.session(async () => {
+        await new Promise(res => setTimeout(res));
+        await User.insert({ name: "job" });
+      }, own);
+    }, request);
+
+    await job;
+    expect(used).toEqual([own]);
 
     await db.close();
   })

@@ -186,7 +186,7 @@ export class SQLiteConnection extends Connection {
   }
 
   protected db(){
-    const client = this._session()?.client;
+    const client = this._lent();
 
     if (!client || client === this._client)
       return this.engine ??= this.#open();
@@ -244,6 +244,8 @@ export class SQLiteConnection extends Connection {
     const run = async <R>(op: (engine: Engine.Statements) => Promise<R>) => {
       const engine = await this.#statements();
 
+      this._lent();
+
       try {
         return await op(engine);
       }
@@ -272,6 +274,9 @@ export class SQLiteConnection extends Connection {
 
   protected async transact<T>(fn: () => Promise<T>): Promise<T> {
     const db = await this.db();
+
+    this._lent();
+
     const session = this._journal()!.session = await db.transaction?.();
 
     if (!session)
