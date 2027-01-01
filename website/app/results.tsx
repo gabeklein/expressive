@@ -92,3 +92,29 @@ export class CartResult extends Component {
     );
   }
 }
+
+const POSTS: Record<string, string> = {
+  hello: 'Hello, world.',
+  classes: 'Classes are fine.'
+};
+
+export class PostResult extends Component {
+  slug = 'hello';
+
+  render() {
+    const { is, slug } = this;
+
+    return (
+      <Result of={POSTS[slug]}>
+        {Object.keys(POSTS).map((each) => (
+          <Press
+            key={each}
+            on={each == slug}
+            onClick={() => (is.slug = each)}>
+            /blog/{each}
+          </Press>
+        ))}
+      </Result>
+    );
+  }
+}

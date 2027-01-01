@@ -1,0 +1,215 @@
+---
+title: Pages
+description: Files become routes, and a Route class frames the ones below it
+---
+
+A name in parentheses is a route. So is `index`, a parameter such as `[id]`, and an `.mdx` file. Anything else in `app/` is code, so components and styles can sit beside the page that uses them.
+
+```
+app/index.tsx              /
+app/(about).tsx            /about
+app/(notes)/index.tsx      /notes
+app/(notes)/[id].tsx       /notes/7
+app/(files)/[...rest].tsx  /files/a/b
+app/format.ts              code, never a page
+```
+
+## A page is a component
+
+```tsx
+// app/(about).tsx
+export default () => (
+  <>
+    <title>About</title>
+    <h1>About</h1>
+  </>
+);
+```
+
+A default export that is a function, or a `Component` class, is one page. It never wraps the pages below its folder. A `<title>`, `<meta>` or canonical link rendered anywhere goes to the document's head, and the innermost one wins.
+
+## A Route holds a section
+
+```tsx
+// app/(notes)/index.tsx
+import { Link, Route } from "@expressive/web";
+import { set, type Component } from "@expressive/mvc";
+import { add, Empty, list } from "../../api/notes";
+
+export default class Notes extends Route {
+  notes = set(() => list(), true);
+  text = "";
+  problem = "";
+
+  async save() {
+    try {
+      this.notes = await add(this.text);
+      this.text = this.problem = "";
+    } catch (error) {
+      if (!(error instanceof Empty)) throw error;
+      this.problem = error.message;
+    }
+  }
+
+  Frame({ children }: { children?: Component.Node }) {
+    return (
+      <main>
+        <h1>Notes</h1>
+        {children}
+      </main>
+    );
+  }
+
+  Index() {
+    const { is, notes, problem, save, text } = this;
+
+    return (
+      <>
+        <ul>
+          {notes.map((note, id) => (
+            <li key={id}>
+              <Link to={`/notes/${id}`}>{note}</Link>
+            </li>
+          ))}
+        </ul>
+        <input value={text} onInput={event => (is.text = event.currentTarget.value)} />
+        <button onClick={save}>Add</button>
+        <p>{problem}</p>
+      </>
+    );
+  }
+
+  Default({ path }: { path: string }) {
+    return <p>No note at {path}</p>;
+  }
+
+  Fallback() {
+    return <p>Loading…</p>;
+  }
+
+  Catch({ error }: { error: Error }) {
+    return <button onClick={() => this.reset()}>{error.message} Try again</button>;
+  }
+}
+```
+
+`list`, `add` and `Empty` are in [`api/notes.ts`](/web/server-calls). The class holds the state of the section, and these methods are its parts. Write the ones you need.
+
+| Method | Shows |
+| --- | --- |
+| `Frame` | What surrounds this page and those below it |
+| `Index` | The Route's own path |
+| `Default` | A path below that matches nothing, or a `NotFound` thrown there |
+| `Fallback` | While data or code loads |
+| `Catch` | Any other error from here or below |
+
+The `Frame` and the fields stay as you move between pages of the section. A page below reads them with `Notes.get()`. Leaving the section ends them.
+
+## Params are fields
+
+```tsx
+// app/(notes)/[id].tsx
+import { Link, Route } from "@expressive/web";
+import { set } from "@expressive/mvc";
+import { read } from "../../api/notes";
+
+export default class Note extends Route {
+  id = 0;
+  note = set(() => read(this.id), true);
+
+  Index() {
+    return (
+      <>
+        <title>{this.note}</title>
+        <p>{this.note}</p>
+        <button onClick={() => this.go({ id: this.id + 1 })}>Next</button>
+        <Link to="/notes">All notes</Link>
+      </>
+    );
+  }
+}
+```
+
+`[id]` in the file name fills `id`, decoded. The initial value sets the type and whether it is required:
+
+- `id = 0` takes a number and must be there. `/notes/x` is not found.
+- `id = ""` takes any text and must be there.
+- `page = 1` is what the path without it gets.
+- `rest: string[] = []` takes the rest of the path, from `[...rest]`.
+
+A new `id` builds a new `Note`, so its data loads again. A function page gets the same params as props: `({ id }: { id: string }) => …`.
+
+## Load what a page needs
+
+`set(() => read(this.id), true)` marks data the page can't show without. Moving between pages, the old one stays until the data is in. On a first visit, `Fallback` shows. `read` throws `NotFound` for a missing note, and the `Default` above shows.
+
+There is no cache between visits: each one loads again. To keep data as you move around, put it on the Route above.
+
+## Links and moving around
+
+`Link` renders an `<a>`. From code, `this.go("/notes")` moves, `this.go(-1)` goes back, and in a function component it is `Route.get().go(…)`. To send someone elsewhere before a page shows, throw `new Redirect("/login")` in the page's `new()` or while it renders. The query string is a live map, `this.query.get("sort")`.
+
+A new page opens at whatever height the last one was scrolled to. Until that is built in, the root route can go to the top:
+
+```tsx
+// app/index.tsx
+import { Route } from "@expressive/web";
+
+export default class Site extends Route {
+  protected new() {
+    let shown = "";
+    let traveled = false;
+
+    this.get(() => {
+      const travel = () => (traveled = true);
+
+      addEventListener("popstate", travel);
+      return () => removeEventListener("popstate", travel);
+    });
+
+    this.get(() =>
+      this.router.get(({ hash, navigating, path }) => {
+        if (navigating) return;
+        if (shown && shown != path && !traveled && !hash) scrollTo(0, 0);
+
+        shown = path;
+        traveled = false;
+      })
+    );
+  }
+
+  Index() {
+    return <h1>Home</h1>;
+  }
+}
+```
+
+Back and Forward are left to the browser. Pages in a [`Docs` or `Prose` section](/web/mdx) do this already.
+
+## The document and images
+
+The root route's `Frame` may return the whole document, in place of an `index.html`:
+
+```tsx
+// app/index.tsx, in Site
+Frame({ children }: { children?: Component.Node }) {
+  return (
+    <html lang="en">
+      <head>
+        <title>Notes</title>
+        <meta name="description" content="A place for notes" />
+        <script src="./theme.ts" />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+
+`theme.ts` sits beside it, and is bundled and run before the first paint.
+
+`<img src="./harbor.jpg" alt="…" />` names a file beside the page. The build gives it a size and loads it lazily, and with `sharp` installed makes smaller WebP copies and a blurred preview. A path starting with `/` is a file in `public/`, left as it is.
+
+## What isn't here
+
+`Link` doesn't check that a path exists, and nothing loads a page before it is clicked. There is no way to block leaving a page with unsaved work. Pages can't be served under a path prefix yet.

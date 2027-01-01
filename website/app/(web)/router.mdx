@@ -1,0 +1,198 @@
+---
+title: Router
+description: The same router on its own, for an app that is not built from files
+---
+
+An app on `@expressive/web` has its routes from files, and [Pages](/web/pages) covers them. `@expressive/url` is the router underneath, for a React or Preact app you already have.
+
+```bash
+npm install @expressive/url @expressive/mvc @expressive/react react
+```
+
+It is before 1.0, and runs in the browser only: it doesn't match routes on a server or load data. If your framework has a router, keep that one.
+
+## Declare routes
+
+```tsx
+import "@expressive/react";
+import { BrowserRouter, Route } from "@expressive/url";
+
+export const App = () => (
+  <BrowserRouter>
+    <Route as={Frame}>
+      <Route as={Home} />
+      <Route to="missions" as={Missions}>
+        <Route as={MissionList} />
+        <Route to=":codename" as={Mission} />
+        <Route none as={MissionNotFound} />
+      </Route>
+      <Route none as={NotFound} />
+    </Route>
+  </BrowserRouter>
+);
+```
+
+Routes nest as the URL does. A layout such as `Missions` gets the matched page as `children`, and stays mounted while that changes. Of siblings that match, the first wins.
+
+| Prop | Meaning |
+| --- | --- |
+| `to` | Part of the path. `:name` is a param, a trailing `*` takes the rest. Leave it out for the parent's own path. |
+| `as` | The page, or the layout around the routes inside |
+| `none` | Shows when nothing beside it matched |
+| `redirect` | A path to go to instead, or a function that decides |
+| `fallback` | Shows on a first visit while the page loads |
+| `label`, `meta` | For navigation menus; matching ignores them |
+
+`MissionNotFound` answers for bad paths below `/missions` only. A single `to="missions/:codename"` matches the same URLs, but has no section to put a layout or a not-found page in.
+
+## Read the route
+
+```tsx
+function Mission() {
+  const { match, query, go } = Route.get();
+
+  if (!match) return null;
+
+  return (
+    <article>
+      <h2>Operation {match.codename}</h2>
+      <button onClick={() => go({ codename: "thunder ball/2" })}>Next</button>
+      <button onClick={() => query.set("view", "full")}>Full</button>
+      <p>view: {query.get("view") ?? "summary"}</p>
+    </article>
+  );
+}
+```
+
+- `match` has the params as text, decoded: `/missions/a%20b` gives `"a b"`. The rest under `*` stays as in the URL, so split it on `/` and decode each part.
+- `go({ codename })` changes this route's own params and encodes them, slashes included. A param belonging to a route above throws, and so does an empty value.
+- `go("..")` and other text is a path, relative to this route unless it starts with `/`. Encode values you put in one, in a `Link` as well.
+- `go(-1)` goes back.
+- `query` is a live map of text. Setting a key navigates. A repeated key keeps its last value.
+
+From one mission to another, the page stays mounted and `match` changes under it. Pages from files differ here: there, a new param builds the page again.
+
+## Links
+
+```tsx
+<Link to="missions">Missions</Link>
+<Link to="/login" replace>Sign in</Link>
+```
+
+`Link` works inside a `Route`, whose path `to` starts from. It leaves new-tab clicks, downloads and other sites to the browser. For the current page's style, extend it:
+
+```tsx
+class NavLink extends Link {
+  render(): Component.Node {
+    const { active, go, href, props } = this;
+
+    return (
+      <a href={href} onClick={go} aria-current={active ? "page" : undefined}>
+        {props.children}
+      </a>
+    );
+  }
+}
+```
+
+`active` includes pages below; `match === true` is this page exactly. `NavLinks` renders a menu from the declared routes. Give each a `label`, and override `Item`, `List` and `Group` for its markup.
+
+## Guards
+
+```tsx
+<Route to="admin" redirect={this.guard} as={Admin} />
+```
+
+`guard` is a method on the component declaring the routes, and may be async. It returns:
+
+| Result | Then |
+| --- | --- |
+| a path | Go there |
+| nothing, or `""` | Show the page |
+| `null` | Show the nearest `none` route, as if the page didn't exist |
+
+It runs on entry and when the route's own params change. To decide inside a page, throw:
+
+```tsx
+class Account extends Component {
+  session = get(Session);
+
+  protected new() {
+    if (!this.session.user) throw new Redirect("/login");
+  }
+
+  render() {
+    return <p>account</p>;
+  }
+}
+```
+
+A guard in the browser is a convenience. The server still has to refuse the data.
+
+## While a page loads
+
+`as` takes a `React.lazy` page. Moving between pages, the old one stays until the new one is ready. On a first visit `fallback` shows. `navigating` is true meanwhile:
+
+```tsx
+const Status = () => <progress hidden={!BrowserRouter.get().navigating} />;
+```
+
+Put it beside the routes, inside `BrowserRouter`. In the component that renders the routes, it would redraw them early.
+
+A failed import is an error, for `catch` on a Route subclass or a boundary above.
+
+## Load data in the page
+
+```tsx
+class ProjectPage extends Component {
+  route = get(Route);
+  project = set<{ name: string }>();
+  fallback = <p>loading project</p>;
+  current?: string;
+
+  protected new() {
+    this.load(this.route.match!.id);
+
+    this.get(({ route }) => {
+      if (route.match) this.load(route.match.id);
+    });
+  }
+
+  async load(id: string) {
+    if (id === this.current) return;
+    this.current = id;
+
+    const project = await fetchProject(id);
+
+    if (id === this.current) this.project = project;
+  }
+
+  render() {
+    return <p>{this.project.name}</p>;
+  }
+}
+```
+
+`fallback` shows until the first project arrives. For the next id the current project stays until its replacement does, and a late answer for an id already left is dropped.
+
+## Test without a browser
+
+`Router` keeps its place in memory, for tests and React Native:
+
+```tsx
+const router = Router.new({ path: "/missions/moonraker" });
+
+render(
+  <Component for={router}>
+    <AppRoutes />
+  </Component>
+);
+```
+
+`BrowserRouter` is the same with the address bar attached. On React Native, buttons call `go`; `Link` renders an `<a>`.
+
+## What isn't here
+
+Scrolling to the top or to a `#hash`, a path prefix, blocking a navigation, loading ahead of a click, and typed paths or query values.
+
+<Playground of="router/overview" />
