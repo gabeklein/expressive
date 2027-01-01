@@ -2163,7 +2163,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       "app/(admin)/(users)/index.tsx": "import { list } from './_index'; export default () => <h1>{String(list)}</h1>;",
       "app/(admin)/(users)/_index.ts": "export async function list() { return ['ann']; }",
       "app/(blog)/index.tsx": "import { read } from './_index'; export default () => <h1>{String(read)}</h1>;",
-      "app/(blog)/_index.ts": `export * from "../../server/gate"; export async function read() { return "read"; }`,
+      "app/(blog)/_index.ts": "export async function read() { return 'read'; }",
     });
 
     const gated = async (fetch: (request: Request) => Promise<Response>) => {
@@ -2189,7 +2189,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect((await call("//admin/save", "x-pass"))[0]).toBeGreaterThanOrEqual(400);
     };
 
-    it("will run a re-exported default as a gate in dev, outermost first over calls below it, but take none through export *", async () => {
+    it("will run a re-exported default as a gate in dev, outermost first over calls below it", async () => {
       const root = realpathSync(project(GATES("const { Current, Forbidden } = (globalThis as any).hostRpc;")));
       const server = await serve(root);
       await server.listen(0);
@@ -2197,6 +2197,44 @@ describe("vite host", { timeout: 30_000 }, () => {
       for (const page of ["index.tsx", "(admin)/index.tsx", "(admin)/(users)/index.tsx", "(blog)/index.tsx"]) await server.transformRequest(`/app/${page}`);
 
       await gated(request => fetch(server.resolvedUrls!.local[0].replace(/\/$/, "") + new URL(request.url).pathname, { method: "POST", headers: request.headers, body: "[]" }));
+    });
+
+    it("will refuse calls at or below a _ module while it is empty, as a save leaves it, in dev", async () => {
+      const files = GATES("const { Current, Forbidden } = (globalThis as any).hostRpc;");
+      const root = realpathSync(project(files));
+      const server = await serve(root);
+      const gate = join(root, "app/(admin)/_index.ts");
+
+      await server.listen(0);
+      for (const page of ["index.tsx", "(admin)/index.tsx", "(admin)/(users)/index.tsx"]) await server.transformRequest(`/app/${page}`);
+
+      const status = async (source: string) => {
+        writeFileSync(gate, source);
+        server.watcher.emit("change", gate);
+        return (await fetch(new URL("/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" })).status;
+      };
+
+      expect(await status("")).toBe(500);
+      expect(await status(files["app/(admin)/_index.ts"])).toBe(403);
+
+      setTimeout(() => writeFileSync(gate, files["app/(admin)/_index.ts"]), 30);
+      expect(await status("export async function save() {}")).toBe(403);
+
+      const again = (source: string, ms: number) => setTimeout(() => writeFileSync(gate, source), ms);
+      const list = async () => (await fetch(new URL("/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" })).status;
+
+      expect(await status("")).toBe(500);
+      writeFileSync(gate, files["app/(admin)/_index.ts"]);
+      expect(await list()).toBe(403);
+
+      rmSync(gate);
+      server.watcher.emit("unlink", gate);
+      again(files["app/(admin)/_index.ts"], 30);
+      expect(await list()).toBe(403);
+
+      rmSync(gate);
+      server.watcher.emit("unlink", gate);
+      expect(await list()).toBe(200);
     });
 
     it("will serve a _ module in a [name] folder at the param's path, its calls and gate reading the params on this, the gates above their own, in dev and a build", async () => {
@@ -2576,7 +2614,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       ];
 
       for (const [files, carried, link] of cases) {
-        const root = realpathSync(project({ ...STYLES, "app/s.css": "", "app/_blank.ts": "  \r\n  ", ...files }));
+        const root = realpathSync(project({ ...STYLES, "app/s.css": "", "api/.internal/blank.ts": "  \r\n  ", ...files }));
         link?.(root);
         for (const name of ["x", "y", "z"]) symlinkSync(join(root, "api"), join(root, `api/${name}`), "dir");
         if (process.platform !== "win32") execFileSync("mkfifo", [join(root, "api/pipe.ts")]);
@@ -2616,7 +2654,7 @@ describe("vite host", { timeout: 30_000 }, () => {
 
     it("will build a client file identical to a server script, sourcemaps and all, and pass over dot files and dangling links", async () => {
       const SCRIPT = `export async function ping() { return "the same text on both sides"; }`;
-      const root = realpathSync(project({ ...STYLES, "app/s.css": "", "app/_index.ts": SCRIPT, "app/_empty.ts": "", "app/same.ts": SCRIPT, "app/index.tsx": `import { ping } from "./same"; import { ping as call } from "./_index"; export default () => <h1>{String([ping, call, "data:,"])}</h1>;`, "api/calls.ts": "export async function pong() {}" }));
+      const root = realpathSync(project({ ...STYLES, "app/s.css": "", "app/_index.ts": SCRIPT, "app/_empty.ts": "export {};", "app/same.ts": SCRIPT, "app/index.tsx": `import { ping } from "./same"; import { ping as call } from "./_index"; export default () => <h1>{String([ping, call, "data:,"])}</h1>;`, "api/calls.ts": "export async function pong() {}" }));
 
       symlinkSync(join(root, "gone.ts"), join(root, "app/.#_index.ts"));
       symlinkSync(join(root, "gone.ts"), join(root, "api/.#calls.ts"));
@@ -3742,7 +3780,7 @@ describe("vite host", { timeout: 30_000 }, () => {
 
     it("will refuse a folder's calls while its index looks to have lost its gate", async () => {
       const gate = "export default () => new Response('', { status: 403 });";
-      const root = realpathSync(project({ "app/index.tsx": "import { list } from '../api/admin/users'; export default () => list", "api/admin/index.ts": gate, "api/admin/users.ts": "export async function list() { return 'ada'; }" }));
+      const root = realpathSync(project({ "app/index.tsx": "import { list } from '../api/admin/users'; export default () => list", "api/admin/index.ts": gate, "api/admin/users.ts": "export async function list() { return 'ada'; }", "lib/plain.ts": "export async function plain() {}", "lib/gate.ts": "export const missing = undefined; " + gate }));
       const server = await serve(root);
       await server.listen(0);
       await server.transformRequest("/app/index.tsx");
@@ -3769,6 +3807,41 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await status("export type { Params } from './types';")).toBe(200);
       expect(await status("export const gate = () => { throw new Error('closed'); };")).toBe(500);
       expect(await status("export async function open() {}")).toBe(200);
+      expect(await status("export * from '../../lib/plain';")).toBe(200);
+      expect(await status("export * from '../../lib/gate';")).toBe(500);
+      expect(await status("export type { default } from '../../lib/gate';")).toBe(500);
+      expect(await status("export { default } from '../../lib/gate';")).toBe(403);
+      expect(await status("export { missing as default } from '../../lib/gate';")).toBe(500);
+
+      setTimeout(() => writeFileSync(join(root, "api/admin/index.ts"), gate), 30);
+      expect(await status("export async function open() {}")).toBe(403);
+
+      rmSync(join(root, "api/admin/index.ts"));
+      server.watcher.emit("unlink", join(root, "api/admin/index.ts"));
+      setTimeout(() => writeFileSync(join(root, "api/admin/index.ts"), gate), 30);
+      expect((await fetch(new URL("/api/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(403);
+    });
+
+    it("will refuse in a build a folder whose gate comes from elsewhere as no function, and fail one left out by export *", async () => {
+      const files = (index: string) => ({
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": "import { list } from '../api/users'; export default () => <h1>{String(list)}</h1>;",
+        "lib/gate.ts": "export const gate = () => new Response(null, { status: 403 }); export const missing = undefined; export default gate;",
+        "api/index.ts": index,
+        "api/users.ts": "export async function list() { return 'ada'; }",
+        "api/(open).ts": "export const GET = () => 'open';",
+      });
+      const statuses = async (index: string) => {
+        const { default: app } = await built(project(files(index)));
+        const call = { method: "POST", headers: { "content-type": "application/json" }, body: "[]" };
+
+        return [(await app.fetch(new Request("http://localhost/api/users/list", call), {}, {})).status, (await app.fetch(new Request("http://localhost/api/open"), {}, {})).status];
+      };
+
+      expect(await statuses("export { default } from '../lib/gate';")).toEqual([403, 403]);
+      expect(await statuses("import { gate } from '../lib/gate'; export { gate as default };")).toEqual([403, 403]);
+      expect(await statuses("export { missing as default } from '../lib/gate';")).toEqual([500, 500]);
+      await expect(statuses("export * from '../lib/gate';")).rejects.toThrow("leaves out its default");
     });
 
     it("will take a call added to the module an index re-exports it from", async () => {

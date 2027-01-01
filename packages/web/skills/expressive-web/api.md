@@ -48,6 +48,7 @@ export default () => legacy.fetch;
 ## Gates
 
 - A gate runs before every route and call below, and the route named for the folder beside it, on unmatched paths too. A thrown `HttpError` is its status as JSON `{ message }`, any other error a logged 500. Return a `Response` or fetch handler to answer, `Current.get().next()` to wrap. Sees its own folder's params; routes see the full match's.
+- An index is `index.ts`, `.tsx`, `.js` or `.jsx`. `index.mjs`, `index.cjs` or `Index.ts` fails, and dev refuses every `api/` request until it's renamed.
 - Verbs in an `index.ts` fail, and so does one with no `default` that exports anything but calls, classes and types (`export const gate`, `defualt`) - dev refuses the folder's requests until fixed. One with calls alone, or re-exporting from another module, has no gate - a misnamed async or re-exported gate passes unnoticed.
 - More - what counts as a gate's Model, wrapping, replying: `expressive-rpc/gates.md`.
 

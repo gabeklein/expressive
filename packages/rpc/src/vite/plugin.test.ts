@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build as bundle, createBuilder, createServer, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type ViteDevServer } from "vite";
+import { build as bundle, createBuilder, createServer, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type RunnableDevEnvironment, type ViteDevServer } from "vite";
 
 import { rpc, type Options } from "./plugin";
 
@@ -1224,5 +1224,346 @@ describe("remote classes", () => {
     expect(await post("/api/admin/notes/note", { add: { text: "built" } }, "admin")).toMatchObject({ status: 200, body: { $class: [{ id: 1, text: "built" }, "/api/admin/notes/note"] } });
     expect(await post("/api/admin/notes/fail", undefined, "admin")).toMatchObject({ status: 500, body: { type: "Invalid" } });
     expect(await post("/api/admin/notes/fill", undefined, "admin")).toMatchObject({ status: 500, body: { type: "Full" } });
+  });
+});
+
+describe("a gate from elsewhere", () => {
+  const LIB = `
+    import { Current, Unauthorized } from "@expressive/rpc";
+    export const guard = () => { if (!Current.get().request.headers.get("authorization")) throw new Unauthorized("Sign in."); };
+    export const missing = undefined;
+    export default guard;
+  `;
+
+  async function answers(index: string, token?: string, files: Record<string, string> = {}) {
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": index, ...files });
+
+    if (!index) rmSync(join(root, "api/index.ts"));
+
+    const { server, post } = await listen(root);
+
+    await server.transformRequest("/api/todos.ts");
+
+    const dev = await post("/todos", "list", [], token);
+    const built = async () => {
+      await (await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc()], resolve: SOURCES }, null)).buildApp();
+
+      const { default: app } = await import(pathToFileURL(join(root, "dist/server/index.js")).href);
+      const headers = { "content-type": "application/json", ...(token && { authorization: token }) };
+
+      return (await app.fetch(new Request("http://localhost/todos/list", { method: "POST", headers, body: "[]" }))).status;
+    };
+
+    return { dev, built };
+  }
+
+  it.each([
+    `export { default } from "../lib/guard";`,
+    `export { guard as default } from "../lib/guard";`,
+    `import { guard } from "../lib/guard"; export { guard as default };`,
+    `import guard from "../lib/guard"; export default guard;`,
+  ])("will gate the folder: %s", async index => {
+    const open = await answers(index, "a");
+    const shut = await answers(index);
+
+    expect([open.dev.status, await open.built()]).toEqual([200, 200]);
+    expect([shut.dev.status, await shut.built()]).toEqual([401, 401]);
+  });
+
+  it.each([
+    ["\n", "It is empty"],
+    [`export * from "../lib/guard";`, 'leaves out its default'],
+    [`export default undefined;`, "An index's default is its folder's gate"],
+    [`export * as default from "../lib/guard";`, "An index's default is its folder's gate"],
+    [`export { missing as default } from "../lib/guard";`, "index.ts: its default is its folder's gate, and loaded as neither"],
+    [`export * from "./guard";`, "leaves out its default"],
+    [`export * from "./guard.js";`, "leaves out its default"],
+    [`import { guard } from "../lib/guard"; export = guard;`, "reads as CommonJS exports"],
+    [`module.exports = () => { throw new Error("no"); };`, "reads as CommonJS exports"],
+    [`"use strict"; exports.default = () => {};`, "reads as CommonJS exports"],
+    ['Object.defineProperty(exports, "default", { value: () => {} });', "reads as CommonJS exports"],
+    ['Object.assign(exports, { default: () => {} });', "reads as CommonJS exports"],
+    ['Object.assign(module.exports, { default: () => {} });', "reads as CommonJS exports"],
+    ['module["exports"] = () => {};', "reads as CommonJS exports"],
+    ['module[`exports`] = () => {};', "reads as CommonJS exports"],
+    ['const gate = (module.exports = () => {});', "reads as CommonJS exports"],
+    ['if (true) module.exports = () => {};', "reads as CommonJS exports"],
+    ['(() => { exports.default = () => {}; })();', "reads as CommonJS exports"],
+    ['__exportStar(require("./guard"), exports);', "reads as CommonJS exports"],
+    ['const own = module; own.exports = () => {};', "reads as CommonJS exports"],
+    ['const { exports: own } = module; own.default = () => {};', "reads as CommonJS exports"],
+    ['this.default = () => {};', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; module.exports = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; module["exports"] = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; Object.assign(exports, { default: guard });', "reads as CommonJS exports"],
+    ['import { guard, type guard as exports } from "../lib/guard"; exports.default = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; import type module from "../lib/guard"; module.exports = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; (module as any).exports = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; (module).exports = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; module!.exports = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; const m = module; m.exports = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; const { exports: e } = module; e.default = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; Object.assign(module, { exports: guard });', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; import m = module; m.exports = guard;', "reads as CommonJS exports"],
+    ['import type { X } from "../lib/guard"; const m = module; m.exports = () => {};', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; { const exports = 1; } exports.default = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; declare const exports: any; exports.default = guard;', "reads as CommonJS exports"],
+    ['import { guard } from "../lib/guard"; ((exports = module) => { exports.exports = guard; })();', "reads as CommonJS exports"],
+    ['var exports; exports.default = () => {};', "reads as CommonJS exports"],
+    ['const load = function(this: any) { return this; }; (() => { this.default = load; })();', "reads as CommonJS exports"],
+    ['import type { X } from "../lib/guard"; var module; module.exports = () => {};', "reads as CommonJS exports"],
+    ['import type { X } from "../lib/guard"; this.default = () => {};', "reads as CommonJS exports"],
+    ['import { type X } from "../lib/guard"; var exports; exports.default = () => {};', "reads as CommonJS exports"],
+    ['export type X = 1; function exports() {} exports.default = () => {};', "reads as CommonJS exports"],
+    ['export interface X {} var module; module.exports = () => {};', "reads as CommonJS exports"],
+    ['export declare const x: number; var module; module.exports = () => {};', "reads as CommonJS exports"],
+    ['const x = 1; export { type x }; var module; module.exports = () => {};', "reads as CommonJS exports"],
+    [`export { type default } from "../lib/guard";`, "as a type alone"],
+    [`export type { default } from "../lib/guard";`, "as a type alone"],
+  ])("will refuse in dev and a build: %s", async (index, problem) => {
+    const { dev, built } = await answers(index, "a", { "api/guard.ts": `export { default } from "../lib/guard";` });
+
+    expect(dev.status).toBe(500);
+    expect(JSON.stringify(dev.body)).toContain(problem);
+    await expect(built()).rejects.toThrow(problem);
+  });
+
+  it.each(["index.tsx", "index.jsx", "index.js", "index.mts", "index.mjs"])("will gate the folder by its %s", async name => {
+    const shut = await answers("", undefined, { [`api/${name}`]: `export { default } from "../lib/guard";` });
+
+    expect([shut.dev.status, await shut.built()]).toEqual([401, 401]);
+  });
+
+  it.each([
+    [["index.cjs"], "index.cjs reads as the folder's index, but isn't one"],
+    [["Index.mts"], "Index.mts reads as the folder's index, but isn't one"],
+    [["index.js", "index.mts"], "index.js and index.mts are each the folder's index - keep one."],
+  ])("will refuse in dev and a build a folder with %s", async (names, problem) => {
+    const { dev, built } = await answers("", "a", Object.fromEntries(names.map(name => [`api/${name}`, `export { default } from "../lib/guard";`])));
+
+    expect(dev).toMatchObject({ status: 500, body: { stack: expect.stringContaining(problem) } });
+    await expect(built()).rejects.toThrow(problem);
+  });
+
+  it.each([
+    `// exports nothing = no gate\nconsole.debug("module.exports", { exports: 1 }.exports);`,
+    `import * as module from "../lib/guard"; import { guard as exports } from "../lib/guard"; console.debug(module.exports, exports);`,
+    `import { guard } from "../lib/guard"; const load = (module: any) => module.guard ?? module["guard"]; console.debug(load({ guard }));`,
+    `import { guard } from "../lib/guard"; console.debug(typeof module, (exports: string[]) => exports[0], ([, module]: any, { a: exports = 1, ...rest }: any, ...others: any[]) => [module, exports, rest, others]);`,
+    `import { guard } from "../lib/guard"; try { const { exports } = { exports: 1 }; console.debug(exports); } catch (module) { console.debug(module); } for (const module of []) console.debug(module);`,
+    `import { guard } from "../lib/guard"; class module { constructor(private exports = 1) { console.debug(exports); } } function exports() {} console.debug(module, exports, guard);`,
+    `import { guard } from "../lib/guard"; export { guard as exports }; export * as module from "../lib/guard";`,
+    `export { guard as exports } from "../lib/guard";`,
+    `class A { own = this; static { console.debug(this); } get() { return this.own; } } console.debug(new A());`,
+    `import { guard } from "../lib/guard"; switch (String(guard)) { case "": const module = 1; default: console.debug(module); }`,
+  ])("will leave an index that exports nothing: %s", async index => {
+    const { dev, built } = await answers(index);
+
+    expect([dev.status, await built()]).toEqual([200, 200]);
+  });
+
+  it("will not wait in dev for an index dated ahead", async () => {
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": `export { default } from "../lib/guard";` });
+    const { server, post } = await listen(root);
+    const ahead = new Date(Date.now() + 3_600_000);
+
+    utimesSync(join(root, "api/index.ts"), ahead, ahead);
+    await server.transformRequest("/api/todos.ts");
+    await post("/todos", "list");
+
+    const waits = vi.spyOn(globalThis, "setTimeout");
+
+    await post("/todos", "list");
+
+    const waited = waits.mock.calls.filter(([, ms]) => ms === 100);
+
+    waits.mockRestore();
+    expect(waited).toEqual([]);
+  });
+
+  it("will wait in dev for an index still being saved", async () => {
+    const gate = `export { default } from "../lib/guard";`;
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": gate });
+    const { server, post } = await listen(root);
+
+    await server.transformRequest("/api/todos.ts");
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    const save = (source: string) => {
+      writeFileSync(join(root, "api/index.ts"), source);
+      server.watcher.emit("change", join(root, "api/index.ts"));
+    };
+
+    save("export async function first() {}");
+    setTimeout(() => save(gate), 30);
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    rmSync(join(root, "api/index.ts"));
+    setTimeout(() => save(gate), 30);
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+
+    rmSync(join(root, "api/index.ts"));
+    expect(await post("/todos", "list")).toMatchObject({ status: 200 });
+  });
+
+  it("will leave an export * of a file with no default, or of another folder's index", async () => {
+    const root = project({ "lib/plain.ts": `export const plain = 1;`, "api/index.ts": `export * from "../lib/plain"; export * from "./admin"; export * from "pathe"; export * from "../lib/nowhere"; export * from "../api/admin";` });
+    const { server, post } = await listen(root);
+
+    await server.transformRequest("/api/todos.ts");
+    expect(await post("/todos", "list")).toMatchObject({ status: 200 });
+  });
+});
+
+it.each([false, true])("will answer a request from one set of modules, where a reload clears them part way (installed: %s)", async installed => {
+  const root = project({
+    ...FUNCTION_GATE,
+    "src/main.ts": `import { whoami } from "../api/whoami"; console.log(whoami);`,
+  });
+  if (installed) await install(root);
+
+  const { server, post } = await listen(root, installed ? { resolve: {} } : {});
+  const { runner } = server.environments.rpc as RunnableDevEnvironment;
+  const load = runner.import.bind(runner);
+  let cleared = 0;
+
+  await server.transformRequest("/api/whoami.ts");
+
+  for (const part of ["runtime", "whoami", "api/index"]) {
+    let armed = true;
+
+    vi.spyOn(runner, "import").mockImplementation(async id => {
+      const found = await load(id);
+
+      if (armed && id.includes(part)) {
+        armed = false;
+        cleared++;
+        runner.clearCache();
+      }
+
+      return found;
+    });
+
+    expect(await post("/whoami", "whoami", [], "ada")).toEqual({ status: 200, body: "ada" });
+    armed = true;
+    expect(await post("/whoami", "whoami")).toMatchObject({ status: 401 });
+  }
+
+  expect(cleared).toBe(6);
+});
+
+describe("two copies of mvc", () => {
+  const COPIES = Symbol.for("@expressive/mvc");
+  const LOOSE = ["unhandledRejection", "uncaughtException"];
+  const listed = Reflect.get(globalThis, COPIES);
+  let logged: MockInstance<typeof console.error>;
+  let others: ((...args: any[]) => void)[][];
+
+  const SIGNED = `
+    import { Model } from "@expressive/mvc";
+    import { Current, Unauthorized } from "@expressive/rpc";
+    export class Session extends Model {
+      protected async new() {
+        const token = Current.get().request.headers.get("authorization");
+        await Promise.resolve();
+        if (!token) throw new Unauthorized("Sign in.");
+      }
+    }
+  `;
+  const SECRET = { "lib/session.ts": SIGNED, "api/secret.ts": `export async function secret() { return "SECRET"; }`, "src/main.ts": `import { secret } from "../api/secret"; console.log(secret);` };
+
+  const GATES = {
+    "a class": `import { Session } from "../lib/session"; export default class Api extends Session {}`,
+    "a function starting one with an async new()": `import { Session } from "../lib/session"; export default () => { Session.new(); };`,
+    "a function starting one after an await": `import { Session } from "../lib/session"; export default async () => { await 0; Session.new().get(() => {}); };`,
+    "a function passing with next()": `import { Current } from "@expressive/rpc"; import { Session } from "../lib/session"; export default async () => { Session.new(); await Current.get().next(); };`,
+  };
+
+  beforeEach(() => {
+    Reflect.set(globalThis, COPIES, []);
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    // The other copy's failure reaches nobody, and would end this run.
+    others = LOOSE.map(event => process.listeners(event as "exit"));
+    LOOSE.forEach(event => process.removeAllListeners(event).on(event, () => {}));
+  });
+
+  afterEach(() => {
+    Reflect.set(globalThis, COPIES, listed);
+    logged.mockRestore();
+    LOOSE.forEach((event, i) => {
+      process.removeAllListeners(event);
+      others[i].forEach(listener => process.on(event, listener));
+    });
+  });
+
+  async function twice(files: Record<string, string>) {
+    const root = project({ ...SECRET, ...files });
+    const at = join(root, "node_modules/@expressive");
+
+    await install(root);
+    cpSync(join(at, "mvc"), join(at, "rpc/node_modules/@expressive/mvc"), { recursive: true });
+
+    return root;
+  }
+
+  it.each(Object.entries(GATES))("will refuse a call in dev where its gate is %s from the other copy", async (_, gate) => {
+    const { server, post } = await listen(await twice({ "api/index.ts": gate }), { resolve: {} });
+
+    await server.transformRequest("/api/secret.ts");
+
+    for (const token of [undefined, "a"])
+      expect(await post("/secret", "secret", [], token)).toMatchObject({ status: 500, body: { detail: expect.stringContaining("npm ls @expressive/mvc") } });
+  });
+
+  it.each(Object.entries(GATES))("will refuse a call in a build where its gate is %s from the other copy", async (_, gate) => {
+    const root = await twice({ "api/index.ts": gate });
+
+    await (await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc()] }, null)).buildApp();
+
+    const { default: server } = await import(pathToFileURL(join(root, "dist/server/index.js")).href);
+    const reply: Response = await server.fetch(new Request("http://localhost/secret/secret", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }));
+
+    expect(reply.status).toBe(500);
+    expect(await reply.text()).not.toContain("SECRET");
+    expect(String(logged.mock.calls[0][0])).toContain("npm ls @expressive/mvc");
+  });
+
+  it("will refuse where this copy's Model holds one of the other, which nothing starts", async () => {
+    const root = await twice({
+      "api/index.ts": `import { Gate } from "@expressive/gate"; import { Session } from "../lib/session"; export default class Api extends Gate { session = new Session(); }`,
+    });
+    const at = join(root, "node_modules/@expressive/rpc/node_modules/@expressive/gate");
+
+    mkdirSync(at);
+    writeFileSync(join(at, "package.json"), `{ "name": "@expressive/gate", "type": "module", "exports": "./index.js" }`);
+    writeFileSync(join(at, "index.js"), `import { Model } from "@expressive/mvc"; export class Gate extends Model {}`);
+    symlinkSync(at, join(root, "node_modules/@expressive/gate"));
+
+    const { server, post } = await listen(root, { resolve: {} });
+
+    await server.transformRequest("/api/secret.ts");
+    expect(await post("/secret", "secret")).toMatchObject({ status: 500 });
+  });
+
+  it("will answer a call with no gate", async () => {
+    const root = await twice({ "api/secret.ts": `import { Session } from "../lib/session"; export async function secret() { return !!new Session(); }` });
+    rmSync(join(root, "api/index.ts"));
+    const { server, post } = await listen(root, { resolve: {} });
+
+    await server.transformRequest("/api/secret.ts");
+    expect(await post("/secret", "secret")).toEqual({ status: 200, body: true });
+  });
+
+  it("will not count the copy a reload replaced", async () => {
+    const { server, post } = await listen(project({ ...SECRET, "api/index.ts": GATES["a function starting one with an async new()"] }));
+
+    Reflect.deleteProperty(globalThis, COPIES);
+    await server.transformRequest("/api/secret.ts");
+    expect(await post("/secret", "secret", [], "a")).toEqual({ status: 200, body: "SECRET" });
+
+    (server.environments.rpc as RunnableDevEnvironment).runner.clearCache();
+
+    expect(await post("/secret", "secret", [], "a")).toEqual({ status: 200, body: "SECRET" });
+    expect(await post("/secret", "secret")).toMatchObject({ status: 401 });
   });
 });

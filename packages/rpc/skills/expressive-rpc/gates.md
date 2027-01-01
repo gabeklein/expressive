@@ -30,6 +30,7 @@ Run before each call in its folder and below, root first. Every Model it activat
 
 - A failed `new()` refuses with its own error and status, and is not reported elsewhere.
 - A Model counts when it activates during the gate or while one it activated settles, after an `await` too - `X.new()`, or `new X()` then `.set()`.
+- Two copies of `@expressive/mvc` in one server refuse every gated call and every route, once the second has made a Model, with a logged 500: a gate can't wait on the other copy's Models. `npm ls @expressive/mvc` shows them - install one version, and make it a peer dependency of any package of yours using it.
 - Nothing is cached across calls - keep a costly check (verifying a token) behind a long-lived service, built at module scope: one first built inside a gate is the call's, and destroyed with it.
 - Returning nothing passes. Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - its reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other return value - `true`, `false`, `null`, a Model - refuses with a logged 500 naming the gate, so `() => void Session.new()`, not `() => Session.new()`. A fetch handler that returns nothing passes.
 - `Current.get().next()` wraps the call: it waits for the gate's Models (refusing if one failed), runs everything below once, and resolves with the call's reply - its error reply too, rather than rejecting. Returning nothing after it passes that reply on:
@@ -40,7 +41,7 @@ Run before each call in its folder and below, root first. Every Model it activat
     if (reply.status >= 500) await audit(reply.status);
   };
   ```
-- An index declares its gate itself: share one as `export default () => guard()`, not by exporting the import.
+- Share a gate by exporting it again: `export { default } from "../lib/guard"`, or an import as the default. `export *` carries no default, and fails where it leaves one out, as does a type-only or CommonJS one. An empty index fails too - delete it for no gate. One index per folder: `index.ts`, `.tsx`, `.js`, `.jsx`, `.mts` or `.mjs`. A gate that loads as no function or class refuses its folder - in a build, the server throws as it starts.
 
 ## Replying from a gate or route
 

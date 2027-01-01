@@ -10,12 +10,26 @@ const slice = createSlice({
   },
 });
 
+type State = ReturnType<typeof slice.reducer>;
+
 function useFooBarBaz() {
-  const { foo, bar, baz } = useSelector(s => s);
+  const foo = useSelector((s: State) => s.foo);
+  const bar = useSelector((s: State) => s.bar);
+  const baz = useSelector((s: State) => s.baz);
   const dispatch = useDispatch();
   const bump = () => dispatch(slice.actions.bump());
 
   return { foo, bar, baz, bump };
+}
+
+function Widget() {
+  const { foo, bar, baz, bump } = useFooBarBaz();
+
+  return (
+    <button onClick={bump}>
+      {foo} · {bar} · {String(baz)}
+    </button>
+  );
 }
 
 function App() {

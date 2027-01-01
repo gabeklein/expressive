@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { DECLARED, scanModule, type Sources } from "./scan";
+import { scanModule, type Sources } from "./scan";
 
 const HTTP = `import { Current, HttpError, NotFound } from "@expressive/rpc";`;
 const MVC = `import { Model } from "@expressive/mvc";`;
@@ -382,8 +382,24 @@ describe("gates", () => {
     expect((await scan(`export default class extends Undeclared {}`, "/app/api/index.ts")).problems).toEqual(["default extends Undeclared, which is neither declared nor imported."]);
   });
 
-  it("will refuse an imported default, which it cannot check", async () => {
-    expect((await scan(`import { guard } from "../lib/guard"; export default guard;`, "/app/api/index.ts")).problems).toEqual([DECLARED]);
+  const gateOf = (source: string, only: string[]) =>
+    scanModule("/app/api/index.ts", source, { resolve: async () => undefined, read: () => "" }, () => false, new Set(only));
+
+  it.each([
+    `import { guard } from "../lib/guard"; export default guard;`,
+    `import { guard } from "../lib/guard"; export { guard as default };`,
+    `export { guard as default } from "../lib/guard";`,
+    `export { default } from "../lib/guard";`,
+  ])("will take a default from elsewhere, checked as it loads: %s", async source => {
+    expect(await gateOf(source, ["default"])).toMatchObject({ gate: true, problems: [] });
+    expect(await gateOf(source, [])).toMatchObject({ gate: false, problems: [] });
+  });
+
+  it("will refuse a namespace or a type as an index's default", async () => {
+    for (const source of [`export * as default from "../lib/guard";`, `import * as guard from "../lib/guard"; export { guard as default };`])
+      expect(await gateOf(source, ["default"])).toMatchObject({ gate: false, problems: [expect.stringContaining("An index's default is its folder's gate")] });
+
+    expect(await gateOf(`export type { default } from "../lib/guard"; export { type guard } from "../lib/guard";`, ["default"])).toMatchObject({ gate: false, problems: [expect.stringContaining("as a type alone")] });
   });
 });
 

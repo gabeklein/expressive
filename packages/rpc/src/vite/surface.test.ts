@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DECLARED, type Sources } from "./scan";
+import type { Sources } from "./scan";
 import { definition, leaves, scanSurface, type Tree } from "./surface";
 
 const FILE = "/app/api/index.ts";
@@ -150,12 +150,12 @@ describe("problems", () => {
     ]);
   });
 
-  it("will refuse a default re-exported or imported, leaving one declared to the module rules", async () => {
+  it("will leave a default, however exported, to the module rules", async () => {
     const declared = await scan(`const gate = () => {}; export { gate as default };`);
     const imported = await scan(`import { search } from "./claim/search"; export { search as default };`);
     const reexported = await scan(`export { search as default } from "./claim/search";`);
 
-    expect([declared.problems, declared.own, imported.problems, reexported.problems]).toEqual([[], [], [DECLARED], [DECLARED]]);
+    expect([declared.problems, declared.own, imported.problems, reexported.problems]).toEqual([[], [], [], []]);
   });
 
   it("will refuse a leaf that is not a value imported by name", async () => {

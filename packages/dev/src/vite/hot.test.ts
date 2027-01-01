@@ -110,6 +110,48 @@ describe("reload", () => {
     expect([(await load("a.ts")).hit(), (await load("b.ts")).hit()]).toEqual(["two1", 2]);
   });
 
+  it("will wait for a file emptied by a save, and keep what it held", async () => {
+    const notes = `${MVC}export class Notes extends Model { list = ["a"]; } export const notes = Notes.new();`;
+    const { load, emit, write, logs } = await app({ "notes.ts": notes, "route.ts": `import { notes } from "./notes"; export const GET = () => notes.list;` });
+
+    await load("route.ts");
+    (await load("notes.ts")).notes.list = ["a", "b"];
+
+    write("notes.ts", "");
+    emit("notes.ts");
+    setTimeout(() => write("notes.ts", `${notes} // saved`), 30);
+
+    expect((await load("route.ts")).GET()).toEqual(["a", "b"]);
+    await vi.waitFor(() => expect(logs).toEqual([expect.stringMatching(/^ran again notes.ts with 1 importing it in \d+ms$/)]));
+  });
+
+  it("will fail for a file left empty, and keep what it held until it has code", async () => {
+    const counts = `${MVC}class Count extends Model { n = 0; } export const count = Count.new();`;
+    const { load, edit, emit, write, logs } = await app({ "a.ts": counts, "b.ts": "" });
+
+    const { count } = await load("a.ts");
+
+    count.n = 2;
+    expect({ ...(await load("b.ts")) }).toEqual({});
+    expect(await edit("a.ts", counts, "")).toContain("a.ts changed, and the server's code no longer runs. What it held stays. Error: ");
+    await expect(load("a.ts")).rejects.toThrow("a.ts is empty, and may not be saved yet.");
+    expect(count.get(null)).toBe(false);
+
+    write("a.ts", counts);
+    emit("a.ts");
+    await vi.waitFor(() => expect(logs.at(-1)).toContain("ran again a.ts"));
+    expect((await load("a.ts")).count.n).toBe(2);
+    expect(await edit("a.ts", counts, "export {}")).toBe("ran again a.ts in 0ms");
+  });
+
+  it("will run a file of data left empty", async () => {
+    const { load, edit } = await app({ "a.ts": `import text from "./a.txt?raw"; export const read = () => text;`, "a.txt": "one" });
+
+    expect((await load("a.ts")).read()).toBe("one");
+    expect(await edit("a.txt", "one", "")).toBe("ran again a.txt with 1 importing it in 0ms");
+    expect((await load("a.ts")).read()).toBe("");
+  });
+
   it("will run an app which has no mvc of its own", async () => {
     const { load, edit, logs } = await app({ "a.ts": `export class A { n = 1; }`, "b.ts": `import { A } from "./a"; export const { n } = new A();` }, true);
 

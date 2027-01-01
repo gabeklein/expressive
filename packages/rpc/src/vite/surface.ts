@@ -1,6 +1,6 @@
 import type { ESTree } from "vite";
 
-import { DECLARED, moduleOf, nameOf, type Module, type Sources, type Value } from "./scan";
+import { moduleOf, nameOf, type Module, type Sources, type Value } from "./scan";
 
 export interface Leaf {
   file: string;
@@ -48,10 +48,8 @@ export async function scanSurface(file: string, source: string, sources: Sources
       const name = nameOf(spec.exported);
       const local = nameOf(spec.local);
 
-      if (name === "default") {
-        if (node.source || module.imports.get(local)) context.problems.push(DECLARED);
-      }
-      else if (node.source) await leaf(name, { from: node.source.value, name: local }, tree, context);
+      if (name === "default") continue;
+      if (node.source) await leaf(name, { from: node.source.value, name: local }, tree, context);
       else await entry(name, module.locals.get(local), module.imports.get(local), tree, own, context);
     }
   }

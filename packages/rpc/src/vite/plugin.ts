@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative, resolve as resolvePath, sep } from "node:path";
 import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
@@ -6,7 +6,7 @@ import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
 import { toNode } from "../http/node";
 import { kebab } from "../kebab";
 import { guardScript } from "./guard";
-import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, type Located } from "./manifest";
+import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, notGate, type Located } from "./manifest";
 import { scanModule, type Sources } from "./scan";
 import { leaves, scanSurface } from "./surface";
 
@@ -56,8 +56,33 @@ const RUNTIME = "\0@expressive/rpc/runtime";
 const CALLS = "@expressive/rpc/calls#dev";
 const SHARED = ["@expressive/mvc", "@expressive/rpc"];
 const NEXT = "x-expressive-next";
-const INDEX = ["ts", "js", "mts", "mjs"].map(ext => `index.${ext}`);
+const INDEX = /^index\.[cm]?[jt]sx?$/i;
 const REACHED = "rpc";
+
+/** Take the `Model` a reload replaced off the list of mvc copies, where it would refuse a gate. Returns rpc's own as now loaded. */
+function renewed(last: unknown): unknown {
+  const { [Symbol.for("@expressive/rpc.model")]: own, [Symbol.for("@expressive/mvc")]: copies = [] } = globalThis as { [key: symbol]: unknown };
+  const at = (copies as unknown[]).indexOf(last);
+
+  if (at >= 0 && last !== own) (copies as unknown[]).splice(at, 1);
+
+  return own;
+}
+
+/** Waits until `files` have gone unwritten for 100ms - one still being saved may be gone, or not have its gate yet. */
+async function unwritten(files: string[]) {
+  let last;
+
+  while (true) {
+    const found = files.map(file => statSync(file, { throwIfNoEntry: false }));
+    const now = found.map(stat => `${stat?.mtimeMs} ${stat?.size}`).join();
+
+    if (now === last || !found.some(stat => !stat || Math.abs(Date.now() - stat.mtimeMs) < 100)) return;
+
+    last = now;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
 
 export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options = {}): Plugin {
   const base = path.split("/").filter(Boolean).map(part => "/" + part).join("");
@@ -77,7 +102,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
     read: file => readFileSync(file, "utf8"),
     watch,
   });
-  const indexAt = (pattern: string[]) => INDEX.map(name => join(folder, ...pattern, name)).find(existsSync);
+  const indexesAt = (pattern: string[]) => readdirSync(join(folder, ...pattern)).filter(name => INDEX.test(name));
 
   function selected(file: string): boolean {
     if (!located(file)) return false;
@@ -114,10 +139,16 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
   }
 
   async function gateAt(pattern: string[], resolve: Resolve): Promise<Located | undefined> {
-    const file = indexAt(pattern);
-    const at = file && selected(file) && located(file);
+    const names = indexesAt(pattern);
+    const name = names.find(name => selected(join(folder, ...pattern, name)));
 
-    if (at && (await scanned(at, resolve, new Set(["default"]))).gate) return at;
+    if (!name) return;
+    if (names.length > 1) throw new Error(`${names.map(name => [...pattern, name].join("/")).join(" and ")} are each the folder's index - keep one.`);
+    if (!/^index\.(m?[jt]s|[jt]sx)$/.test(name)) throw new Error(`${[...pattern, name].join("/")} reads as the folder's index, but isn't one - name it index.ts or index.js, an ES module.`);
+
+    const at = located(join(folder, ...pattern, name))!;
+
+    if ((await scanned(at, resolve, new Set(["default"]))).gate) return at;
   }
 
   async function survey(resolve: Resolve) {
@@ -320,6 +351,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       const { runner } = environment;
       const resolve: Resolve = async (spec, importer) => (await environment.pluginContainer.resolveId(spec, importer))?.id;
       let installed: unknown;
+      let own: unknown;
 
       const runtime = async (): Promise<Runtime> => {
         const { bind, handler, install, route, scoped, serverFor, verify } = await runner.import(RUNTIME);
@@ -327,22 +359,36 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         if (installed !== install) {
           installed = install;
           install();
+          own = renewed(own);
         }
 
         return { bind, handler, route, scoped, serverFor, verify };
       };
 
+      /** Each folder's gate as last found - for a save that moves or deletes it first. */
+      const gated = new Map<string, string[]>();
+
       const loader = async (pattern: string[]) => {
         try {
+          const key = pattern.join("/");
+
+          await unwritten([...new Set([...(gated.get(key) ?? []), ...indexesAt(pattern).map(name => join(folder, ...pattern, name))])]);
+
           const gate = await gateAt(pattern, resolve);
-          return gate && (async () => (await runner.import(gate.file)).default);
+
+          gated.set(key, gate ? [gate.file] : []);
+          return gate && (async () => {
+            const { default: found } = await runner.import(gate.file);
+
+            return typeof found == "function" ? found : () => { throw new TypeError(notGate(relative(root, gate.file))); };
+          });
         } catch (error) {
           return async () => () => { throw error; };
         }
       };
 
-      const handle = async (request: Request) => {
-        const { handler, route, serverFor, verify } = await runtime();
+      const load = async () => {
+        const { bind, handler, route, serverFor, verify } = await runtime();
         const gates = new Map<string, () => Promise<unknown>>();
         const seen = new Set<string>();
 
@@ -361,7 +407,22 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
         const { tree, errors, signatures } = await manifest.build(serverFor, gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports));
 
-        return handler(tree, { dev: true, base, errors, signatures })(request);
+        return { bind, answer: handler(tree, { dev: true, base, errors, signatures }) };
+      };
+
+      const handle = async (request: Request, env?: object) => {
+        let loaded;
+        let from;
+
+        // A reload part way would leave gates and calls on modules apart from the runtime's.
+        do {
+          from = await runner.import(RUNTIME);
+          loaded = await load();
+        } while (from !== (await runner.import(RUNTIME)));
+
+        if (env) loaded.bind(request, env);
+
+        return loaded.answer(request);
       };
 
       Object.assign(globalThis, { [Symbol.for(CALLS)]: handle });
@@ -374,8 +435,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
       if (!main)
         return void server.middlewares.use(toNode(async request => {
-          (await runtime()).bind(request, await bound());
-          return handle(request);
+          return handle(request, await bound());
         }));
 
       const file = main;

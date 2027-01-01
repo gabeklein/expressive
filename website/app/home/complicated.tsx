@@ -10,8 +10,9 @@ const HOOKS = [
 
 export function Complicated() {
   return (
-    <section>
+    <section id="react">
       <Reveal _head>
+        <p _kicker>For the React app you have</p>
         <h2>
           React has gotten complicated<span>.</span>
         </h2>
@@ -46,12 +47,13 @@ export function Complicated() {
 }
 
 style(Complicated, ($) => ({
-  _section: { overflow: 'hidden' },
+  _section: { overflow: 'hidden', scrollMarginTop: 32 },
   _head: {
     padding: [48, 24, 0],
     textAlign: 'center',
     $md: { padding: [80, 24, 0] }
   },
+  _kicker: { marginBottom: 16, fontWeight: 600, color: $.soft },
   _h2: {
     fontSize: 'clamp(1.4rem, 6vw, 3rem)',
     lineHeight: 1,

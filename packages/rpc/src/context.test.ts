@@ -1516,3 +1516,47 @@ describe("layer", () => {
     });
   });
 });
+
+describe("another copy of mvc", () => {
+  const COPIES = Symbol.for("@expressive/mvc");
+  const listed = Reflect.get(globalThis, COPIES);
+  const loaded = async () => (vi.resetModules(), (await import("@expressive/mvc")).Model);
+  const run = vi.fn(() => "ran");
+
+  beforeEach(() => void Reflect.set(globalThis, COPIES, [Model]));
+  afterEach(() => {
+    Reflect.set(globalThis, COPIES, listed);
+    run.mockClear();
+  });
+
+  it.each([["class", class Own extends Model {}], ["function", () => {}]])("will refuse below a %s gate once it has made a Model", async (_, gate) => {
+    const Other = await loaded();
+
+    expect(await within(new Request("http://x"), [], run, [gate])).toBe("ran");
+
+    new (class extends Other {})().set(null);
+
+    await expect(within(new Request("http://x"), [], run, [gate])).rejects.toThrow("npm ls @expressive/mvc");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("will refuse a class gate of it by name, before it has made any", async () => {
+    const Other = await loaded();
+    class Session extends Other {}
+
+    await expect(within(new Request("http://x"), [], run, [Session as unknown as Seat])).rejects.toThrow("The gate Session is a class that doesn't extend this server's Model.");
+  });
+
+  it("will refuse a route, and leave a call with no gate", async () => {
+    const Other = await loaded();
+    const route = vi.fn(() => void new (class extends Other {})().set(null));
+
+    await expect(within(new Request("http://x"), [], () => layer(route))).resolves.toMatchObject({ status: 500 });
+    expect(route).toHaveBeenCalledTimes(1);
+
+    // Known from then on, it isn't run to be refused.
+    await expect(within(new Request("http://x"), [], () => layer(route))).resolves.toMatchObject({ status: 500 });
+    expect(route).toHaveBeenCalledTimes(1);
+    expect(await within(new Request("http://x"), [], run)).toBe("ran");
+  });
+});

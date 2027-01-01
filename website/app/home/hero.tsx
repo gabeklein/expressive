@@ -6,8 +6,7 @@ import { Copy } from './copy';
 import { Counter } from './counter';
 import { style } from './style';
 
-const size = __SIZES__?.['react: typical app'];
-const version = __VERSIONS__['@expressive/react'];
+const version = __VERSIONS__['@expressive/web'];
 
 export function Hero() {
   return (
@@ -16,7 +15,7 @@ export function Hero() {
       <div _grid>
         <div _pitch>
           <h1>
-            <span _kicker>Class-based state for React</span>
+            <span _kicker>The full stack, made of classes</span>
             <span _title>
               Structure without
               <br />
@@ -24,9 +23,9 @@ export function Hero() {
             </span>
           </h1>
           <p>
-            Expressive MVC moves data, behavior, and lifecycle into focused
-            classes. Components stay small, application logic stays readable,
-            and every feature takes less code to build, test, and change.
+            Expressive is a framework for whole apps. Pages, routes, data and
+            jobs are all one kind of class, so there is less to install, less to
+            wire together, and less code in every feature.
           </p>
         </div>
         <div _demo>
@@ -38,8 +37,8 @@ export function Hero() {
           </div>
           <div _commands>
             <Copy
-              label="Add to your app"
-              command="npm install @expressive/mvc @expressive/react"
+              label="Start an app"
+              command="npm install @expressive/web @expressive/mvc"
             />
             <Copy
               label="Ask your agent"
@@ -47,11 +46,12 @@ export function Hero() {
             />
           </div>
           <p _note>
-            Drops into React you already have - not a framework, no rewrite.
+            Already have a React app?{' '}
+            <a href="#react">Bring just the classes.</a>
           </p>
           <p _facts>
-            {__TESTS__.toLocaleString('en-US')} tests · 100% coverage
-            {size && ` · ${(size / 1024).toFixed(1)} kB min+gzip`} · v{version}
+            {__TESTS__.toLocaleString('en-US')} tests · 100% coverage · v{version} ·
+            MIT
           </p>
         </div>
       </div>
