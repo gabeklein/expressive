@@ -3,7 +3,6 @@ import './home.css';
 import { Link } from '@expressive/web';
 
 import { Ways } from '../landing';
-import { Background } from './background';
 import { Batteries } from './batteries';
 import { Begin } from './begin';
 import { Aside, Comparison } from './comparison';
@@ -74,7 +73,6 @@ export default function Home() {
       <meta name="twitter:description" content={ABOUT} />
       <meta name="twitter:image" content={CARD} />
       <script type="application/ld+json" innerHTML={JSON.stringify(SCHEMA)} />
-      <Background />
       <main>
         <Hero
           kicker="The full stack, made of classes"

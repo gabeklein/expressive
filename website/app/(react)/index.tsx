@@ -1,4 +1,3 @@
-import { Background } from '../home/background';
 import { Basics } from '../home/basics';
 import { Begin } from '../home/begin';
 import { Benefits } from '../home/benefits';
@@ -60,7 +59,6 @@ export default class React extends Vertical {
         <meta property="og:description" content={ABOUT} />
         <meta property="og:image" content={CARD} />
         <meta name="twitter:card" content="summary_large_image" />
-        <Background />
         <main>
           <Hero
             kicker="Class-based state for React"
