@@ -49,6 +49,25 @@ const isIn = (values: any[]) => new Where('IN', values);
  */
 const notIn = (values: any[]) => new Where('NOT IN', values);
 
+const missing = (value: unknown) => value === undefined || value instanceof Where && !!value.skip;
+
+const nested = (value: unknown): value is Type.Filter<any> =>
+  !!value && typeof value == "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+/** Throw if a filter meant for one row has a condition without its value - dropped, it matches another row. */
+function whole(name: string, where: Type.Filter<any> = {}){
+  for (const key of Object.keys(where)) {
+    const value = where[key];
+    const values = [value].flat();
+
+    if (!values.length || values.some(missing))
+      throw new Error(`${name}.one() was given no value for ${key}, so it could match any row. Check the value first, or leave ${key} out.`);
+
+    if (nested(value))
+      whole(name, value);
+  }
+}
+
 function buildConstraints(where: Type.Filter<any>) {
   const constraints: Type.Constraint[] = [];
 
@@ -59,7 +78,7 @@ function buildConstraints(where: Type.Filter<any>) {
       field = [field];
 
     for (const val of field) {
-      if (val === undefined || val instanceof Where && val.skip)
+      if (missing(val))
         continue;
 
       constraints.push(
@@ -73,6 +92,15 @@ function buildConstraints(where: Type.Filter<any>) {
   return constraints;
 }
 
+const ordered = ([, op]: Type.Constraint) => op == "asc" || op == "desc";
+
+/** The orders among constraints, less those of a column they fix to one value. */
+function orders(constraints: Type.Constraint[]) {
+  const fixed = new Set(constraints.filter(([, op]) => op == "=" || op == "IS NULL").map(([key]) => key));
+
+  return constraints.filter(constraint => ordered(constraint) && !fixed.has(constraint[0]));
+}
+
 function named({ fields, name }: Type.Class, key: string) {
   if (!fields.has(key))
     throw new Error(`${name}.${key} isn't a column, so a filter can't name it. To match an entity, give its id.`);
@@ -83,6 +111,9 @@ function distinct(type: Type.Class, constraints: Type.Constraint[]) {
   const ordered = new Set<string>();
 
   return constraints.filter(([key, op]) => {
+    if (op == "OR")
+      return true;
+
     named(type, key);
     return op != "asc" && op != "desc" || !ordered.has(key) && ordered.add(key);
   });
@@ -99,6 +130,9 @@ function within(type: Type.Class, where: Type.Filter<any> = {}) {
 export {
   buildConstraints,
   distinct,
+  ordered,
+  orders,
+  whole,
   within,
   Where,
   equal,

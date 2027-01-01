@@ -392,9 +392,10 @@ the dev server and the build by name.
 
 ### Server entry
 
-Without a `server.ts`, the build writes a default `dist/server/index.js`: on Node, a server on
-`port` serving the app; on the fetch target, a module exporting the app and `index.ts`'s named
-exports.
+Without a `server.ts`, the build writes a default `dist/server/index.js`: on Node, a server for
+the app on the variable `PORT`, else `port`, else 3000; on the fetch target, a module exporting the
+app and `index.ts`'s named exports. On `SIGTERM` or `SIGINT` the Node server takes no more requests, gives those it has up to
+five seconds, and exits. A `server.ts` handles both itself.
 
 A root `server.ts` beside `index.ts` replaces it - the build bundles it as `dist/server/index.js`,
 keeping its exports. It imports the app - `handle`, `api/` calls and routes, pages and the shell,
@@ -582,7 +583,8 @@ export async function POST() {
 - `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` answer that method on the route's path.
   A returned value is the reply: a `Response` as is, a plain object or array as JSON, a string as
   text, nothing as 204. HEAD runs `GET` and drops the body. Another method gets 405 with `Allow`.
-  Nothing answers OPTIONS for you - CORS and preflight go in `handle` or a folder gate.
+  Nothing answers OPTIONS for you, in dev or built - CORS and preflight go in `handle` or a folder
+  gate. Set Vite's `server.cors` to have dev answer it.
 - HEAD runs `GET` in full, side effects included, and browsers and crawlers prefetch GETs - so
   keep anything that changes state off `GET`. A logout is `POST`.
 - A route or gate that throws anything but an `HttpError` answers a logged 500 - its message shows
@@ -600,14 +602,16 @@ export async function POST() {
   base path. A `fetch` that needs `this` goes bound: `() => app.fetch.bind(app)`.
 - A folder's `index.ts` default-exports its gate. It runs before every route and call in the folder
   and below, and the route and calls named for the folder beside it, outermost first - for paths no
-  route matches too. Finish to pass; only a throw refuses - `return false` lets the request in.
+  route matches too. Return nothing to pass, throw to refuse - returning
+  anything else, `true` and `false` included, refuses with a logged 500 that names the gate.
   An `HttpError` answers its status as JSON
   `{ message }`, anything else a logged 500. Return a `Response` or a fetch handler to answer;
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
   activates are found by `X.get()` below it until the request ends. A gate sees its own folder's
-  params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one that exports nothing or
-  misspells `default` - dev refuses its folder's requests until it is fixed. One exporting anything
-  else is taken to have no gate.
+  params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one with no
+  `default` that exports anything but calls, classes and types for pages - `export const gate`, say, or `defualt`. Dev
+  refuses its folder's requests until it is fixed. One with calls alone, or that re-exports from
+  another module, is taken to have no gate.
 - A path no route serves - a plain module's or a gate's included - is a JSON 404, never the shell.
 - Matching is exact and case-sensitive, on decoded segments. A fixed name beats a param, which beats
   a rest param or a `default`, and a segment never backtracks. A malformed `%` escape is a 400. An
@@ -744,7 +748,9 @@ The dev server and the build fail on:
 
 In dev, routes load on the module runner per request, so an edit to a route or a helper it imports
 lands on the next one; a file added, removed or renamed under `api/` is picked up as well. The edit
-reloads all of the app's server modules, in-memory state included. `api/` routes are never prerendered.
+runs its file and the files importing it again, no others: variables there start over, while Models made
+at a file's top level with `X.new()` keep their state unless their fields change. `api/` routes are never
+prerendered.
 
 ### `_` modules
 
@@ -785,7 +791,7 @@ import { rename, Taken } from "./_index";
 - A `_` module's `default` is a gate, never a call - a re-exported one too (`export { default } from
   "../../api/gate"`), though `export *` carries no default: `_index.ts`'s gates every call in its
   folder and below, a named module's only its own. Gates run outermost first - `app/_index.ts`'s
-  first - before every call, each time, with `api/` gates' semantics: finish to pass, throw to refuse
+  first - before every call, each time, with `api/` gates' semantics: return nothing to pass, throw to refuse
   (an `HttpError` answers its status), `next` wraps, and Models a gate activates are `X.get()`-able
   in the call. Nothing runs on a page load - guard a page from its Route as for `api/` calls.
   `api/index.ts` does not gate `_` calls.
@@ -1056,7 +1062,7 @@ expressive dev build --no-html  without prerendered pages
 expressive dev build --no-env   the same, for the build and the built server
 expressive env                  write env.d.ts and warn of unset keys (@expressive/env)
 expressive help [command]       commands, or one command's inputs
-node dist/server/index.js       run the built service (default entry: port from index.ts, default 3000; a server.ts: whatever it starts)
+node dist/server/index.js       run the built service (default entry: the variable PORT, else index.ts's port, else 3000; a server.ts: whatever it starts)
 ```
 
 Nothing is written into the project. The shell, the client entry and the generated router module
@@ -1223,6 +1229,9 @@ it loads the route modules that page's render used.
 `--no-html` (or `runBuild(root, { html: false })`) leaves every page to the browser. If
 prerendering fails as a whole - a shell without an empty `<div id="root">`, a bundle that will not
 load, a `static paths()` that throws - the build warns and keeps the client-only output.
+
+The build runs each page's module. If one starts a timer as it loads, `expressive dev build` waits
+five seconds after it finishes, says so on stderr and exits.
 
 Only pages that need nothing at request time are rendered. A route below a required or rest param
 is skipped unless its Route class has `static paths()`, returning the absolute paths to render:

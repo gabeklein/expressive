@@ -7,7 +7,7 @@ const main = vi.hoisted(() => vi.fn((_meta: unknown, Type: unknown) => Type));
 const runBuild = vi.hoisted(() => vi.fn(async (..._: unknown[]) => {}));
 
 vi.mock("@expressive/cli", async (actual) => ({ ...(await actual<object>()), main }));
-vi.mock("../../dev/src/vite/build", () => ({ runBuild }));
+vi.mock("../../dev/src/vite/build", () => ({ build: runBuild }));
 
 const out = { log: vi.fn(), error: vi.fn() };
 

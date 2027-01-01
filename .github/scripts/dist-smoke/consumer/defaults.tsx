@@ -18,4 +18,11 @@ export const defaults = (
   </>
 );
 
+class Pack extends React.Style {
+  tone(value: string) {
+    return { color: value };
+  }
+}
+
 void React;
+void Pack;

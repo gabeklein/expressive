@@ -66,7 +66,7 @@ curl localhost:5173/__inspect/<id> -d '["get", "Composer.draft"]'
 curl localhost:5173/__inspect/<id> -d '["act", ["call", "Composer.submit", "hi"]]'   # { value, frames, settled, pending, missing }
 ```
 
-Local callers only; browser and proxied (tunnel) requests are refused.
+Local callers only: a request from a web page, or with the headers a proxy or tunnel such as cloudflared adds, is refused. A forward that adds none - `ssh -R`, a raw TCP tunnel - gets answers, so whoever reaches the port can read and change the app's state: secure a dev server you expose.
 
 Console: `__EXPRESSIVE_INSPECT__.get('Composer.draft')`, `__EXPRESSIVE_INSPECT__.journal.record({ level: 'keys', paths: ['Composer.draft'] })`.
 
