@@ -110,6 +110,7 @@ it('will take from each child by its width, none past its longest word', () => {
 
 it('will take from a control that grows before anything else', () => {
   expect(shrink(200, [text('Size 3', 50), view(Slider, 300, 20, { style: { flexGrow: 1 } })]).widths).toEqual([50, 150]);
+  expect(shrink(200, [text('a long name that wraps', 300), view(Slider, 0, 20, { style: { flexGrow: 1 } })]).widths).toEqual([200, 0]);
 });
 
 it('will keep what cannot shrink, and measure a set height as it is', () => {
@@ -124,12 +125,12 @@ it('will keep what cannot shrink, and measure a set height as it is', () => {
 it('will keep a child its set width, and room for the words within it', () => {
   const avatar = view(Slider, 44, 44, { effectiveWidth: 44 });
   const layers = Object.assign(box(Layers, {}, avatar), { natural: [44, 44] });
-  const row = Object.assign(box(Flex, {}, text('abcde', 50, { fontSize: 10 }), text('abcde', 50, { fontSize: 10 })), { natural: [100, 20], effectivePaddingLeft: 5 });
+  const row = Object.assign(box(Flex, {}, text('abcde', 50, { fontSize: 10 }), text('abcde', 50, { fontSize: 10 })), { natural: [100, 20], effectivePaddingLeft: 5, effectiveColumnGap: 6 });
   const scroll = view(ScrollView, 100, 20);
 
   row.eachLayoutChild((child) => child.measure(0, 0));
 
-  expect(shrink(10, [layers, row, scroll]).widths).toEqual([44, 67, 0]);
+  expect(shrink(10, [layers, row, scroll]).widths).toEqual([44, 73, 0]);
 });
 
 it('will count the gaps of a column', () => {

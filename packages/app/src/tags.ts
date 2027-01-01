@@ -124,6 +124,7 @@ const TAGS: Record<string, Spec> = {
       horizontal(view: ScrollView, value) {
         view.orientation = value ? 'horizontal' : 'vertical';
         (view.content as Flex).flexDirection = value ? 'row' : 'column';
+        refit(view);
       }
     }
   },
@@ -223,8 +224,13 @@ function fit(view: View, set = shrinks.has(view)) {
   const { parent } = view;
   const inRow = parent instanceof Flex && !parent.flexDirection.startsWith('column');
 
-  view.style.flexShrink = spec == TAGS.scroll || (inRow && (view instanceof Label || view instanceof LayoutBase || view instanceof TextField)) ? 1 : 0;
+  view.style.flexShrink = spec == TAGS.scroll || (inRow && (view instanceof Label || view instanceof LayoutBase || view instanceof TextField || view instanceof TextView)) ? 1 : 0;
 }
 
-export { bodyOf, create, EVENTS, fit, specOf };
+/** Settles it again for what `view` holds, whose direction changed. */
+function refit(view: View) {
+  (bodyOf(view) as LayoutBase).eachLayoutChild((child) => fit(child));
+}
+
+export { bodyOf, create, EVENTS, fit, refit, specOf };
 export type { Intrinsics, Style };

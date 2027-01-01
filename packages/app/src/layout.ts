@@ -34,16 +34,17 @@ function least(view: View): number {
   let width = 0;
 
   if (view instanceof Label) {
-    const longest = Math.max(...view.text.split(/\s+/).map((word) => word.length));
+    const longest = Math.max(...String(view.text).split(/\s+/).map((word) => word.length));
 
     width = Math.min(Utils.layout.toDevicePixels(longest * (view.style.fontSize || 17) * 0.62), view.getMeasuredWidth());
   } else if (view instanceof LayoutBase && !(view instanceof ScrollView)) {
     const inRow = view instanceof Flex && view.flexDirection.startsWith('row');
+    const gap = inRow ? view.effectiveColumnGap : 0;
 
     view.eachLayoutChild((child) => {
       const size = least(child) + child.effectiveMarginLeft + child.effectiveMarginRight;
 
-      width = inRow ? width + size : Math.max(width, size);
+      width = inRow ? width + size + (width && gap) : Math.max(width, size);
     });
   }
 
@@ -98,7 +99,7 @@ class Flex extends FlexboxLayout {
     let over = line._mainSize - room;
 
     for (const group of [children.filter(control), children.filter((child) => !control(child))]) {
-      let open = group.filter((child) => child.flexShrink > 0);
+      let open = group.filter((child) => child.flexShrink > 0 && widths.get(child)! > 0);
 
       while (over > 0.5 && open.length) {
         const total = open.reduce((sum, child) => sum + child.flexShrink * widths.get(child)!, 0);

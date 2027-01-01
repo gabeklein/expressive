@@ -6,8 +6,9 @@ import type { RenderNode as Node } from '@expressive/jsx';
 import { VIEW } from './native-view';
 import type { Style } from './tags';
 
+/** A number, text or boolean as it is. Anything else, such as a color, also as NativeScript parses it. */
 type Settable<T> = {
-  [K in keyof T as K extends 'style' | 'className' | `_${string}` ? never : T[K] extends Function ? never : K]?: T[K] | string | number | boolean | null;
+  [K in keyof T as K extends 'style' | 'className' | `_${string}` ? never : T[K] extends Function ? never : K]?: T[K] | (T[K] extends string | number | boolean | undefined ? never : string | number) | null;
 };
 
 /**

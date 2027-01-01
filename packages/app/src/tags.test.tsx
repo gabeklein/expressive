@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { children, flushMicrotasks, mockWarn } from '../test.setup';
 import { style } from '.';
 import { render } from './client';
-import { GridLayout, native } from './nativescript';
+import { GridLayout, native, Slider } from './nativescript';
 
 const warn = mockWarn();
 
@@ -180,12 +180,47 @@ it('will let only what holds text give up space in a row, and a scroll in a colu
   expect(shrinks(all(view)[0])).toEqual([1, 1, 1, 0]);
 });
 
+it('will settle that again where the direction changes', async () => {
+  const { view, set } = mount(({ row }: { row: boolean }) => (
+    <view style={{ flexDirection: row ? 'row' : 'column' }}>
+      <text>a</text>
+      <input multiline />
+      <scroll horizontal={row}><text>b</text></scroll>
+    </view>
+  ), { row: false });
+
+  const scroll = all(view)[2] as unknown as core.ScrollView;
+  const shrinks = () => [...all(view), ...all(scroll.content)].map((child) => child.flexShrink);
+
+  expect(shrinks()).toEqual([0, 0, 1, 0]);
+  await set({ row: true });
+  expect(shrinks()).toEqual([1, 1, 1, 1]);
+  await set({ row: false });
+  expect(shrinks()).toEqual([0, 0, 1, 0]);
+});
+
+it('will hear what is typed after a value its view refuses', async () => {
+  const change = vi.fn();
+  const text = Object.getOwnPropertyDescriptor(core.TextBase.prototype, 'text')!;
+  const spy = vi.spyOn(core.TextField.prototype, 'text', 'set').mockImplementationOnce(() => { throw new Error('refused'); });
+
+  expect(() => mount(() => <input value="bad" />, {})).toThrow('refused');
+  spy.mockImplementation(function (this: object, value) { text.set!.call(this, value); });
+
+  const { view } = mount(() => <input onChange={change} />, {});
+
+  view.text = 'typed';
+  expect(change).toHaveBeenCalledWith('typed');
+  spy.mockRestore();
+});
+
 it('will spell CSS as native views do', () => {
   const Show = () => (
     <layers>
       <text _badge>a</text>
       <text _name>b</text>
       <text _odd>c</text>
+      <text _edge>d</text>
     </layers>
   );
 
@@ -193,16 +228,19 @@ it('will spell CSS as native views do', () => {
     alignItems: 'start',
     _badge: { alignSelf: 'start', justifySelf: 'end', padding: [4, 10], border: '1px solid rgb(0, 0, 0)', fontSize: '20px' },
     _name: { alignSelf: 'center', justifySelf: 'center', textAlign: 'center', border: 'none' },
-    _odd: { alignSelf: 'stretch', justifySelf: 'stretch', fontSize: 17, border: 0, cursor: 'none' }
+    _odd: { alignSelf: 'stretch', justifySelf: 'stretch', fontSize: 17, border: 0, cursor: 'none' },
+    _edge: { alignSelf: 'flex-end', justifySelf: 'auto', background: 'url(~/a-40px.png)', border: 'solid 2px red' }
   });
 
   const { view } = mount(Show, {});
-  const [badge, name, odd] = all(view).map((child) => child.style);
+  const [badge, name, odd, edge] = all(view).map((child) => child.style);
 
   expect(view.style.alignItems).toBe('flex-start');
   expect(badge).toMatchObject({ alignSelf: 'flex-start', verticalAlignment: 'top', horizontalAlignment: 'right', padding: '4 10', borderWidth: '1', borderColor: 'rgb(0, 0, 0)', fontSize: '20' });
-  expect(name).toMatchObject({ verticalAlignment: 'middle', horizontalAlignment: 'center', textAlignment: 'center', borderWidth: 0 });
+  expect(name).toMatchObject({ verticalAlignment: 'middle', horizontalAlignment: 'center', textAlignment: 'center', borderWidth: '0' });
   expect(odd).toMatchObject({ verticalAlignment: 'stretch', horizontalAlignment: 'stretch', fontSize: '17' });
+  expect(edge).toMatchObject({ alignSelf: 'flex-end', verticalAlignment: 'bottom', background: 'url(~/a-40px.png)', borderWidth: '2', borderColor: 'red' });
+  expect(edge.horizontalAlignment).toBeUndefined();
   expect(warn).toHaveBeenCalledExactlyOnceWith('Style "cursor" is not one native views have - dropped.');
 });
 
@@ -236,4 +274,18 @@ it('will render views of NativeScript and of your own, beside tags', () => {
 
   own.notify('tap');
   expect(tap).toHaveBeenCalledWith({ eventName: 'tap', object: own });
+});
+
+it('will reject props a view does not have, or of another kind', () => {
+  const nodes = () => [
+    // @ts-expect-error
+    <text onClick={() => {}} />,
+    // @ts-expect-error
+    <input value={5} />,
+    // @ts-expect-error
+    <Slider value="abc" />,
+    <Slider value={5} color="red" />
+  ];
+
+  expect(nodes).toBeTypeOf('function');
 });

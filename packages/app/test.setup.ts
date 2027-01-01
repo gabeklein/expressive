@@ -163,6 +163,8 @@ vi.mock('@nativescript/core', () => {
       this.style.flexDirection = value;
     }
 
+    effectiveColumnGap = 0;
+
     get alignItems() {
       return this.style.alignItems ?? 'stretch';
     }

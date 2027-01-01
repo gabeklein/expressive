@@ -4,7 +4,7 @@ import type { Claim, Container, Fiber, Host, RenderNode, Styles, StyleTarget } f
 
 import { NativeNode, element, fragment, hold, marker, release, text } from './nodes';
 import { VIEW } from './native-view';
-import { bodyOf, create, EVENTS, fit, specOf } from './tags';
+import { bodyOf, create, EVENTS, fit, refit, specOf } from './tags';
 
 const RESERVED = ['children', 'className', 'key', 'ref', 'style'];
 const TARGET = {} as StyleTarget;
@@ -15,8 +15,9 @@ const refs = new WeakMap<Fiber, unknown>();
 /** Style of a `scroll` that its content takes. */
 const CONTENT = /^(padding|gap$|rowGap$|columnGap$|align(Items|Content)$|justifyContent$|flexWrap$)/;
 const EDGE: Record<string, string> = { start: 'flex-start', end: 'flex-end' };
-const DOWN: Record<string, string> = { start: 'top', center: 'middle', end: 'bottom' };
-const ACROSS: Record<string, string> = { start: 'left', end: 'right' };
+const DOWN: Record<string, string> = { start: 'top', center: 'middle', end: 'bottom', stretch: 'stretch' };
+const ACROSS: Record<string, string> = { start: 'left', center: 'center', end: 'right', stretch: 'stretch' };
+const LINES = /\b(solid|dashed|dotted|double|none)\b/;
 
 const PLAIN = /^\.[\w-]+\{/;
 
@@ -103,8 +104,12 @@ function prop(view: View, key: string, next: unknown) {
     view.accessibilityLabel = (next ?? unsetValue) as string;
   } else if (spec.props?.[key]) {
     quiet = true;
-    spec.props[key](view, next);
-    quiet = false;
+
+    try {
+      spec.props[key](view, next);
+    } finally {
+      quiet = false;
+    }
   } else if (__DEV__) console.warn(`"${key}" is not a prop of this tag - dropped.`);
 }
 
@@ -147,6 +152,8 @@ function style(view: View, previous: Claim | undefined, next: Claim) {
   for (const [key, value] of Object.entries(after))
     if (before[key] !== value) assign(view, key, value);
 
+  if (before.flexDirection !== after.flexDirection && view instanceof LayoutBase) refit(view);
+
   fit(view, (after.flexShrink ?? after.flex) != null);
 }
 
@@ -155,18 +162,20 @@ function translate(declarations: Record<string, unknown>) {
   const out: Record<string, unknown> = {};
 
   for (const [key, given] of Object.entries(declarations)) {
-    const value = typeof given == 'string' ? given.replace(/(\d)px\b/g, '$1') : given;
+    const value = typeof given == 'string' ? given.replace(/url\([^)]*\)|(\d)px\b/g, (found, digit) => digit ?? found) : given;
     const edge = EDGE[value as string] ?? value;
 
-    if (key == 'justifySelf') out.horizontalAlignment = ACROSS[value as string] ?? value;
+    const placed = String(value).replace('flex-', '');
+
+    if (key == 'justifySelf') out.horizontalAlignment = ACROSS[placed];
     else if (key == 'textAlign') out.textAlignment = value;
     else if (key == 'alignSelf') {
       out.alignSelf = edge;
-      out.verticalAlignment = DOWN[value as string] ?? value;
+      out.verticalAlignment = DOWN[placed];
     } else if (key == 'border' && typeof value == 'string') {
-      const [width, , ...color] = value.split(' ');
+      const [width = '0', ...color] = value.replace(LINES, '').split(' ').filter(Boolean);
 
-      out.borderWidth = width == 'none' ? 0 : width;
+      out.borderWidth = width;
       out.borderColor = color.join(' ') || undefined;
     } else out[key] = /^(align|justify)/.test(key) ? edge : value;
   }
