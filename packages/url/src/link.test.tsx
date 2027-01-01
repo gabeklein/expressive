@@ -249,6 +249,26 @@ describe('Link.match / Link.active', () => {
     expect(a.getAttribute('class')).toBe(className);
   });
 
+  it.each([
+    ['will match its own route with .', '/posts/foo', '/posts/:id', '.', 'true'],
+    ['will match its own route from below', '/posts/foo/edit', '/posts/:id/*', '.', 'false'],
+    ['will match a parent with ..', '/posts/foo', '/posts/:id', '..', 'false'],
+    ['will match the root with .', '/', '/', '.', 'true'],
+    ['will match a target ending in a slash', '/about', '*', '/about/', 'true'],
+    ['will match at a path ending in a slash', '/about/', '*', '/about', 'true'],
+    ['will not match another route', '/posts/foo', '/posts/:id', '../bar/', 'undefined']
+  ])('%s', (_, at, route, to, match) => {
+    location(at);
+
+    const a = render(
+      <Route to={route}>
+        <NavLink to={to}>link</NavLink>
+      </Route>
+    ).container.querySelector('a')!;
+
+    expect(a.getAttribute('data-match')).toBe(match);
+  });
+
   it('will toggle across navigation and re-render only because render reads active', async () => {
     const a = nav('/about');
     expect(a.getAttribute('class')).toBe(null);

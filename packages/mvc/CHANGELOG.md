@@ -1,5 +1,41 @@
 # @expressive/mvc
 
+## 0.102.0
+
+### Minor Changes
+
+- [#1093](https://github.com/gabeklein/expressive/pull/1093) [`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6) `accept` from `@expressive/mvc/hot` takes a third argument, names of classes to replace even where a patch would fit - for a host which knows a value their fields read has changed.
+
+- [#1107](https://github.com/gabeklein/expressive/pull/1107) [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11) A cleanup returned from a `set(value, callback)` or `ref(callback)` callback also runs when the instance is destroyed, with `null` - it ran only on the next assignment, so a debounce timer outlived its owner. Its parameter is now typed `T | null` for `set`. Effects created in the callback stop then too. A function returned for a write after destroy is ignored, and a cleanup which writes its own field runs once.
+
+  An effect created in `new()` or such a callback gets `null` in its cleanup when the instance is destroyed, as any other - `new()` ones got `false`.
+
+- [#1071](https://github.com/gabeklein/expressive/pull/1071) [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf) A component reading only a computed value that makes a new object no longer re-renders without end while something beside it is suspended.
+
+  `@expressive/mvc/host` exports `cause` for adapters: `cause(by, work)` names what caused the updates `work` queues, and `cause()` reads it.
+
+### Patch Changes
+
+- [#1108](https://github.com/gabeklein/expressive/pull/1108) [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1) `<Component for={Class} is={...}>` calls `is` before the instance's `new()` when `for` changes to another class, as it does on mount. It ran after, so `new()` missed the values `is` returned. An `is` which throws then leaves nothing provided, and is called again with a new instance on the next update.
+
+- [#1106](https://github.com/gabeklein/expressive/pull/1106) [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277) A getter read between two writes in the same tick follows both. It kept the value from the first read until a later write, with effects and renders showing it too. A getter which reads another getter also follows at once. A `set(callback)` listener still runs during the write, and may read the value from before it. Once its model is destroyed, a getter keeps the last value it had.
+
+  `await state.set()` resolves after a write to a child whose owner has a getter reading it, and listeners get the settle signal after a silent `event()`.
+
+- [#1063](https://github.com/gabeklein/expressive/pull/1063) [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab) The second argument of a `get(effect)` callback is typed as always an array, as it is - empty on the first run. No `?.` or fallback is needed to read it.
+
+- [#1140](https://github.com/gabeklein/expressive/pull/1140) [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588) A `set()` factory that returns `undefined`, or resolves to it, settles the field. Reads suspended forever, where `null` worked.
+
+- [#1109](https://github.com/gabeklein/expressive/pull/1109) [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c) A cleanup returned from a `get(Type, true, callback)` callback runs when the instance holding the field is destroyed, not only when the match leaves, and runs once. A destroyed collector also stops watching: the callback no longer runs for later matches.
+
+- [#1135](https://github.com/gabeklein/expressive/pull/1135) [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7) A getter which has had no value yet throws its error to every read, until it computes. Only the first read got it: later ones got `undefined`, and a failed load read through a getter was reported as uncaught instead of reaching `catch()`. The same goes for a computed `set(self => ...)` field.
+
+- [#1126](https://github.com/gabeklein/expressive/pull/1126) [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b) A class hot reload replaced is let go once its instances are. Each used to stay in memory, with what its last instance held.
+
+- [#1110](https://github.com/gabeklein/expressive/pull/1110) [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33) An upstream `get(Type)` or `get(Model)` field which resolves to the instance's owner is no longer enumerable, like any other `get` field - `Object.keys`, spread and `ref(this)` listed it.
+
+- [#1058](https://github.com/gabeklein/expressive/pull/1058) [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed) Fix function components using `Model.get()` rendering for fields only their first render read, or missing an update made before React rendered the previous one. A subscription now follows the fields the latest render read, and keeps the earlier ones until then.
+
 ## 0.101.0
 
 ### Minor Changes

@@ -5,14 +5,9 @@ description: Expressive MVC's DOM renderer (@expressive/dom) - renders Model/Com
 
 # DOM renderer
 
-`@expressive/dom` renders MVC components to browser DOM, with no React or Preact. It includes:
+`@expressive/dom` renders MVC components to browser DOM, with no React or Preact. No streaming, native target, hooks, memo wrapper, synthetic events or build-time style extraction.
 
-- styling - `style()` maps scoped to a component ([Styles](#styles))
-- `renderToString` and `hydrate` ([Server rendering](#server-rendering)) - no streaming
-- `<title>`, `<meta>` and `<link>` from any component ([Head elements](#head-elements))
-- hot reload that keeps state ([Vite](#hot-reload-vite))
-
-An app wanting file routes, prerendering or server calls installs `@expressive/web` instead, which re-exports this package.
+An app wanting file routes, prerendering or server calls installs `@expressive/web` instead, which re-exports this package and needs no setup below.
 
 Pre-1.0: minor releases may break. Import only the package root, its JSX runtime entries, `/server` and `/vite`. React components do not render here, and importing `@expressive/react` in the same page or process makes `render` throw.
 
@@ -34,6 +29,14 @@ import { Model, Component, pending } from '@expressive/mvc';
 import { Css, Portal, hydrate, render } from '@expressive/dom';
 ```
 
+## Files
+
+Read one when the task is in it:
+
+- [styles.md](styles.md) - writing a macro or a pack's `use()` rules; sharing or overriding maps; styling a subcomponent or a child component; naming conditions and CSS variables, dark mode, themes; a component that takes `style`; a rule that doesn't apply, loses to another or throws; typing a map.
+- [boundaries.md](boundaries.md) - lazy loading, `fallback` and `catch`, `pending()` transitions, `<Portal>`.
+- [server.md](server.md) - `<title>`, `<meta>` and `<link>`, `<html>` and `<body>` attributes, `renderToString`, `hydrate`.
+
 ## Render
 
 `render(node, container)` replaces an existing root in the container and returns an idempotent unmount function.
@@ -43,240 +46,74 @@ const unmount = render(<App />, document.getElementById('app')!);
 unmount();
 ```
 
-Classic JSX (`"jsx": "react"`, or a toolchain without an automatic runtime) uses `createElement(type, props, ...children)` and `Fragment` from the package root - set `jsxFactory: "createElement"` and `jsxFragmentFactory: "Fragment"`, or `import * as React from '@expressive/dom'` under tool defaults (the root also exports the `JSX` namespace type). Attribute typing matches the automatic runtime. `Fragment` also serves keyed fragments: `<Fragment key={id}>…</Fragment>`.
+Supported output: intrinsic HTML/SVG elements, fragments, strings/numbers/bigints, FCs, `Component` classes and instances, `has.List` / `has.Pool`, `map.Managed`, portals, arrays, and empty boolean/null/undefined values. Keys preserve DOM ranges across reorder - `<Fragment key={id}>…</Fragment>` for several elements.
 
-Supported output: intrinsic HTML/SVG elements, fragments, strings/numbers/bigints, FCs, `Component` classes and instances, `has.List` / `has.Pool`, `map.Managed`, portals, arrays, and empty boolean/null/undefined values. Keys preserve DOM ranges across reorder.
+Classic JSX (`"jsx": "react"`, or a toolchain without an automatic runtime) uses `createElement(type, props, ...children)` and `Fragment` from the package root - set `jsxFactory: "createElement"` and `jsxFragmentFactory: "Fragment"`, or `import * as React from '@expressive/dom'` under tool defaults (the root also exports the `JSX` namespace type). Attribute typing matches the automatic runtime.
+
+## Events and attributes
 
 Events are native `addEventListener` listeners (`onClick`, `onKeyDown`, `onClickCapture`) with native event objects and propagation. There is no synthetic event layer: `onChange` on a text field fires on commit - use `onInput` per keystroke. Names are native event names; `onDoubleClick` is also accepted for `onDblClick`. `event.currentTarget` is typed as the element; `event.target` is not, since it may be a descendant.
 
-`value` and `checked` apply after children and other props and are compared with the live element on every render, so `<select value>`, range bounds, and bound inputs follow state. As in React, a controlled `value` or `checked` is restored after the event its handler listens to (`onInput` → `input`, `onChange` → `change`; with no handler, `change` for checkboxes, radios and selects, `input` otherwise), once any resulting render has landed. A handler that rejects input - or no handler at all - keeps the field on state; accepted input is left untouched, caret included. Both are properties only: no `value`/`checked` attribute and no textarea text, so `form.reset()` clears bound fields rather than restoring the last render, and `[value=…]` selectors do not match. `className`, `style`, `dangerouslySetInnerHTML`, callback/object refs, DOM properties, `data-*`, and `aria-*` are supported. `data-*`, `aria-*`, `draggable`, `spellcheck` and `contenteditable` write booleans as `"true"`/`"false"` - pass `undefined` to omit one for presence selectors. `autofocus` (or `autoFocus`) focuses the element when it is inserted into the document (browsers honor the attribute only at page load).
+`value` and `checked` follow state, applied after children and other props and compared with the live element on every render - `<select value>` and range bounds included:
+
+- As in React, a controlled one is restored after the event its handler listens to (`onInput` → `input`, `onChange` → `change`; with no handler, `change` for checkboxes, radios and selects, `input` otherwise), once any resulting render has landed. A handler that rejects input - or no handler at all - keeps the field on state; accepted input is left untouched, caret included.
+- Both are properties only: no attribute and no textarea text, so `form.reset()` clears bound fields rather than restoring the last render, and `[value=…]` selectors do not match.
+
+`className`, `style`, `dangerouslySetInnerHTML`, callback/object refs, DOM properties, `data-*`, and `aria-*` are supported. `class` is not accepted, and is ignored through untyped spreads. `data-*`, `aria-*`, `draggable`, `spellcheck` and `contenteditable` write booleans as `"true"`/`"false"` - pass `undefined` to omit one for presence selectors. `autofocus` (or `autoFocus`) focuses the element when it is inserted into the document (browsers honor the attribute only at page load).
 
 ## Styles
 
-`style` recursively flattens arrays. Falsy entries are ignored, strings become DOM class tokens, and objects merge left-to-right into inline declarations. The inline result follows the browser cascade and normally overrides class rules. Use `className` for an external browser-only class; it is prepended to classes from `style`.
-
-```tsx
-<button
-  className="external-widget"
-  style={[
-    'button',
-    active && 'active',
-    [compact && 'compact', { width }]
-  ]}
-/>
-```
-
-Classes use React's `className` - the DOM property name. The attribute spelling `class` is not accepted, and is ignored through untyped spreads. A string in `style` is a class token, not CSS declaration text. Treat arrays and objects as immutable render values—replace them when their contents change.
-
-Rules land in the root a tree mounts into, resolved at mount - the document head, or an adopted sheet on a shadow root (`render()` container or `Portal` target). Variable defaults go to the document and inherit into shadow roots. A Content-Security-Policy has to allow `style-src 'unsafe-inline'`, for rules and server-rendered `style` attributes; there is no nonce option.
-
-### Component appearance rules
-
-Register immutable maps with `style(Component, map)`. A `_name` entry is a **rule** - a static block. Bare keys are declarations, or **macro** calls where the pack owns the name.
+One module defines the app's pack - a subclass of `Css` - and components import its `style`:
 
 ```tsx
 // style.ts
 import { Css } from '@expressive/dom';
 
 class App extends Css {
-  gutter(value: number) {
-    return { paddingInline: value };
+  readonly $ink = '#222';                             // a CSS variable, --ink
+  readonly $mobile = '@media (max-width: 900px)';     // a named condition
+
+  row(gap?: number) {                                 // a macro
+    return { display: 'flex', alignItems: 'center', gap };
   }
 }
 
-export const style = App.use();
+export const style = App.use({
+  _button: { padding: 8 }                             // every <button> of a component it styles
+});
 ```
 
 ```tsx
 import { style } from './style';
 
-function Button({ active }: { active: boolean }) {
-  return <button _active={active}>Save</button>;
+function Toolbar({ active }: { active: boolean }) {
+  return (
+    <nav>
+      <button _active={active}>Save</button>
+    </nav>
+  );
 }
 
-style(Button, {
-  padding: 8,
-  _active: { fontWeight: 700 },
-  _raised: { gutter: 4, boxShadow: [0, 1, 2, 'black'] }
-});
-```
-
-Under a `Css` pack a px length is a number, not `'8px'` - see [The web pack](#the-web-pack).
-
-- A rule applies when `_name` is truthy on an element, or when the element's host tag is `name`. `0` and `''` do not activate - a rule is on or off, while a macro still treats `0` as a value. Each applied rule is one class named after its source, such as `Button_active`. Nested inside a rule body, `_name` opens a descendant scope.
-- A rule named for a tag (`_label`, `_small`, `_time`) also styles every such element the component renders - pick another name for a flag-only rule.
-- Bare keys at the top of a map form a **base rule** applied to each of the component's host roots - `padding` above styles every root `Button` renders, through fragments.
-- A map never reaches inside a child component, placed as an element or an instance. Rules, base declarations, tag matches and descendant scopes apply only to elements the component's own JSX writes - a `_rule` on a child component element styles that child's root, never its internals. JSX resolves in the scope that wrote it: `children` passed to a wrapper keep the author's rules - including rules nested in a `_rule` on the wrapper element - and the wrapper's rules do not reach them; its base declarations still apply where they are its roots. A function passed as `children` is the author's JSX too: elements it creates resolve in the scope that wrote the function, whichever component calls it. Only the class chain inherits - `Derived` sees `Base`'s rules.
-- A map styles `render()` output only, not subcomponents (`expressive-mvc/component.md#subcomponents`). A `render = Page` field keeps `Page`'s map, merged over the class's as a subclass map would be. `_` plus a capital letter addresses one by key: its body is that subcomponent's own map - base declarations for its roots, rules and tag matches for its output - resolved through the owner's class wherever it renders. A `_Title` body belongs to the class whose prototype defines `Title()` - a subclass inheriting `Title` gets the definer's body, one overriding it starts unstyled with only its own. `style(Fancy, { _Title })` throws unless `Fancy` defines `Title()`; to restyle an inherited piece, override it, or put a rule on it from the owner (`<this.Title _title />`, styled `_title`). A PascalCase field holding a function is not a subcomponent - it styles itself with `style(fn, …)` and reads its owner with `Card.get()`. `_Title` nested in a rule or condition, or as an attribute on any element, throws. To share rules, pass one map to both: `style(Card, shared, { _Title: shared })`.
-
-```tsx
-style(Card, {
-  _active: { color: 'red' },        // render() only
-  _Title: {
-    fontWeight: 700,                // Title's roots
-    _active: { color: 'blue' }      // Title's output; class Card_Title_active
-  }
-});
-```
-- Component names never match; minifiers rename them. A caller styles a child through `_rule` on the component element, which travels by door. A class Component declaring a matching unmanaged `_` field also receives the value (`expressive-mvc/state/state.md#unmanaged-instance-data`). The value is not reactive, and writing it does not restyle - style is resolved in the caller's render. A component styles its own output through `_rule` in its own render; anything driving behavior belongs in a managed prop.
-- `$name` is a condition or variable named on the pack ([Conditions](#conditions), [Variables](#variables)); an unknown one throws, as does one written as a value string (`color: '$brand'`) - values use tokens ([Variables](#variables)).
-- `false`, `null`, and `undefined` omit an entry; `0` is a value. `_` attributes are style-only and never reach the DOM.
-- Under the dev JSX runtime, a `_name` attribute that no rule matches warns once with the nearest rule name. It counts the writing component's rules, the receiving component's own, and a class Component's `_` field; a `_name` a component received and spreads on is checked where it was written. A rule supplied conditionally (`App.use(wide && rules)`) warns while absent - declare it empty (`_cell: {}`) where it is always present.
-
-Macros are methods of a `Style` subclass, a **pack**; `App.use()` returns the `style` resolving them, one per class. Plain `style` from `@expressive/dom` has none. Apps extend `Css` (or their own subclass of it); `Style` is the base for a new host's pack. A getter, a `_` or `$` method, or a field other than a `$name` string throws. Every method is a macro - TypeScript's `private` included, since it only hides the name from types. Keep utilities in `#private` methods or at module level; methods bind to one instance, so a macro may call `this.#helper()`. Statics are never macros. A component's maps resolve against the pack that styled it wherever it renders, so one component takes one pack - a second throws. `style(X)` with no map joins the pack; subclasses and subcomponents inherit their owner's. A macro's parameter may be an object - a bare key is never a scope, so `transform: { translateY: -2 }` reaches a `transform(value: Transform)` macro whole, typed by its interface, and a layer replaces it whole. A function inside a map is a value, not a definition - rules are static, so call a plain function in place.
-
-A key resolves at its topmost definition, the subclass first; a macro returning its own name falls to the next definition down (or calls `super`), then through any `default(value, key)` method, then to the host. `default` is not a map key. An override must stay assignable to the method it overrides - annotate the base's return as `object` when shapes differ. A macro returning its own name as `true` with no named definition below throws. The host joins arrays with spaces, rejects a function, object or `true` (`No macro handles "gutter"`), and never adds units - `Css` does ([The web pack](#the-web-pack)).
-
-**Pack rules.** Maps passed to `use()` hold rules for every component that `style` styles - element defaults (`_button`), app roles (`_muted`), condition blocks (`$dark: { _button: … }`):
-
-```ts
-export const style = App.use(base, {
-  _button: { padding: 8, color: text },
-  _muted: { color: muted }
-});
-```
-
-They apply only to elements written by a component styled through it, below that component's base declarations and rules; a component's own `_button` merges with the pack's. A declaration outside a rule throws, except a variable default ([Variables](#variables)). Each `use()` with maps is a separate scope - one class can serve an app shell and an embeddable widget - while `use()` without maps is shared per class. Children an app passes into a library component keep the app's rules. A component rendering host elements calls `style()`, even with no map - the pack is never inferred from context.
-
-Repeated `style()` calls add layers and return the component unchanged. One call may take several maps - `style(Meta, assetMeta, wide && compact, { whiteSpace: 'normal' })` layers each in order and skips falsy entries. Layers merge rule by rule at every depth - conditions and nested `_` scopes included; spreading (`{ ...assetMeta, _name: … }`) replaces `assetMeta._name` instead. A rule, condition or subcomponent body may be an array, merged the same way, falsy entries skipped - a shared map with nothing to add needs none (`_tabs: tabs`). Prefer it to spreads for overriding a shared map - a spread replaces each nested level, so every level must re-spread its shared counterpart, and a level later added to the shared map is dropped:
-
-```tsx
-_bar: [tabs, { [wide]: { _button: { height: 30 } } }]
-// not: { ...tabs, [wide]: { ...tabs[wide], _button: { ...tabs[wide]._button, height: 30 } } }
-```
-
-Within a scope, base declarations come first, then rules by base class, derived class, and registration order. A rule first named inside a descendant scope (`_list: { _item: … }`) sorts after every rule of the enclosing scope, wherever it is written; a top-level rule meant to override it belongs in the same scope. A component's registrations close at *its* first render - a lazily loaded module may still call `style()` later for a component that has not rendered.
-
-Inline style always beats classes. Among classes, a caller's rule beats the callee's: a `_rule` on a component element travels as a token through `style`, and each component `style` prop crossed - forwarded or handed on explicitly - adds a door. More doors wins, independent of render or emission order. Blocks emitted past the first door carry a `-dN` suffix. Generated classes are not a selector contract - code and tests find elements by `data-*`, `id` or role.
-
-### Conditions
-
-A key starting with `:` (state) or `@` (environment) holds a map that applies while the condition holds - at the top of a map (the component's roots), inside a rule, or nested in another condition. A `$name` field on the pack names one; `$name` keys resolve to it, and a subclass overrides it like a macro:
-
-```tsx
-import { Css } from '@expressive/dom';
-
-class App extends Css {
-  $mobile = '@media (max-width: 900px)';
-  $open = ':is([open])';
-}
-
-export const style = App.use();
-
-style(Select, {
-  ':hover': { opacity: 1 },
-  _control: {
-    border: [1, 'solid', 'var(--border)'],
-    ':hover, :focus-within': { borderColor: 'var(--accent)' }
-  },
-  _grid: { gridTemplateColumns: '1fr 1fr' },
-  $mobile: { padding: 4, _grid: { gridTemplateColumns: '1fr' } }
-});
-```
-
-- Each condition is its own block, sorted right after the block it modifies. It adds no specificity, so doors and inline style win over it as over any rule.
-- A `,` in a `:` key lists alternatives (`:is(...)` stays whole); an `@` key is never split.
-- `':is([data-mode="dark"] *)'` holds while an ancestor or `<html>` matches - the zero-specificity form of `[data-mode="dark"] .thing`.
-- A pseudo-element (`'::placeholder'`, `':hover::after'`) styles that part of the element and cannot hold a `_rule`.
-- `_rule` inside an `@` condition applies that rule under it, at the top level or as a descendant scope.
-- `_rule` inside a `:` condition styles descendants while the enclosing element holds the state - `_thumb: { ':hover': { _delete: { opacity: 1 } } }` shows `_delete` while its thumb is hovered; at the top of a map, the state is the component root's and the rule also applies to the root (`':hover': { _div }` styles a root `<div>`). The element holding the state gets a `-group` class. Nested states of one element must all hold (`':hover': { ':focus': { _x } }`); states of different elements chain as ancestors. Both combine with `@`.
-- Macros expand inside a condition; one producing a class there throws.
-- Rules a macro returns apply where it is written, at the top of a map too - later keys, layers and subclasses override them, and a later `false` for the macro drops them. A `_Title` among them throws.
-- CSS names are the vocabulary; each host decides what a condition means. Maps meant to move between hosts should use named conditions (`$mobile` above).
-- Layers and subclasses merge a condition's body key by key, like a rule.
-
-A condition's `$name` field starts with `@` or `:`. The `style.Condition` type (`` `:${string}` | `@${string}` ``) types a condition held elsewhere.
-
-### Variables
-
-A `$name` field that is not a condition is a CSS variable. Its value is either a default - the variable is named from the key (`$inkLight` → `--ink-light`) - or a `--name` to use as is, with values supplied elsewhere. Declare `$` fields `readonly` so their literals type the keys:
-
-```ts
-class App extends Css {
-  readonly $ink = '#222';
-  readonly $gap = '8px';
-  readonly $brand = '--acme-brand';
-  readonly $mobile = '@media (max-width: 900px)';
-  readonly $dark = ':is([data-mode="dark"], [data-mode="dark"] *)';
-}
-
-export const style = App.use(($) => ({
-  $dark: { $ink: '#eee' },
-  $mobile: { $gap: '4px' },
-  _a: { color: $.brand }
-}));
-
-style(Card, ($) => ({ border: [1, 'solid', $.ink], padding: $.gap }));
-style(Callout, { $ink: 'crimson' });
-```
-
-- A default is emitted once at `:where(:root)`. Values are CSS text - `'8px'`, not `8`.
-- As a key, a variable declares itself where it is written. In `use()` rules, at the top or under conditions only, it is a default at `:where(:root)`; in a component map or rule, it overrides for that element and its subtree, every consumer below included.
-- A map given to `style()` or `use()` may be a function of the pack's tokens, called once at that call - not per render, and without props. Each token is `'var(--ink)'`, keyed without `$` - a plain string, for templates, arrays and macro arguments. A condition has none.
-- Tokens exist only inside those maps. A value picked at render time is a plain string - `` style={{ color: `var(--status-${kind})` }} ``.
-- `:root` values under a `:` condition apply while `<html>` matches - a state meant for both, like `$dark` above, lists the element itself (`[data-mode="dark"], [data-mode="dark"] *`).
-- Names are global CSS. An app may use bare names; a library uses `--prefix-name` fields so apps and plain CSS can set them without collisions.
-- A theme may live in a CSS file instead: `--name` fields with no defaults give typed keys and tokens, and the stylesheet supplies values and modes.
-- A variable only one component uses needs no field - write `'--today': 'red'` and `'var(--today)'`.
-
-### The web pack
-
-`Css` is the web pack shipped with the renderer - units for numbers, milliseconds for durations and a `size` shorthand. Apps extend it, or use it as is:
-
-```ts
-import { Css } from '@expressive/dom';
-
-export const style = Css.use();
-```
-
-Write px lengths as numbers:
-
-```ts
-style(Card, {
+style(Toolbar, ($) => ({
+  row: 8,
   padding: [12, 16],
-  margin: [0, 'auto', 24],
-  border: [1, 'solid', '#ddd'],
-  borderRadius: 8,
-  fontSize: 14,
-  lineHeight: 20,
-  width: '100%',
-  height: 'calc(100vh - 56px)'
-});
+  border: [1, 'solid', $.ink],
+  _active: { fontWeight: 700, ':hover': { opacity: 0.8 } },
+  $mobile: { padding: 4 }
+}));
 ```
 
-A number gets `px` unless its property takes a bare one - a table generated from Chrome, shared by client and server - so `zIndex: 3` and `fontWeight: 700` stay unitless while `paddingTop: 5` and `marginBlockEnd: 2` do not. `lineHeight` takes both: up to 4 is a ratio (`1.5`), above 4 is px (`20` is `20px`). Only in maps - an inline `style={{ lineHeight: 20 }}` is 20 times the font size. A ratio above 4 is a string (`'6'`). A custom property (`'--cols': 3`) keeps its number bare. Every entry of a sequence is sized, so `margin: [1, 2]` is `1px 2px`. Write other units as strings (`'0.85rem'`). `transitionDuration`, `transitionDelay`, `animationDuration` and `animationDelay` are macros taking numbers as milliseconds, `0` included - an array joins with commas. `transition` takes an object keyed by property - `{ opacity: 200, transform: { duration: 300, easing: 'ease-out', delay: 50 } }` is `opacity 200ms, transform 300ms ease-out 50ms`; a string passes through, and a layer replaces the object whole. `rotate` and `offsetRotate` take degrees. A property where px is wrong gets a macro with its own unit, never a bare number. Maps accept a number only for a property where one is valid CSS - `color: 5` is a type error. Strings only where a number's role is ambiguous: `animation` (a time or a count), `font` (a weight or a size), `counterReset` (the count would get px). `flex` and `columns` take one number, not a sequence - write `flex: '1 1 200px'`. `size` sets width and height; for an axis use the logical properties - `marginInline`, `paddingBlock`.
-
-Plain `style` from `@expressive/dom` has no pack and never guesses: a rule needs `padding: '8px'`, and a bare number reaches CSS unchanged - so a map for a pack with no `default` accepts numbers only where a bare one is valid, plus `0`.
-
-### Typing
-
-Maps are typed by the pack: a bare key must be a CSS property or a method of the pack, `_name` opens a rule, `_Name` a subcomponent (top of a `style()` map only), a `:` or `@` key holds a condition's map, and anything else is rejected - `colr` reports *Did you mean 'color'?* rather than throwing at the terminal. A bare key never takes an object, which is what separates `margin: [0, 8]` from `_margin: { ... }`.
-
-A macro's first parameter types its value; an optional one also takes `true` (`row: true` calls it with none), and a macro with none is a flag taking only `true`. The pack's `style` is `style.Apply<App>`, and `style.Map<App>` types a shared map for it. Plain `style.Map` calls no macros - CSS properties, rules and `--variables` work as they are.
-
-```ts
-class App extends Css {
-  row(gap?: number) { return { display: 'flex', alignItems: 'center', gap }; }
-  edge(side: 'Top' | 'Left') { return { [`border${side}`]: [1, 'solid'] }; }
-}
-
-export const style = App.use();
-export const toolbar: style.Map<App> = { row: 4, edge: 'Top' };
-```
-
-Property keys follow lib.dom's `CSSStyleDeclaration`, which omits some vendor properties. Add a pack method returning one under its own name (`WebkitTapHighlightColor(value: string) { return { WebkitTapHighlightColor: value }; }`) - the key falls through to the host as a declaration.
-
-`className` is element-only. `style` on a component forwards through component and transparent boundaries to its host root; fragment output applies it to every host root. Reading `style` during render - destructuring, a spread, `this.props.style`, or a declared `style` field on a Component - takes ownership and suppresses forwarding for that render. Forwarded style overrides the root's own, and the outermost caller wins; a component wanting the last word consumes `style` and places it first:
-
-```tsx
-function Field({ style }: { style?: JSX.IntrinsicElements['div']['style'] }) {
-  return <label><input style={['field', style]} /></label>;
-}
-
-<Field style={['invalid', { color: 'red' }]} />;
-```
-
-A component reading `style` receives a frozen object, or `undefined` when nothing was passed. Its own keys are the caller's inline declarations, flattened in written order; classes travel hidden with it. Override with a spread (`{ ...style, color: 'blue' }`), drop a key with rest (`const { width, ...rest } = style`), or merge two with `{ ...a, ...b }` - classes survive all three. Combine style values with arrays (`[a, b, 'local']`); spread to edit declarations. Do not branch on its shape, and do not clone it - `structuredClone` and JSON drop the classes.
+- Bare keys at the top are the **base rule**, on each of the component's host roots, through fragments. Any bare key is a CSS property or a **macro**, a method of the pack.
+- `_name` is a **rule**: it applies to an element carrying a truthy `_name` attribute, and to every element of that tag the component renders - so never name a flag-only rule for a tag (`_label`, `_small`, `_time`). Nested in a rule, `_name` is a descendant.
+- A map reaches only elements the component's own JSX writes, never inside a child component. Style a child through a `_rule` on its element - `<Button _primary />`, with `_primary` in the caller's map - which lands on the child's root.
+- It styles `render()` output only: a subcomponent `Title()` is styled under `_Title: { … }` at the top of the map - its own rules and roots.
+- `:` keys are states, `@` keys environments, and a `$name` is one named on the pack - or a variable, set by writing it as a key and read as `$.name` from the function form.
+- **Px is a number**, alone or in a sequence: `8`, `[0, 'auto', 16]`. Unitless properties stay bare (`zIndex: 3`), `lineHeight` is a ratio up to 4 and px above, durations are ms. Other units are strings. Only in maps - an inline `style={{ lineHeight: 20 }}` is 20 times the font size.
+- `_` attributes never reach the DOM. In dev, one no rule matches warns.
+- A component rendering host elements calls `style(X)`, even with no map, to get the pack's own rules.
+- Rules are static: a value that changes per render goes in the `style` prop. That takes objects, class tokens and arrays of both, falsy entries skipped - `style={[active && 'active', { width }]}` - and inline values beat rules. Replace such values when their contents change, never mutate.
+- Later `style()` calls and later maps in one call override key by key. Spreading a shared map replaces its nested rules whole - pass both instead: `style(X, shared, { … })`, `_bar: [shared, { … }]`.
+- A caller's rule beats the component's own. Generated classes are not a selector contract - code and tests find elements by `data-*`, `id` or role.
 
 ### Conventions
 
@@ -284,10 +121,10 @@ Opinionated, applied by default:
 
 - `style(X, …)` sits directly below `X`, never gathered at the end of a file. Shared maps go above their first use.
 - Style attributes come first on an element, bare ones before conditional: `<Link _item _active={here} href={href}>`.
-- One style module defines the app's pack - a `Css` subclass holding its macros - with its named conditions (`$mobile`) and variables (`$ink`), and exports its `style`, `$` and shared maps typed `style.Map<App>`. Components import them from it.
+- The pack's module holds its macros, named conditions (`$mobile`) and variables (`$ink`), and exports its `style` and shared maps typed `style.Map<App>`.
 - A declaration group repeated in two or three places becomes a macro named for its job (`row`, `line`, `ellipsis`), not its CSS. What varies is its argument; an optional one makes it a flag (`row: true`). Fold repeats as you find them.
 - Shared style: a macro groups declarations; app-wide rules - element defaults (`_button`), app roles (`_muted`) - go in `use()`; a shared map for one kind of thing is layered as an extra `style()` argument. Share a component before sharing a map.
-- Values under `Css`: numbers for px, alone or in a sequence (`8`, `[0, 'auto', 16]`). Strings for other units, `calc()`, functions, and comma lists such as two shadows. A structured value that needs typing or units gets a macro taking an object.
+- Strings for `calc()`, functions, and comma lists such as two shadows. A structured value that needs typing or units gets a macro taking an object.
 - App elements are styled with `_rule` attributes; `className` is for classes defined outside `style()`. A hover or media hook class in app CSS belongs in a map as a condition.
 
 ## MVC render scopes
@@ -301,115 +138,48 @@ function Total() {
 }
 ```
 
-`Model.get()` works in an FC, `Component.render()`, or a PascalCase subcomponent; outside render it reads the root context, untracked. Only values read through the returned tracking proxy invalidate that scope; same-value writes and unrelated fields do not render it. The lookup follows context - a provider replaced, arriving after mount or leaving renders the scope. Once the provider leaves, `get(false)` returns `undefined` and a required `get()` throws.
+- `Model.get()` works in an FC, `Component.render()`, or a PascalCase subcomponent; outside render it reads the root context, untracked. Only values read through the returned tracking proxy invalidate that scope; same-value writes and unrelated fields do not render it.
+- The lookup follows context - a provider replaced, arriving after mount or leaving renders the scope. Once the provider leaves, `get(false)` returns `undefined` and a required `get()` throws.
+- An FC owns nothing - same as React. Owned state is a class field or `<Component for={Type}>` above the FC; per-render arguments are attributes assigning fields - `expressive-mvc/component.md#props`.
+- Only a `Component` renders - as an element or placed inline (`{page}`). A plain `Model` is data: `<Session />` or `{session}` throws; extend `Component` to render, or provide it with `<Component for={Session} name="x">`. A view of a Model owns it as a field.
+- A PascalCase method on any Model rendered as an element (`<this.Label />`, `<session.Badge />`, or passed on and rendered elsewhere) is a subcomponent tracking its owner; called directly it stays a plain method. A PascalCase function field is plain data and renders as an ordinary FC.
+- Host-read members on a Component are `render`, `fallback`, `catch` and `key`; a field or method by one of these names opts into that behavior.
+- `<Component for>` (`expressive-mvc/state/context.md#providing-with-component`), implicit Component context, and context through portals use MVC `Context`; no renderer context API is exposed.
 
-An FC owns nothing - same as React. Owned state is a class field or `<Component for={Type}>` above the FC; per-render arguments are attributes assigning fields - `expressive-mvc/component.md#props`.
-
-Only a `Component` renders - as an element or placed inline (`{page}`). A plain `Model` is data: `<Session />` or `{session}` throws; extend `Component` to render, or provide it with `<Component for={Session} name="x">`. A view of a Model owns it as a field. A PascalCase method on any Model rendered as an element (`<this.Label />`, `<session.Badge />`, or passed on and rendered elsewhere) is a subcomponent tracking its owner; called directly it stays a plain method. A PascalCase function field is plain data and renders as an ordinary FC. Host-read members on a Component are `render`, `fallback`, `catch` and `key`; a field or method by one of these names opts into that behavior.
-
-`<Component for>` (`expressive-mvc/state/context.md#providing-with-component`), implicit Component context, and context through portals use MVC `Context`; no renderer context API is exposed.
-
-## Code splitting, boundaries, transitions
-
-A function component returning a promise renders what it resolves to - a module's default export or a component itself (function or Component class): `const Settings = () => import('./Settings')`. Its first render suspends on the load; later renders and placements reuse the result without calling it again. Attributes pass to, and are typed from, the loaded component. It takes no parameters - props never change what loads - and an `async` component that returns JSX fails: load data in a `set(async …)` field. Declare it at module scope - one created per render loads every render. There is no `lazy`. A failed load rejects to the nearest `catch`; the next render after recovery loads again. A Component supplies a suspense boundary unless `fallback = false`; `fallback` and `catch` are members or attributes - `<Page fallback={<Spinner />} catch={(error, page) => …} />`. An attribute takes precedence over the member and still passes through to a field of that name. Function components never own a boundary; `fallback` on them is an ordinary prop. A placed instance (`{page}`) uses its members. `<Component fallback={…}>` adds one explicitly, with or without `for`. With no boundary above, a suspension throws from `render()` - give the root one: `fallback` on the top Component an FC `App` mounts (`<Layout fallback={null}>`), or `render(<App fallback={null} />, el)` when `App` is itself a Component. A suspension or caught error anywhere below replaces the whole boundary with one fallback; its content stays mounted off-document, keeps updating, and reveals at once when every waiting scope renders.
-
-Suspending destroys nothing. Instances below a boundary - including one that suspends itself - keep their state and retry in place, so an instance may own its loading and error state and suspend in its own `render`. This holds on first mount and in a transition: new content a `pending()` update reveals waits off the page with the instances it created - Components, owned children - while the current screen holds, then commits with it. Each is created once, its effects run after it reaches the page, and it is destroyed only if a later render drops its position. A boundary for plain content is a bare Component:
+## Loading and errors
 
 ```tsx
-<Component fallback={<Spinner />}>
-  <Report />
-</Component>;
-```
-
-`catch(error, instance)` - member or attribute - handles render failures and retries after it completes (lifecycle failures go to `Model.on({ catch })` instead); until then the boundary holds its fallback, even if state written inside `catch()` would render cleanly. A rejected `catch()` escalates to the next boundary, which holds likewise. Handled errors are not logged. A boundary nested in a hidden one keeps its own state - an inner fallback still showing when the outer hides is still showing when it reveals.
-
-```tsx
-const Settings = () => import('./Settings');
+const Settings = () => import('./Settings');   // lazy: module scope, no parameters
 
 class App extends Component {
+  tries = 0;
   fallback = <p>Loading…</p>;
 
+  catch(error: Error) {
+    const { fallback } = this;
+
+    return new Promise<void>(retry => {
+      this.fallback = <button onClick={() => retry()}>{error.message} - retry</button>;
+    }).then(() => {
+      this.fallback = fallback;
+      this.tries++;
+    });
+  }
+
   render() {
-    return <Settings />;
+    return <Settings key={this.tries} />;
   }
 }
 ```
 
-MVC `pending(work)` runs `work` inline and defers subscriber DOM work. If the replacement suspends, the committed range remains until it can complete, through every suspension of the new content unless that has a `fallback` to show; an urgent suspension shows its fallback. Its promise resolves after the replacement commits or the affected scope unmounts. Scopes one transition updates commit together: if one suspends in its own render, or below a scope that currently renders nothing, none commit until it resolves - a route swap holds the outgoing page, and a guarded child does not render past its suspended guard. A suspension found deeper, inside content a scope already shows, holds that scope's range: what the transition adds there - the suspending part and new siblings beside it - waits off the page, and the content it replaces stays. Content it updates in place, in that scope or another, shows its update meanwhile. Transitions over separate scopes commit independently; a newer one on the same scope supersedes a held one.
-
-`catch` retries once after it completes; a render that fails again keeps the fallback until state it read changes. A portal or head element inside a hidden boundary, or in content a transition holds, stays off the page until that content shows.
-
-```tsx
-await pending(() => {
-  router.page = 'settings';
-});
-```
-
-## Portals
-
-`<Portal into={element}>` renders its children into another `Element` or `DocumentFragment` while retaining logical MVC context, ownership and boundaries. `into` also takes a selector (`"#modals"`, `".layer"`), resolved once at mount and again only when the string changes; it throws unless exactly one element matches. Resolve anything else to an element yourself.
-
-```tsx
-return <Portal into={document.body}><Dialog /></Portal>;
-```
+- A Component is a suspense and error boundary through its `fallback` and `catch(error, instance)`, members or attributes; a function component never is. The `fallback` shows until what `catch()` returns resolves, then the content renders again, once - a retry that may fail again also changes state the render reads (`tries`); a rejection goes to the boundary above. `<Component fallback={<Spinner />}>…</Component>` makes one anywhere.
+- With no boundary above, a suspension throws from `render()` - give the root one: `fallback` on the top Component an FC `App` mounts (`<Layout fallback={null}>`), or `render(<App fallback={null} />, el)` when `App` is itself a Component.
+- An `async` component that returns JSX fails - load data in a `set(async …)` field.
+- Suspending keeps instances and their state. `await pending(() => { … })` holds the current screen until what the write reveals is ready.
 
 ## Head elements
 
-`<title>`, `<meta>` and `<link>` render into `document.head` from anywhere, leaving a `<!--portal-->` marker in place - write them where their data lives.
-
-Of those saying the same thing, only the innermost component's stay in the document, whichever mounted first; unmounting restores the next one out:
-
-- The same thing: a title, a meta with the same `name` or `property`, or `<link rel="canonical">`. Other links and metas add up.
-- `og:image`, `og:video` and `og:audio` each count as one with their details (`og:image:width`), so a page's image replaces the layout's and its details.
-- One component's repeats stay together, as several `og:image`. Of its titles, the last.
-- Between components not inside one another, the later in the page wins.
-- Elements already in the document's head are the outermost.
-
-They stay in place inside `<svg>` (not `<foreignObject>`), inside a shadow root, inside the `<head>` of a whole-document render, or with `itemProp` (microdata). Microdata props (`itemProp`, `itemScope`, `itemType`, `itemID`, `itemRef`) and `<meta charSet>`/`property` are typed with React's names.
-
-```tsx
-render() {
-  const { title, summary } = this.post;
-
-  return <article><title>{title}</title><meta name="description" content={summary} />…</article>;
-}
-```
-
-`<html>`, `<head>` and `<body>` rendered below a container stand for the document's own:
-
-- Attributes of `<html>` and `<body>` go to the real elements and stay live - `<html lang={this.locale}>`. `className` adds to the classes already there; anything else replaces. Of several `<html>` or `<body>`, the innermost says each attribute it has, `className` whole. Unmounting restores what was there - a value the same as theirs counts as written by the server for them, and goes. Only attributes: a `ref` or listener gets a detached stand-in.
-- Children of `<html>` and `<body>` render in place. Children of `<head>` hoist as above; anything else in it, as `<script>` and `<style>`, neither shows nor runs - it is for the server's `shell`.
-
-## Server rendering
-
-`renderToString(node)` from `@expressive/dom/server` renders without a DOM and resolves to `{ html, css, head }`: the container's markup as `render()` leaves it, range comments included, the style rules it emitted, and its head elements - the innermost of each, title first. Place `head` before any static `<title>` in the shell, and drop the shell's own tags for the same things. Head elements inside a `<Portal>` are dropped, as the portal's content is.
-
-```tsx
-import { renderToString } from '@expressive/dom/server';
-
-const { html, css } = await renderToString(<App />);
-```
-
-Put `css` in a `<style>` in the document head. Calls are independent and can run concurrently.
-
-- Suspended renders and lazy components are awaited and retried in place - fallbacks never draw. Load data through `set(async …)` fields; `async new()` is not awaited.
-- `new()` runs; effects and `ready` do not. Owned instances are destroyed once rendered; a placed instance is left as it was.
-- A `catch` boundary handles an error, then renders again - each failing component recovers once. A retry that fails no further into the subtree than the last rejects; an error an inner boundary gives up on reaches the outer one.
-- `renderToString(node, { shell: true })` treats `<html>`, `<head>` and `<body>` as `render()` in a container does. The result's `shell` has the attributes of `html` and `body`, as strings to follow the tag name, and as `head` what `<head>` held besides head elements - unset if no `<html>` rendered. `shell: 'only'` stops at `<body>`, rendering nothing in it.
-- `renderToString(node, { signal })` rejects with the signal's reason once it aborts - use it for a timeout (`AbortSignal.timeout(ms)`).
-- `markers: false` leaves out the range comments - the output can't be hydrated.
-- `inline: true` writes each element's plain class rules into its `style`, in cascade order before its own inline style - for email. Inlined declarations outrank the states and media queries left in `css`. States, media queries and descendant scopes stay in `css` only, and `var()` references are not resolved.
-- Portals leave a `<!--portal-->` marker and event handlers render nothing. `value`, `checked` and `selected` become attributes - a `<select>`'s `value` marks its options; textarea `value` becomes its text.
-- Attribute and tag names that would break markup throw, and closing tags inside `<script>` and `<style>` text are escaped.
-- A declaration that would end its rule early is dropped; others are not normalized - rule text can differ from the browser's.
-- Class names end in a hash of their rule (`Card-1au4xe2`) - stable for a rule. A scope anchor (`Card-group`) keeps its plain name. Each rule is prefixed with a `/*depth,ordinal*/` comment `hydrate()` reads to order later rules.
-
-`hydrate(node, container)` mounts over that markup instead of replacing it: nodes are adopted in place, and the returned unmount works like `render()`'s.
-
-- Text the parser merged is split back; markup that differs is replaced where it differs, and leftover nodes and attributes are removed. Matching attributes are not rewritten and `autoFocus` does not refocus.
-- A subtree that suspends keeps its server markup - no fallback, no listeners - and is adopted once it renders. One the server did not render shows its fallback.
-- A head element replaces its identical server copy from `head` - a stylesheet link once the new one loads. Without `head` in the page, an identical shell element is replaced instead.
-- Keep `css` in its `<style>` in the head, comments intact: the document's first styled render or hydrate adopts it as its sheet - server class names kept, rules it holds not reinserted. One render's `css` per document; others are not adopted. Without it, the client opens its own sheet under plain names.
+`<title>`, `<meta>` and `<link>` render into `document.head` from any component - write them where their data lives. Of those saying the same thing, the innermost component's wins, and unmounting restores the next one out. Details: [server.md](server.md#head-rules).
 
 ## Hot reload (Vite)
 
@@ -423,7 +193,3 @@ export default defineConfig({ plugins: [expressive()] });
 Editing a `Model` or `Component` class patches it in place - instances keep their values and re-render with the new methods, getters, `render`, subcomponents and `style()` maps (`expressive-mvc/state/lifecycle.md#hot-patching`). A field, constructor or `new()` change reloads the page, as does any edit to a module declaring a class with `#` private members. Dev server only. A class must be top-level `class X` or `let X = class`; `export default X;` exports a snapshot, so prefer `export default class X` or `export { X as default }`.
 
 A top-level function component (`function View()`, `const View = () => …`, PascalCase) re-renders in place, in a module importing `@expressive/dom` - any `.tsx` on its JSX runtime or one re-exporting it, such as `@expressive/web`'s. Another package's counts if its `jsx-dev-runtime` entry re-exports `hot` from one of these. Components on another runtime, such as React email templates in server code, are left alone. An unnamed `export default` function is a component if it contains JSX; any other changed export re-runs the module's importers, up to a page reload.
-
-## Boundaries
-
-No streaming, native target, hooks, memo wrapper, synthetic events or build-time style extraction.

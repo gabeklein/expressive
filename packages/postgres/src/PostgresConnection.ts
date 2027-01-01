@@ -231,22 +231,6 @@ export abstract class PostgresConnection extends Connection {
 
   abstract query(sql: string, params?: any[]): Promise<{ rows: any[], affectedRows?: number }>;
 
-  protected async transact<T>(fn: () => Promise<T>): Promise<T> {
-    await this.exec("BEGIN");
-
-    try {
-      const result = await fn();
-
-      await this.exec("COMMIT");
-
-      return result;
-    }
-    catch (error) {
-      await this.exec("ROLLBACK");
-      throw error;
-    }
-  }
-
   abstract exec(sql: string): Promise<void>;
 
   protected abstract listen(channel: string, callback: (payload: string) => void): Promise<() => Promise<void>>;
@@ -289,12 +273,18 @@ export abstract class PostgresConnection extends Connection {
   protected async inspect(fix: boolean){
     const required = new Set(this.using);
     const tables = await getTableInformation.call(this);
+    const bound = new Set(Array.from(this.using, type => type.table));
     const added: Field[] = [];
     const messages: { message: string, drift?: Field }[] = [];
 
     for (const Type of required) {
       const { fields, table } = Type;
       const columns = tables[table];
+
+      const old = renamed(table, Object.keys(tables).filter(name => !bound.has(name)));
+
+      if(old)
+        messages.push({ message: old });
 
       if(!columns)
         continue;
@@ -787,6 +777,13 @@ function generateColumns(fields: Field[]){
   const constraints = fields.flatMap(field => foreignKey(field.parent!.table, field));
 
   return [...columns, ...constraints].join('\n');
+}
+
+function renamed(table: string, existing: string[]){
+  const old = existing.find(name => name.startsWith(`${table}$`) && /^\d+$/.test(name.slice(table.length + 1)));
+
+  if (old)
+    return `Table ${old} may hold rows of ${table}, left by a build that changed the class's name. Move them, then drop it - or rename it to ${table}.`;
 }
 
 function moved(field: Field, existing: string[]){

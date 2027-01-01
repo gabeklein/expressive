@@ -5,6 +5,7 @@ import { createServer } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
 import type { Platform } from "../platform";
+import { survive } from "../server/survive";
 import { command } from "./plugin";
 
 export interface DevOptions {
@@ -33,6 +34,8 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     server: listening,
   });
 
+  survive();
+
   const configured = (await host.api!.config()).port;
 
   // A restart resolves these options again and listens on the port they give.
@@ -45,6 +48,7 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     throw error;
   }
   server.printUrls();
+  server.bindCLIShortcuts({ print: true });
   process.exitCode ??= 0;
   await closed;
 }

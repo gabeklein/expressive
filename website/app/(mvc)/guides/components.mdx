@@ -1,9 +1,9 @@
 ---
 title: Components
-description: Smart, reusable components that own their behavior and rendering
+description: A class that holds state and renders itself
 ---
 
-Function components work best dumb - take data, render UI, done. `Component` is for when the thing you're building *is* a component. It's a persistent class instance that doubles as a React component: state, methods, lifecycle, context, suspense, and error handling in one extensible class, instead of a complicated arrangement of hooks wired together for a single purpose.
+A `Component` is a class instance that renders itself. State, methods, lifecycle, context, Suspense and error handling are in one class, and other classes can extend it.
 
 ```tsx
 import { Component } from '@expressive/mvc';
@@ -23,24 +23,22 @@ class Counter extends Component {
 <Counter />;
 ```
 
-Properties read via `this` in `render()` are tracked. When one changes, the component refreshes - no hooks required, or even used. [Try it live](/examples/essentials/counter).
+Properties read via `this` in `render()` are tracked. When one changes, the component renders again. [Try it live](/examples/essentials/counter).
 
 ## When to reach for Component
 
-Use **`Component`** when state is intrinsic to display logic. Form inputs, media players, data grids, app and route entrypoints - things where behavior and rendering move together. A hook-heavy route shell or tab panel doesn't need to become `FooState` plus `FooView`; when the rendered thing owns the behavior, make the rendered thing the class.
+Use a **`Component`** when the state belongs to one view: a form input, a media player, a data grid, a page. It does not need splitting into `FooState` and `FooView`.
 
-Use a **`Model`** when you want headless logic separated from rendering - data shared by several views, or a domain object worth testing on its own. Place it with `<Component for>`, or make it a field of the Component that owns it (`page = new Pagination()`); function components below read it with `.get()`. Either way the function components stay dumb, and the classes handle the smarts.
+Use a **`Model`** when you want headless logic separated from rendering - data shared by several views, or a domain object worth testing on its own. Place it with `<Component for>`, or make it a field of the Component that owns it (`page = new Pagination()`); function components below read it with `.get()`.
 
-Usually a Component defines `render()`. Without one, children pass through while the instance still provides context, runs its effects at commit, and places its Suspense and error boundaries - useful for route controls, progressive `Boundary` wrappers, and effect-only ancestors like a focus trap. Don't write `render() { return this.props.children; }` - just omit it.
+Usually a Component defines `render()`. Without one, children pass through, while the instance still provides itself, runs its effects and acts as a boundary. That suits a wrapper that catches errors, or one that traps focus. Don't write `render() { return this.props.children; }` - just omit it.
 
 > **Good to know:** <br/>
-> Don't use Component just because something is contextual. Components carry React-facing properties (`props`, `state`, `setState`...), which makes `.get()` IntelliSense noisier. Headless state should stay in a `Model`.
+> A class does not have to be a `Component` to be found through context. State without a view stays in a `Model`, whose completion list is not mixed with `props`, `fallback` and React's own members.
 
-The real payoff is reusability through inheritance. You build a Component once - lifecycle, reactivity, and error handling baked in - then extend and fill in the blanks.
+## Extending a component
 
-## Custom primitives via inheritance
-
-This is the primary use case: base classes for others to extend.
+A base class can hold the behavior and leave the look to others:
 
 ```tsx
 abstract class Toggle extends Component {
@@ -67,7 +65,7 @@ abstract class Toggle extends Component {
 }
 ```
 
-Now anyone can make a toggle-based component without reimplementing the behavior:
+A subclass fills it in:
 
 ```tsx
 class DarkModeSwitch extends Toggle {
@@ -96,13 +94,13 @@ class Accordion extends Toggle {
 }
 ```
 
-> The base owns the toggle logic and structure; subclasses just say what each state looks like. Both work immediately as `<DarkModeSwitch />` or `<Accordion title="FAQ">...</Accordion>`. This is how teams DRY up UI patterns into organizational primitives - build once, extend everywhere.
+Both are used like any other: `<DarkModeSwitch />`, `<Accordion title="FAQ">...</Accordion>`.
 
 A subclass `render()` replaces the base's like any method override; call `super.render(props)` to wrap it instead.
 
 ## Persistent identity
 
-Component instances survive across renders. `this` is stable - store references, pass it to external objects, hold imperative state (Sets, Maps, WebSocket connections) without losing anything between renders.
+The instance is the same on every render, so it can hold a socket or a `Map`, and code outside can hold on to it.
 
 ```tsx
 class ChatRoom extends Component {
@@ -131,9 +129,9 @@ class ChatRoom extends Component {
 }
 ```
 
-No stale closures, no dependency arrays - just an object with methods. 🏝
+Sockets, timers and listeners belong in an effect declared in `new()`, which first runs once the element commits, client-only. The body of `new()` also runs during a server render, where nothing unmounts to clean it up - see [Server rendering](/mvc/guides/server).
 
-Sockets, timers and listeners belong in an effect declared in `new()`, which first runs once the element commits, client-only. The `new()` body also runs during server render, where its cleanup never does.
+This effect connects once. To reconnect when `url` changes, read it from the effect's argument: `this.get(({ url }) => { … })`.
 
 ## Props
 
@@ -151,10 +149,9 @@ class Greeting extends Component {
 <Greeting name="React" />;
 ```
 
-Props are applied to the instance on every render.
+Props are assigned to the instance each time the parent renders, over anything the instance wrote itself. A prop left off after being passed becomes `undefined`, not the field's initial value. [Unmanaged `_` fields](/mvc/guides/state-classes#unmanaged-properties) work the same way.
 
-> **Good to know:** <br/>
-> Omission clears. A state prop passed on one render then left off the next is reset to `undefined` - props behave declaratively, like real JSX attributes, not like patches that stick around. [Unmanaged `_` fields](/mvc/guides/state-classes#unmanaged-properties) passed as props work the same way.
+To give a starting value and leave the field alone after that, return it from `is`: `<Greeting is={() => ({ name: 'React' })} />`.
 
 ### Extra render props
 
@@ -182,18 +179,18 @@ Every Component accepts these regardless of state fields:
 | ---------- | ----------------------- | ---------------------------------------------------------------------- |
 | `is`       | `(instance: T) => Model.Assign<T> \| void` | Called once with the created instance; a returned object is assigned to it |
 | `ref`      | React ref (object or callback) | Standard ref - receives the instance after mount, `null` on unmount |
-| `fallback` | `ReactNode \| false`    | Shown while suspended or during error recovery; `false` opts out       |
+| `fallback` | `ReactNode \| false`    | Shown while suspended or recovering from an error. Nothing, by default; `false` opts out |
 | `catch`    | `(error, instance) => void \| Promise<void>` | Handles errors from this element's content, in place of the class's `catch()` |
 
 ```tsx
 <Counter is={(c) => console.log('created', c)} fallback={<Loading />} />
 ```
 
-> `is` runs after props apply but **before** the `new()` lifecycle hook - so it can configure state that `new()` then observes. Use `ref` for post-mount imperative access, `is` when you need the instance during construction.
+> `is` runs once, after the first props are assigned and **before** `new()`. `ref` receives the instance after it mounts.
 
 ## Children and context
 
-Component instances are automatically provided to React context. Without an explicit `render()`, children pass through a context provider.
+A Component provides itself to everything it renders. Without a `render()`, that is its children.
 
 ```tsx
 class Layout extends Component {
@@ -213,9 +210,9 @@ function Header() {
 }
 ```
 
-This is why Component is a natural fit for app shells and feature containers - the container _is_ the context. To provide a headless `Model` without writing a subclass, the bare class takes it as `for`: `<Component for={Theme}>` - see [Context](/mvc/guides/context#providing-with-component-for).
+To provide a `Model`, the bare class takes it as `for`: `<Component for={Theme}>` - see [Context](/mvc/guides/context#providing-with-component-for).
 
-It works in both directions. A Component can consume upstream context with the `get` instruction, same as any Model:
+A Component finds what is above it with the `get` instruction:
 
 ```tsx
 class ThemedButton extends Component {
@@ -269,15 +266,15 @@ Key behaviors:
 - Multiple usages of the same subcomponent are independent instances.
 - They accept props like any React component.
 - Reachable through context: `Dashboard.get()` then `<dashboard.Sidebar />`.
-- **Overridable** - subclasses redefine the method, or inject one as an instance field (`Sidebar = CustomSidebar`). That's what makes the Toggle example above work.
+- **Overridable** - a subclass redefines the method, or sets it as a field (`Sidebar = CustomSidebar`), as in the Toggle example above.
 
-Subcomponents are **extension points**, not a general decomposition tool. Ask whether a subclass would reasonably replace or wrap that renderer - `Toggle.Active`, a grid's `Row`, chrome a theme variant swaps. If not, pull the busy section into a plain function component calling `Dashboard.get()` instead; it keeps dependencies local without the override machinery. [See them in action](/examples/component/subcomponents).
+Use one for a part that a subclass may want to replace: `Toggle.Active`, a grid's `Row`. For any other part, a function component that calls `Dashboard.get()` is simpler. [See them in action](/examples/component/subcomponents).
 
 <Playground of="component/subcomponents" />
 
 ## Suspense
 
-Set `fallback` to display a placeholder while children or `render()` are suspended:
+Every Component is a Suspense boundary for its own `render()` and for its children. While one of them waits it shows `fallback`, which is **nothing** unless you set it:
 
 ```tsx
 class DataView extends Component {
@@ -290,13 +287,15 @@ class DataView extends Component {
 }
 ```
 
-The JSX `fallback` prop overrides the class property for that instance. Set `fallback` to `false` (prop or property) to opt out of the component's own boundary entirely - suspension then bubbles to the nearest ancestor.
+The `fallback` prop overrides the field. Set it to `false` to have no boundary, so that the nearest one above shows its fallback instead. A bare `<Component for={X}>` has no boundary unless you pass it a `fallback`.
 
-Opting out only works when the pending value is owned *above* the boundary that catches the suspension. A boundary rebuilds the subtree it retries, so state owned below it is reconstructed on every retry and requests again - a silent infinite retry loop. [See both halves side by side](/examples/component/suspense).
+> **Never set `fallback` to `false` on a Component that owns the value it waits for.** React throws away what is inside the boundary above and builds it again, and the new instance makes a new request. The page never loads, and the requests do not stop. The same happens to a `<Component for={X}>` without a `fallback` whose `X` loads something.
+
+[See both halves side by side](/examples/component/suspense).
 
 ## Error boundaries
 
-Override `catch()` to handle errors thrown by children during render:
+Define `catch()` to handle errors thrown while rendering, by this component or anything in it:
 
 ```tsx
 class SafeView extends Component {
@@ -326,7 +325,7 @@ A `catch` attribute handles errors for one placement, in place of the class's ow
 
 The boundary covers render errors only. A component's own lifecycle and effect failures go to the class-level [`Model.on({ catch })`](/mvc/api/state#error-handling) handler.
 
-Per-feature error handling without nesting `<ErrorBoundary>` wrappers. See the full recovery flow at [component/boundary](/examples/component/boundary).
+See the full recovery at [component/boundary](/examples/component/boundary).
 
 ## Lifecycle
 
@@ -354,9 +353,7 @@ class Timer extends Component {
 }
 ```
 
-> For an instance outside the tree, use `MyComponent.new()`.
-
-Component handles React strict mode correctly - only one instance is created despite double-mounts.
+In React's Strict Mode a development build constructs a Component twice and keeps one. `new()` and its effects run once, on the one that is kept. So keep side effects out of the constructor and field initializers.
 
 ## Rendering an instance
 
@@ -366,13 +363,15 @@ An activated Component instance renders where you place it - useful when another
 const first = Item.new({ label: 'First' });
 const second = Item.new({ label: 'Second' });
 
-<>{first}</>
-<>{[first, second]}</>
+<ul>
+  {first}
+  {[second]}
+</ul>;
 ```
 
 - Each instance is keyed by `key`, defaulting to its unique id. Override the readonly `key` property for an application-defined identity.
-- Placing subscribes and provides context as usual, but the placement doesn't own the instance: unmounting only detaches, and its effects are not held for the placement. The owner destroys it with `instance.set(null)`.
-- One instance may appear beneath separate parents.
+- The place where it renders does not own it. Unmounting leaves it alive, and its effects started when it was created, not when it appeared. Whoever made it destroys it with `instance.set(null)`.
+- One instance may appear in several places.
 
 ## Next
 

@@ -156,6 +156,12 @@ describe("scanApi", () => {
     ]);
   });
 
+  it("will refuse an index by a name that gates nothing", () => {
+    const { problems } = scanApi(project({ "api/a/index.mjs": GATE, "api/b/index.cjs": GATE, "api/c/Index.ts": GATE, "api/d/index.tsx": GATE }));
+
+    expect(problems).toEqual(["a/index.mjs", "b/index.cjs", "c/Index.ts"].map(name => `api/${name}: reads as the folder's gate, but isn't one - name it index.ts or index.js, an ES module.`));
+  });
+
   it("will refuse a name that would break its path", () => {
     const { problems } = scanApi(project({ "api/a%41/index.ts": GATE, "api/b#.ts": GET, "api/c/ok.ts": GET }));
 

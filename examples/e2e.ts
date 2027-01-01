@@ -7,7 +7,7 @@ export const test = base.extend<{ host: Host; open: (path: string) => Promise<vo
     await use(info.project.name as Host);
   },
 
-  open: async ({ page, host }, use) => {
+  open: async ({ page }, use) => {
     const errors: string[] = [];
 
     page.on('pageerror', (error) => errors.push(error.message));
@@ -17,7 +17,7 @@ export const test = base.extend<{ host: Host; open: (path: string) => Promise<vo
     });
 
     await use(async (path) => {
-      await page.goto(`${host == 'dom' ? 'dom.html' : ''}?page=${path}`);
+      await page.goto(`?page=${path}`);
       await page.locator('#root > *').first().waitFor();
     });
 

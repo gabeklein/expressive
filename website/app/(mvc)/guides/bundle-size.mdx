@@ -1,56 +1,46 @@
 ---
 title: Bundle Size
-description: What Expressive costs your bundle, measured per import shape
+description: What Expressive adds to a bundle, measured per import
 ---
 
-Every import-shape figure on this page is measured when the site is built: `.github/scripts/bundle-size.ts` bundles the built packages and gzips the result, so the numbers cannot drift from the code they describe.
+The figures on this page come from the build: a script bundles the packages the way an app would, minifies, gzips, and fills in the number.
 
 ## What it costs
 
-Minified, then gzipped. React is a peer dependency and excluded, as it would already be in your app.
+React is a peer dependency and is not counted. `@expressive/jsx`, which the adapters and the router depend on, is.
 
 | What you import | gzip |
 | --- | --- |
-| `@expressive/mvc` — `Model` only (headless) | <Size of="mvc: Model only" /> |
-| `@expressive/mvc` — every export | <Size of="mvc: everything" /> |
-| `@expressive/react` — `Model` only | <Size of="react: Model only" /> |
-| `@expressive/react` — `Model`, `Component`, instructions | <Size of="react: typical app" /> |
-| `@expressive/react` — the above plus `has` and `map` collections | <Size of="react: with collections" /> |
-| `@expressive/react` — every export | <Size of="react: everything" /> |
-| `@expressive/mvc` + `@expressive/dom` — renderer without style helpers | <Size of="dom: renderer" /> |
-| `@expressive/mvc` + `@expressive/dom` — every export, including styling | <Size of="dom: styling" /> |
-| `@expressive/url` — every export | <Size of="url: everything" /> |
-| `@expressive/react` + `@expressive/url` | <Size of="react + url" /> |
+| `@expressive/mvc`, `Model` only | <Size of="mvc: Model only" /> |
+| `@expressive/mvc`, every export | <Size of="mvc: everything" /> |
+| React adapter, with `Model` only | <Size of="react: Model only" /> |
+| React adapter, with `Model`, `Component`, `get`, `set`, `ref`, `def` | <Size of="react: typical app" /> |
+| React adapter, with `Model`, `Component`, `has`, `map` | <Size of="react: with collections" /> |
+| React adapter and core, every export, styling included | <Size of="react: everything" /> |
+| `@expressive/dom` and core, without style helpers | <Size of="dom: renderer" /> |
+| `@expressive/dom` and core, every export | <Size of="dom: styling" /> |
+| `@expressive/url` and core, every export | <Size of="url: everything" /> |
+| React adapter and `@expressive/url` | <Size of="react + url" /> |
 
-A typical React app lands around **<Size of="react: typical app" />**. There are no runtime dependencies, so that is the whole cost — nothing else arrives behind it.
+Each row is a total that includes the core, so rows do not add up. A typical React app is the fourth.
 
-## Methodology, and why the numbers differ elsewhere
+## Why another tool says something else
 
-Bundle size has no single definition, and the three common ones differ by more than the numbers above:
+- **Not minified.** The published files carry their documentation comments. Gzipped as they are, the packages measure one and a half to two and a half times what they do minified.
+- **Install size.** `@expressive/mvc` unpacks to about 600 kB, most of it type declarations and source maps, which no bundle includes.
 
-- **gzip of an import shape** — what this page reports, and what actually reaches your users.
-- **Unminified and gzipped** — larger, because comments survive; 18-42% of our shipped JavaScript is documentation comments, which minification removes. Reporting this number would overstate the cost roughly twofold.
-- **npm install size** — much larger again (`@expressive/mvc` unpacks to ~600 kB), because the published tarball carries type declarations and source maps. Those never enter a browser bundle.
+## What drops out
 
-If a third-party size service quotes something different from this table, the measurement is probably one of the other two.
+**The core.** Import only `Model` and the rest stays out: <Size of="mvc: Model only" /> against <Size of="mvc: everything" />. It ships one module per source file and declares `sideEffects: false`.
 
-## Tree-shaking
+**`has` and `map`.** An app that imports neither ships neither.
 
-The headless core shakes properly: importing only `Model` costs <Size of="mvc: Model only" /> against <Size of="mvc: everything" /> for everything, so unused instructions genuinely do not ship. It is built unbundled — one module per source file, `sideEffects: false` — and its module-level work only touches classes the same module exports, which is what makes that declaration safe.
+**Styling in dom.** Without the style helpers the renderer is <Size of="dom: renderer" />, with them <Size of="dom: styling" />.
 
-The appearance system is likewise optional: renderer imports measure <Size of="dom: renderer" />; adding `style` and `Style` raises the total to <Size of="dom: styling" />. The renderer retains only the small token protocol needed to accept styles registered elsewhere. Unlike the React rows, these figures include `@expressive/mvc`, which `@expressive/dom` does not re-export and an app therefore imports directly.
+**Not the React adapter.** Importing it costs <Size of="react: Model only" />, whatever you use. It works by changing the core's `Component` as it loads: React has to see a class component, an instance has to be valid JSX, and the class has to join React's context. A bundler cannot remove part of that.
 
-The React adapter has a **floor you cannot shake below: <Size of="react: Model only" />**, reached by importing it at all. That is deliberate and worth being plain about. The adapter works by patching types it does not own, at import time:
-
-- `Component.prototype.$$typeof`, so an instance can be placed directly as JSX
-- `Component.contextType`, wiring the class into React context
-- `isReactComponent`, so React treats it as a class component
-- the host runtime registry, which hands the core its renderer
-
-Cross-package prototype patches cannot be tree-shaken away without breaking the library, so the wiring arrives whole or not at all. Above the floor, shaking resumes normally. `has` and `map` are the clearest case: each declares itself renderable to the core as it loads, exactly as `Component` does, and the adapter adopts every declared class with the same element seam, so the patch that lets a pool or map render as an element travels with the collection module itself - an app that imports `has` pays for it (<Size of="react: with collections" minus="react: typical app" /> together with `map`), an app that never does ships neither. `pending` and the rest of the core drop out the same way.
-
-The practical consequence: Expressive rewards using more of what you have already paid for, and is a poor fit for shipping one tiny piece of it into an otherwise dependency-free bundle.
+So Expressive is a poor choice for one small widget in a page that has no other use for it. The cost is paid once, and each class after that adds only its own code.
 
 ## How growth is caught
 
-Each import shape is measured separately rather than as one total — the point is to notice when the adapter floor grows, or when a formerly shakeable export stops shaking, neither of which a total would reveal. Every pull request measures each shape against its base branch and lists the difference in its checks. A shape that grows more than 5% in one change fails the check: ordinary feature growth stays well under that, while lost tree-shaking does not. The check is advisory — intended growth is explained in the pull request and merged.
+Every pull request measures each row against its base branch. A row that grows more than 5% in one change fails the check, which is usually a sign that something stopped dropping out. Intended growth is explained in the pull request and merged.

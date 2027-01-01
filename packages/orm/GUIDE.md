@@ -99,7 +99,7 @@ Every helper has `.and(...presets)`: a helper with the same signature and those 
 
 Other members of an entity - methods, child models, a form - are behaviour, not columns. The types count a property as a column when its value is a primitive, a `Date`, a related entity, or a `Field.Object` such as `json` returns, so `insert`, `new`, query rows and `Query` tables leave the rest out. A custom helper storing an object declares its value as `Field.Object<T>` to be counted.
 
-The table is the class name in snake case; `static table` overrides it. Bind classes as an object - `SQLiteConnection.new({ User, Post })` - and a class without `table` takes its key instead, in snake case. Keys survive minification where class names don't, so a bundled app keeps its tables.
+The table is the class name in snake case; `static table` overrides it. Bind classes as an object - `SQLiteConnection.new({ User, Post })` - and a class without `table` takes its key instead, in snake case. Keys survive bundling where class names may not: a minifier renames every class, and a bundler adds `$1` to one whose name is taken, a number the next build can change. Two classes of one connection whose keys or names come to one table, such as `Ta` and `ta`, throw; to share a table on purpose, set `static table`. A class whose name ends in `$` and a number, or with no name, throws without `static table` or a key; a name ending in a plain number, as esbuild and Bun write it, can't be told from your own. `@expressive/dev` and `@expressive/rpc` keep class names in the server they build, minified or not; a server bundled by anything else needs its own setting for that, or keys. On SQLite and Postgres, `sync` refuses a table while one of its name with `$1` or the like exists that no bound class uses, as it may hold its rows.
 
 A subclass that declares no fields of its own is a view on its parent's table - it adds behaviour, not columns. Its instances read and write the parent's rows, `get(id)` builds one without a query when the row is loaded or loading through the parent or another of its views, and a write or delete through either reaches both.
 
@@ -272,8 +272,10 @@ afterEach(() => db.clear());
 A second argument keeps the same arrays and query engine, and saves them - for casual and local-first apps:
 
 ```ts
-const db = Memory.new([Note], "notes.json");
+const db = Memory.new({ Note }, "notes.json");
 ```
+
+Bind each class by key, or give it `static table`. One bound otherwise throws - in an array on creation, one that joins or is assigned on first use: a minified page renames its classes, and the next build would look for the rows under another name.
 
 On Bun, Node 20.16+ or 22.3+, and Deno, the string is a JSON file, written as `path.tmp` and renamed over, so a crashed process never leaves a half-written file; the directory must exist. It keeps `Date`; other values round-trip as JSON, and a `BigInt` fails the save. In a browser it names an IndexedDB database, one record per table, given up when another connection deletes or upgrades it. The connection loads on creation and every statement waits for it. Writes mark their table; changed tables save together a macrotask later, one save at a time, ids continuing where they left off - a write just before the page or process exits is lost unless `close()` is awaited. Where `transaction` runs, it saves once it commits, and a rollback saves nothing. A failed save logs to `console.error` and retries with the next write; `close()` waits for an open transaction and the last save, and throws if that save failed. If loading fails, every statement rejects with its error, and `close()` still closes.
 
@@ -483,7 +485,7 @@ await User.query({ admin: true }, 20, first[19]); // the 20 after that row
 
 `query` takes `where`'s filter and order and gives plain rows: decoded values by property, a relation as its id, frozen. Nothing joins the identity map - it is the read for a response, an export, or more rows than are worth holding as entities. With a filter it needs only the driver's `select`, so it runs on any connection, a forwarding one included.
 
-`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short.
+`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later - one made in a transaction only until that ends. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short.
 
 A query can be narrowed, without selecting:
 
@@ -830,9 +832,11 @@ const ann = await db.transaction(async () => {
 });
 ```
 
-`transaction(fn)` runs `fn` in one database transaction: it commits when `fn` resolves, to its result, and rolls back when it throws, rethrowing. Statements inside - statics, `Query`, instance writes, and effects they trigger - join it without a handle. A nested `transaction` joins the open one, so a nested failure is undone only if it reaches the outer `fn`; caught, its writes commit with the rest. Instances change as writes land; a rollback restores what they changed, destroys entities created inside, and keeps entities deleted inside, which a commit then destroys. Values read into an instance inside a rolled-back transaction stay.
+`transaction(fn)` runs `fn` in one database transaction: it commits when `fn` resolves, to its result, and rolls back when it throws, rethrowing. Statements inside - statics, `Query`, instance writes, and effects they trigger - join it without a handle. A nested `transaction` joins the open one, so a nested failure is undone only if it reaches the outer `fn`; caught, its writes commit with the rest. Around a request `@expressive/rpc` or `/dev` answers, a throw in a gate, route or call reaches `fn` as the error reply: the transaction rolls back and still resolves, so the reply is sent. A statement begun in it after that throws - write what should be kept, such as a log of the failure, outside it, and await or catch a query in cleanup (`set(null, ...)`, a stream's `cancel`), as one nobody awaits is at best logged. A thrown `Redirect` is no failure, and a returned error status is deliberate: both commit. Instances change as writes land; a rollback restores what they changed, destroys entities created inside, and keeps entities deleted inside, which a commit then destroys. Values read into an instance inside a rolled-back transaction stay.
 
-On SQLite, PGlite and `Memory`, other statements on the connection wait until it ends, and transactions run one at a time. `pg` runs each on its own client from the pool, side by side. On `Memory` a rollback restores every table and the next id, and subscribers hear of changes once it commits. It needs `AsyncLocalStorage` from `process.getBuiltinModule` - Bun, Node 20.16+ or 22.3+, Deno, and edge runtimes with Node's `async_hooks` - and throws where that is missing, such as React Native, or PGlite or `Memory` in a browser. An [`Engine`](#sqlite-hosts) without interactive transactions refuses `transaction`.
+On SQLite, PGlite and `Memory`, other statements on the connection wait until it ends, and transactions run one at a time. So a statement begun just before a transaction and awaited inside it hangs, each waiting on the other: `const total = User.count()`, then `await total` in `fn`. Await it first, or begin it inside. A `Query` or `where()` begins only as it is awaited, so it joins. `pg` runs each on its own client from the pool, side by side. On `Memory` a rollback restores every table and the next id, and subscribers hear of changes once it commits. It needs `AsyncLocalStorage` from `process.getBuiltinModule` - Bun, Node 20.16+ or 22.3+, Deno, and edge runtimes with Node's `async_hooks` - and throws where that is missing, such as React Native, or PGlite or `Memory` in a browser. An [`Engine`](#sqlite-hosts) without interactive transactions refuses `transaction`.
+
+A statement begun in a transaction once `fn` has settled throws, as it would run outside the transaction, past any row security set in it. So does one called inside without `await` and not yet sent by then. Where nobody awaits it, a server `@expressive/dev` or `/web` builds for Node or runs in development logs it with its class; any other Node or Bun process ends on the unhandled rejection. Await everything inside `fn`. Work meant to outlive the transaction, such as a background task, starts outside it. A timer, queue or worker first started inside belongs to it, so its later statements throw too - start one at module level. [Streams](#sessions) `fn` resolves to are read in the transaction, and a query in one throws once it ended.
 
 ## Sessions
 
@@ -847,7 +851,11 @@ A connection keeps one identity map for the process: `get(id)` returns an entity
 `db.session(fn, client)` also runs every statement inside on `client`, the driver's own handle, a transaction included: statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside, and the handle a connection was built on counts as one. A driver that takes no client, like `Memory`, ignores it and runs transactions one at a time. The connection never closes a session's client. Like transactions, sessions need `AsyncLocalStorage` from `process.getBuiltinModule`.
 
 - A nested session starts a fresh identity map and keeps the outer client unless given one. Its writes don't reach the outer map: an entity it deletes or changes stays as the outer session loaded it, until the outer one reads it again with `where` or `query`.
-- Work started inside that outlives `fn` - a promise not awaited, `ctx.waitUntil` - still runs in the session, on its map and client. End the client only once that work settles.
+- A session given a client ends as `fn` settles. A statement begun in it after that throws, since the client may be serving someone else by then - await everything inside `fn`, keep `fn` open until handed-over work settles as below, or run that work in a session of its own. Where nobody awaits it, a server `@expressive/dev` or `/web` builds for Node or runs in development logs it with its class; any other Node or Bun process ends on the unhandled rejection. A transaction still open rolls back, before `session` resolves. A statement already sent finishes, but closing the client under it rejects it with its outcome unknown. Without a client, that work keeps the session's map.
+- A stream is pulled by whoever reads it, usually the runtime, after `fn` has returned it. One that the `fn` of a transaction, or of a session given a client, resolves to - a `ReadableStream`, an async generator, or a `Response` with a stream as its body - is read in that transaction or session, so a query in it throws rather than run on the connection's own handle. Query before building the stream, or keep the session open until it ends. An `@expressive/web`, `/dev` or `/rpc` app reads a gate's or route's reply in the transaction or session around it too.
+- Nothing else that leaves a transaction or session is caught: a stream assigned to an outer variable, one inside another object, or a handler of Bun's `HTMLRewriter`, which Bun runs in neither. A query in those may run on the connection's own handle, past the client and any row security set on it or in the transaction.
+- A `Response` read in a transaction or session is sent in chunks, without the `Content-Length` a runtime adds for a body it knows, such as text, a file or a `FixedLengthStream`. One you set is kept, though Workers drops it. Files from an app's `assets`, and a `fetch`ed `Response` returned as is, pass through untouched - send other large downloads outside the session.
+- A timer, queue or worker first started inside a session belongs to it, so its later statements throw. Start one at module level, not lazily in a request (`queue ??= start()`).
 - A transaction belongs to the client it opened on. A nested session with another client, inside it, runs on that client and outside the transaction.
 - Awaiting the connection inside a session on a client other than its own rejects rather than run `sync`, which belongs to the connection's own handle - await it outside any session, or sync the schema from a deploy step. Awaiting it unsynced inside a transaction on its handle rejects too, from any session - a rollback would undo the schema, and a sync already running waits for that transaction. A promise of the connection taken outside the transaction and awaited inside it can't be caught, and hangs: await the connection before opening a transaction on its handle.
 - `close()` destroys the entities of the process-wide map only; those loaded in a session stay, unbound.
@@ -859,26 +867,52 @@ import pg from 'pg';
 
 const db = PGConnection.new(types, "postgres://localhost/app");
 
-async function respond(request: Request, defer: (task: Promise<unknown>) => void){
+function respond(request: Request, defer: (task: Promise<unknown>) => void){
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
   const background: Promise<unknown>[] = [];
 
-  await client.connect();
+  return new Promise<Response>((resolve, reject) => {
+    const session = db.session(async () => {
+      try {
+        await client.connect();
+        resolve(await handle(request, task => background.push(Promise.allSettled([task]))));
+      }
+      catch (error) {
+        reject(error);
+      }
 
-  const response = db.session(() => handle(request, task => background.push(task)), client);
+      while (background.length)
+        await background.pop();
+    }, client);
 
-  defer(
-    response
-      .catch(() => {})
-      .then(() => Promise.allSettled(background))
-      .then(() => client.end())
-  );
-
-  return response;
+    defer(session.catch(reject).finally(() => client.end()));
+  });
 }
 ```
 
-Work the request starts in the background still runs in the session, on its client - so end the client only once that work settles. Here `handle` hands it over, and `defer` is however the runtime keeps work alive past the response; anything started after the response, and not handed over, may find the client ended. Statements on one `Client` queue, one at a time, as `pg` requires; a `Pool` - `pg`'s or any with its `totalCount` and `idleCount` - runs them side by side.
+The response goes out as soon as `handle` returns it, while the session stays open for the work `handle` handed over - a log written after the reply, say - and the client ends once that settles. `defer` is however the runtime keeps work alive past the response. Work not handed over throws at its next statement. A body that queries as it streams needs more, as above: the runtime reads it outside the session. A handed-over task that fails is dropped: catch it inside to report it. In an `@expressive/web` or `/dev` app, `settle` on `handle` does all of this: `db.session(() => settle(next()), client)`.
+
+Work the request need not wait for, nor hold its client open for, opens its own session on its own client. The session it starts in can end first:
+
+```ts
+async function report(id: number){
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+
+  try {
+    await client.connect();
+    await db.session(() => summarize(id), client);
+  }
+  finally {
+    await client.end();
+  }
+}
+
+report(id).catch(console.error);
+```
+
+It is not durable: a process which stops drops it. Give it to a queue of jobs where it must run.
+
+Statements on one `Client` queue, one at a time, as `pg` requires; a `Pool` - `pg`'s or any with its `totalCount` and `idleCount` - runs them side by side.
 
 Statements outside a session use the connection's own pool, which opens a socket only when one runs - awaiting the connection runs `sync` there, so where each request brings its own client, leave it unawaited and sync the schema from a deploy step. Inside a session with a client, `sync` and awaiting the connection reject. A `PGlite` given to `PGLiteConnection` counts as a client, so statements outside a session wait out a session's transaction on it.
 

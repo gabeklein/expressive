@@ -4,7 +4,7 @@ class Profile extends Model {
   first = 'Ada';
   last = 'Lovelace';
 
-  // factory with Suspense if async
+  // loaded once; suspends its readers until ready
   user = set(async () => fetchUser());
 
   // guard or side-effect whenever assigned
@@ -23,8 +23,8 @@ class Profile extends Model {
   // a single DOM node or mutable imperative value
   dialog = ref<HTMLDialogElement>();
 
-  // a ref proxy for form fields (inputs.first, inputs.last)
-  inputs = ref(this);
+  // a handle per field (fields.first.current reads or assigns first)
+  fields = ref(this);
 
   // an owned reactive collection you mutate in place
   todos = has<string>();

@@ -182,6 +182,7 @@ export const addressOf = ({ pattern, module }: Located): string[] => (module ? [
 
 const labelOf = ({ pattern, file }: Located) => [...pattern, basename(file)].join("/");
 
+export const notGate = (file: string) => `${file}: its default is its folder's gate, and loaded as neither a function nor a Model class.`;
 
 export interface Layer<G> {
   gate?: G;
@@ -308,6 +309,7 @@ export class Calls extends Manifest {
       ...(remotes.length ? [`const held = serverFor({ ${remotes.join(", ")} });`] : []),
       `const errors = { ${errors.flatMap(exposed => exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`)).join(", ")} };`,
       "",
+      ...gates.map(gate => `if (typeof ${alias(gate.file)}.default != "function") throw new TypeError(${json(notGate(labelOf(gate)))});`),
       `const api = ${render(layout, "")};`,
       "",
       `export const handle = handler(api, { errors, signatures: ${json(this.signatures())}${base ? `, base: ${json(base)}` : ""} });`,

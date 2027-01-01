@@ -45,8 +45,13 @@ class Menu extends NavLinks {
     return <nav className="menu">{props.children}</nav>;
   }
 
-  Item(props: { path: string; label?: string }) {
-    return <Tab to={props.path}>{props.label}</Tab>;
+  Item(props: { path: string; label?: string; children?: Component.Node }) {
+    return (
+      <>
+        <Tab to={props.path}>{props.label}</Tab>
+        {props.children}
+      </>
+    );
   }
 
   Group(props: { label?: string; children?: Component.Node }) {

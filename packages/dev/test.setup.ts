@@ -4,6 +4,10 @@ import { Context } from "@expressive/mvc";
 import { BrowserRouter } from "@expressive/url";
 import { afterEach, beforeEach } from "vitest";
 
+// Servers under test load mvc from source, a copy for each beside this process's own - kept off the list
+// by which rpc refuses a gate. A test of that refusal sets a list of its own.
+Object.assign(globalThis, { [Symbol.for("@expressive/mvc")]: Object.assign([], { push: () => 0 }) });
+
 // Imported up front, not inside mount(): a cold load of the dom and router sources under
 // coverage can outlast the first test's timeout when every package runs at once.
 

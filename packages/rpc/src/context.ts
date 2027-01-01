@@ -3,7 +3,7 @@ import { Context, Model } from "@expressive/mvc";
 import { resolver } from "@expressive/mvc/host";
 
 import { bodyOf, capped, originOf, parsed } from "./body";
-import { refusal, toReply, withHeaders, type Source } from "./reply";
+import { refusal, RULED, toReply, undo, withHeaders, type Source } from "./reply";
 
 interface Layer {
   context: Context;
@@ -118,6 +118,22 @@ function drop(entry: Entry) {
 
 const isSeat = (guard: Seat | Gate): guard is Seat => guard.prototype instanceof Model;
 
+const isClass = (guard: Function) => /^class\b/.test(Function.prototype.toString.call(guard));
+
+/** Every copy of `@expressive/mvc` that has made a Model, each listing its own. */
+const COPIES = Symbol.for("@expressive/mvc");
+
+/** The `Model` this copy of rpc builds on - what its Vite plugin takes off that list once a reload replaces it. */
+const OWN = Symbol.for("@expressive/rpc.model");
+
+const ONE = "Install one version, as a peer dependency of any package that uses it: `npm ls @expressive/mvc` shows each.";
+
+/** Throws where another copy of mvc has made a Model - a gate or route may leave its check to one, which nothing here waits on or hears fail. */
+function single() {
+  if ((globalThis as { [COPIES]?: unknown[] })[COPIES]?.some(copy => copy !== Model))
+    throw new Error(`Refused, as more than one copy of @expressive/mvc is loaded, and rpc can't wait on a check left to another copy's Model. ${ONE}`);
+}
+
 async function settle(model: Model) {
   try {
     await model.set();
@@ -126,13 +142,15 @@ async function settle(model: Model) {
   }
 }
 
-async function settleAll(built: Model[]) {
+async function settleAll(built: Model[], gated: boolean) {
   for (let done = 0; done < built.length; ) {
     const batch = built.slice(done);
 
     done = built.length;
     await Promise.all(batch.map(settle));
   }
+
+  if (gated) single();
 }
 
 function ungate(layer: Layer, built: Model[]) {
@@ -153,7 +171,26 @@ function open(request: Request): Exchange {
   if (signal.aborted) leave();
   else signal.addEventListener("abort", leave, { once: true });
 
-  return { origin, request: bodyOf(origin), ctx: ctxOf(origin), root: newLayer(), done: [], open: 0, left, leave };
+  const exchange: Exchange = { origin, request: bodyOf(origin), ctx: ctxOf(origin), root: newLayer(), done: [], open: 0, left, leave };
+  const { waitUntil } = exchange.ctx;
+
+  exchange.ctx.waitUntil = task => {
+    if (typeof task?.then != "function")
+      throw new TypeError("Background work is a promise already started - call the function, and pass what it returns.");
+
+    const work = Promise.resolve(task);
+
+    if (exchange.open) {
+      const end = () => close(exchange);
+
+      exchange.open++;
+      work.then(end, end);
+    }
+
+    waitUntil(work);
+  };
+
+  return exchange;
 }
 
 function close(exchange: Exchange) {
@@ -204,6 +241,8 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
       const guard = seats[i];
 
       if (guard && !isSeat(guard)) {
+        if (isClass(guard)) throw new TypeError(`The gate ${guard.name} is a class that doesn't extend this server's Model. Where it extends one, that is from another copy of @expressive/mvc. ${ONE}`);
+
         frame.layer = enter(frame.layer, steps[i]);
         gate = { at: i + 1, fn: guard };
         break;
@@ -211,6 +250,7 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
 
       frame.layer = enter(frame.layer, steps[i], guard);
       await frame.layer.seat?.ready;
+      if (guard) single();
     }
 
     if (!gate) return join(await run());
@@ -234,12 +274,14 @@ function described(value: unknown) {
   return `an instance of ${value.constructor?.name || "Object"}`;
 }
 
-const TRACKED = new WeakSet<ReadableStream>();
+/** Each body still being sent - with what to run once it ends, where it may read the one below as it goes. */
+const TRACKED = new WeakMap<ReadableStream, (() => void)[] | undefined>();
 
 function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => Promise<T>) | undefined, params: Record<string, string>, fail: (error: unknown) => T | Promise<T>, gate?: string): Promise<T> {
   const { exchange } = parent;
   const layer = newLayer(parent.layer);
   const built: Model[] = [];
+  const capture = below && gate === undefined ? undefined : built;
   const lower: Frame = { exchange, layer, params: parent.params };
   let resolve!: (reply: T) => void;
   let reject!: (error: unknown) => void;
@@ -260,7 +302,9 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 
     const cancel = () => void body.cancel().catch(noop);
 
-    if (sent && TRACKED.has(sent)) exchange.done.push(cancel);
+    const after = sent && TRACKED.get(sent);
+
+    if (after) after.push(cancel);
     else cancel();
   };
 
@@ -285,7 +329,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
     headers: new Headers(),
     early: [],
     decided: false,
-    ready: () => settleAll(built),
+    ready: () => settleAll(built, !!capture),
     refuse(error) {
       return (refusing ??= (async () => {
         try {
@@ -332,7 +376,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
     },
   };
 
-  const frame: Frame = { exchange, layer, stage: st, capture: below && gate === undefined ? undefined : built };
+  const frame: Frame = { exchange, layer, stage: st, capture };
 
   const answer = async (result: unknown, handler = true): Promise<void> => {
     if (st.sending) {
@@ -340,7 +384,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
       await refusing;
     }
 
-    if (result instanceof Response) return st.decide(result);
+    if (result instanceof Response) return st.decide(sending(result, frame));
     if (st.decided) return;
 
     if (typeof result == "function") {
@@ -359,6 +403,8 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 
   st.after = (async () => {
     try {
+      if (capture) single();
+
       const result = await store.run(frame, run);
 
       if (st.decided) {
@@ -398,18 +444,47 @@ export function pass<T>(run: () => T): Promise<Awaited<T> | undefined> {
   return stage(frame(), run, async () => undefined, {}, rethrow) as Promise<Awaited<T> | undefined>;
 }
 
+/** How to read a body in the database session open here, where it holds a client - set by `@expressive/orm` as it opens its first. */
+const SESSION = Symbol.for("@expressive/orm.session");
+
+/**
+ * `reply` - in a database session with a client, a body of the app's own read in that session, and in this scope.
+ *
+ * Left as it is where the session has no need to read it, as with a fetched one.
+ */
+function sending(reply: Response, frame: Frame): Response {
+  const read = (globalThis as { [SESSION]?: () => ((reply: Response) => Source | undefined) | undefined })[SESSION]?.();
+
+  if (!read || RULED.has(reply) || !reply.body || TRACKED.has(reply.body)) return reply;
+
+  const source = read(reply);
+
+  if (!source) return reply;
+
+  const stream = track(source, frame);
+
+  TRACKED.set(stream, undefined);
+  return new Response(stream, reply);
+}
+
 function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
   const { exchange } = frame;
   const encoder = new TextEncoder();
+  const within = AsyncLocalStorage.snapshot();
   let cancelled = false;
-  const end = () => close(exchange);
+  const after: (() => void)[] = [];
+  const end = () => {
+    TRACKED.delete(stream);
+    after.forEach(run => run());
+    within(() => close(exchange));
+  };
 
   exchange.open++;
 
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
-        const { done, value } = await store.run(frame, () => source.next());
+        const { done, value } = await within(() => store.run(frame, () => source.next()));
 
         if (cancelled) return;
 
@@ -419,6 +494,7 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
         } else controller.enqueue(typeof value == "string" ? encoder.encode(value) : value);
       } catch (error) {
         if (cancelled) return;
+        within(() => undo(error));
         end();
         console.error(error);
         controller.error(error);
@@ -428,14 +504,14 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
       cancelled = true;
 
       try {
-        await store.run(frame, () => source.stop(reason));
+        await within(() => store.run(frame, () => source.stop(reason)));
       } finally {
         end();
       }
     },
   }, { highWaterMark: 0 });
 
-  TRACKED.add(stream);
+  TRACKED.set(stream, after);
   return stream;
 }
 
@@ -487,6 +563,7 @@ function watch() {
 /** Route server `get()` through the call's layer. */
 export function install() {
   installed = true;
+  Object.assign(globalThis, { [OWN]: Model });
   watch();
 
   const previous = resolver((Type, compute) => {
@@ -607,7 +684,7 @@ async function sendFrom(args: unknown[]): Promise<void> {
   decided();
 
   try {
-    stage.decide(toReply(args, source => track(source, current)));
+    stage.decide(sending(toReply(args, source => track(source, current)), current));
   } catch (error) {
     stage.refuse(error);
     throw error;
@@ -661,13 +738,27 @@ export class Current extends Model {
   /**
    * The host's execution context, with stand-ins where it lacks a member.
    *
-   * The stand-in `waitUntil` runs the promise and logs a throw, `passThroughOnException` does nothing, `props` is `{}`.
+   * `waitUntil` is `background`. Its stand-in logs a rejection, `passThroughOnException`'s does nothing, `props` is `{}`.
    */
   get ctx(): ExecutionCtx {
     return frame().exchange.ctx;
   }
   set ctx(_: ExecutionCtx) {
     readOnly();
+  }
+
+  /**
+   * Keep the request's scope, and the host, open until `task` settles - work the reply doesn't wait for.
+   *
+   * Takes a promise already started, not a function. A rejection is logged, by the host where it has a `waitUntil`.
+   * Works in calls, gates and routes. A database session stays open for it where `handle` uses `settle`.
+   * Not durable: a host that stops drops it. A task that never settles holds the scope, and that session, for good.
+   *
+   * @example
+   * Current.get().background(notify());
+   */
+  background(task: Promise<unknown>): void {
+    frame().exchange.ctx.waitUntil(task);
   }
 
   /**

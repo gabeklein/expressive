@@ -1,5 +1,61 @@
 # @expressive/rpc
 
+## 0.8.1
+
+### Patch Changes
+
+- [#1155](https://github.com/gabeklein/expressive/pull/1155) [`07ceb7d`](https://github.com/gabeklein/expressive/commit/07ceb7d3d241f70563a495d4a7b1000e7a25d938) `db.transaction(() => next())` in `handle` or a gate rolls back when a gate, route or call below throws. Its writes were committed before, as the throw reached the transaction as an error reply. The client gets the same reply as before. A query in the transaction after that throws. A thrown `Redirect` still commits, and so does a returned `Response`, whatever its status.
+
+## 0.8.0
+
+### Minor Changes
+
+- [#1138](https://github.com/gabeklein/expressive/pull/1138) [`bef6b9b`](https://github.com/gabeklein/expressive/commit/bef6b9b79864ecce9599ca926c51e1ee167c774a) A server build keeps class names, whichever minifier it uses, so an entity's table no longer changes with the bundle. The bundler renamed a class whose name was taken, by another class or by a global any file uses: one `new Event("x")` moved `class Event` from table `event` to a new, empty `event$1`.
+
+  **Before upgrading a deployed app**, look in its database for tables with a `$` in the name, or short random names if you minify the server. The new build goes back to the plain name, so rows in those tables must be moved:
+
+  - Stop writes, and back the database up.
+  - If there is no plain table, or it is empty and nothing refers to it, drop it and rename the other: `ALTER TABLE "event$1" RENAME TO "event"`. Foreign keys to the renamed table follow it.
+  - If both hold rows, keep the one that other tables' foreign keys refer to, and copy the other's rows into it by column. An id found in both is two different rows: give one a new id, and change what refers to it. Then drop the emptied table, and rename the kept one if it isn't the plain one. On Postgres, set an incrementing id's sequence past the highest id.
+
+  Vite's own minifier is now used for the server when `build.minify` is `"esbuild"` or `"terser"`, as those rename classes. The client keeps your choice.
+
+- [#1131](https://github.com/gabeklein/expressive/pull/1131) [`ec1e5bb`](https://github.com/gabeklein/expressive/commit/ec1e5bb24919ad1aa0124d51bdacd8e9f9de6d75) `Current.get().background(task)` keeps the request's scope and the host open until a promise already started settles, in calls, gates and routes. `ctx.waitUntil` now keeps the scope open too; before, only the host.
+
+- [#1125](https://github.com/gabeklein/expressive/pull/1125) [`97faf25`](https://github.com/gabeklein/expressive/commit/97faf25b760b86b02a3c16cc0d5910dc3ab64714) Security: a gate which returns anything but nothing, a `Response` or a fetch handler refuses the request, with a logged 500 naming its module or the path it guards. `return false` let it in, silently.
+
+  Throw to refuse. Return nothing to pass: `() => void Session.new()`, or `() => { Session.new(); }`, not `() => Session.new()`. `route()` in `@expressive/rpc/http` reports others as a type error.
+
+- [#1139](https://github.com/gabeklein/expressive/pull/1139) [`36b08dc`](https://github.com/gabeklein/expressive/commit/36b08dcaf23cc9fbae665474dffcd51056d70d68) A stream that leaves a database session given a client no longer queries on the connection's own handle, past that client and any row security set on it.
+
+  - A `Response` a gate, route or fetch handler builds has its body read in the session open around it, as a returned stream already was. A query in it runs on the session's client, or throws once the session has ended, which breaks off the reply.
+  - `db.session(fn, client)` reads a `ReadableStream`, async generator or streaming `Response` that `fn` resolves to in that session, so a query in it throws. **Breaking:** one that queried after `fn` returned it must query first, or keep `fn` open until it ends - `settle(next())` in an app's `handle` does.
+
+  Not caught: a stream that leaves through an outer variable, inside another object, or from `db.transaction` outside such a session - and a handler of Bun's `HTMLRewriter`, which Bun runs in no session.
+
+  Such a `Response` is a new one, sent in chunks, without the `Content-Length` a runtime adds for a body it knows; one you set is kept, except on Workers. Replies outside a session given a client, `fetch`ed ones returned as they are, and files from `assets` are untouched.
+
+  In a session given a client, and under `settle` there, bytes are read in larger chunks where the runtime allows, up to 256 KB on Node and Workers. Workers gave 4 KB, which made large replies slow.
+
+  A gate that answers with a stream in place of one from below also releases its request's scope now.
+
+- [#1066](https://github.com/gabeklein/expressive/pull/1066) [`8ff573c`](https://github.com/gabeklein/expressive/commit/8ff573c0d029292b3be760bdba0312f02874dd0b) A class exported to the client is recognized when its base comes through a path alias, a re-export or `export *` in your own modules and linked workspace packages. Such a class exported from a server module is served now, by its own rules and its folder's gates. Before, a base behind an alias was taken for an Error, so an entity extending it built and typechecked but had no `where` or `one` on the page, and one behind a re-export was refused. A base behind an alias that is not a class, or not an Error or remote class, now fails the build as one behind a relative path does.
+
+  In dev, editing the file that declares a base scans the server module again.
+
+### Patch Changes
+
+- [#1131](https://github.com/gabeklein/expressive/pull/1131) [`ec1e5bb`](https://github.com/gabeklein/expressive/commit/ec1e5bb24919ad1aa0124d51bdacd8e9f9de6d75) A client which leaves mid-reply aborts the request and cancels its stream on Bun too, for a request without a body. Bun reports it on the connection, not the response; for a request whose body was read it reports nothing.
+
+- [#1104](https://github.com/gabeklein/expressive/pull/1104) [`0e73d23`](https://github.com/gabeklein/expressive/commit/0e73d230d5cc6d4ace3b9c4dd0501e8a97a04ef5) A request the host wraps in a `Proxy` is answered. Some frameworks pass route handlers one. Before, every call on one replied 500, `Cannot read private member #state`. Its URL, method, headers, body, `redirect` and `signal` carry over.
+
+- [#1130](https://github.com/gabeklein/expressive/pull/1130) [`7d705ef`](https://github.com/gabeklein/expressive/commit/7d705efbce8265c85a041faa71111c2dd39fb914) A streamed reply reads its source in the async context it was sent in, such as the database session its request runs in.
+
+  Before, a query made while streaming ran outside `db.session(() => next(), client)`: on the connection's own handle, past any row security set on the request's client. A stream inside a `Response` the app builds itself may still be read outside it.
+
+- Updated dependencies [[`6665fc1`](https://github.com/gabeklein/expressive/commit/6665fc1dec72399307bb525b2c41c1b666ff4ce6), [`f8b9eb3`](https://github.com/gabeklein/expressive/commit/f8b9eb32226a0856019abe36bf3c94d786dada11), [`cae7507`](https://github.com/gabeklein/expressive/commit/cae7507e5410c660a7ec0ba62dd6ce59931055d1), [`63d315a`](https://github.com/gabeklein/expressive/commit/63d315ab70fe86b34717971b260a8c8ff8aa7277), [`aaef3bf`](https://github.com/gabeklein/expressive/commit/aaef3bf2c181af5bae71f63f8f61395c0b1a5bab), [`837b025`](https://github.com/gabeklein/expressive/commit/837b025ca9ce97867666f9f40ccf87a994a95588), [`a5ece0e`](https://github.com/gabeklein/expressive/commit/a5ece0e1c062fc30384043c2337b301e860e6a1c), [`f443126`](https://github.com/gabeklein/expressive/commit/f443126571924f204fe1d67d8097108ca16317a7), [`865511f`](https://github.com/gabeklein/expressive/commit/865511ff006e7a43523e426d581fa6f3f937ee8b), [`755e2cf`](https://github.com/gabeklein/expressive/commit/755e2cf04bee57faa6b2537278b4bf2c603080cf), [`efb0475`](https://github.com/gabeklein/expressive/commit/efb047574cfdb32d51c37f6ddbd6547937e27f33), [`a74392e`](https://github.com/gabeklein/expressive/commit/a74392e213ac7e3bde184ad5f7d86bc0130b6aed)]:
+  - @expressive/mvc@0.102.0
+
 ## 0.7.0
 
 ### Minor Changes

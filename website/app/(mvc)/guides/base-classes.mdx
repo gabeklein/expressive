@@ -3,7 +3,7 @@ title: Base Classes
 description: Write fields with behavior that subclasses can redeclare as plain defaults
 ---
 
-A good base class does the hard part once. Whoever extends it should only have to say what is different:
+A subclass should only have to say what is different:
 
 ```ts
 class Loud extends Player {
@@ -54,9 +54,9 @@ player.volume = -5;
 player.volume; // 0
 ```
 
-By the time a constructor body runs, that class's own fields are in place and its subclass's are not. `def(this)` takes note of which instruction sits on which field, so an override can be recognized later.
+When a constructor body runs, that class's own fields are in place and its subclass's are not. `def(this)` notes which instruction sits on which field, so an override can be recognized later. It must run in a constructor; on an active instance it throws.
 
-A plain value from a subclass does not go through `set`. It takes the place of `value`, and the factory finds it in `state[key]`, which is why `clamped` checks it there.
+A plain value from a subclass does not go through `set`. It takes the place of `value`, and the factory finds it in `state[key]`, which is why `clamped` checks it there. An argument, `Loud.new({ volume: 500 })`, does go through `set`.
 
 It covers inherited instructions as well as your own. If a class further down adds instructions of its own, it calls `def(this)` too.
 

@@ -26,7 +26,6 @@
         "@expressive/mvc": "workspace:*",
         "@expressive/react": "workspace:*",
         "@expressive/steps": "workspace:*",
-        "@expressive/ui": "^0.14.0",
         "@expressive/url": "workspace:*",
       },
       "devDependencies": {
@@ -36,21 +35,20 @@
         "@vitejs/plugin-react": "^5.0.0",
         "react": "^19.2.4",
         "react-dom": "^19.2.4",
-        "shiki": "^4.4.1",
         "typescript": "^5.9.3",
         "vite": "^8.0.0",
       },
     },
     "packages/cli": {
       "name": "@expressive/cli",
-      "version": "0.5.0",
+      "version": "0.5.2",
       "devDependencies": {
         "@expressive/mvc": "workspace:*",
         "@expressive/steps": "workspace:*",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
       },
       "optionalPeers": [
         "@expressive/mvc",
@@ -58,17 +56,17 @@
     },
     "packages/dev": {
       "name": "@expressive/dev",
-      "version": "0.10.0",
+      "version": "0.11.1",
       "bin": {
         "expressive": "dist/cli.js",
       },
       "dependencies": {
-        "@expressive/cli": "^0.5.0",
-        "@expressive/env": "^0.3.0",
-        "@expressive/inspect": "^0.6.11",
-        "@expressive/jsx": "^0.3.0",
-        "@expressive/rpc": "^0.7.0",
-        "@expressive/url": "^0.14.0",
+        "@expressive/cli": "^0.5.2",
+        "@expressive/env": "^0.4.0",
+        "@expressive/inspect": "^0.7.0",
+        "@expressive/jsx": "^0.3.1",
+        "@expressive/rpc": "^0.8.1",
+        "@expressive/url": "^0.15.0",
         "es-module-lexer": "^1.6.0",
         "vite": "^8.3.0",
       },
@@ -80,14 +78,14 @@
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
       },
     },
     "packages/dom": {
       "name": "@expressive/dom",
-      "version": "0.15.0",
+      "version": "0.15.1",
       "dependencies": {
-        "@expressive/jsx": "^0.3.0",
+        "@expressive/jsx": "^0.3.1",
       },
       "devDependencies": {
         "@expressive/mvc": "workspace:^",
@@ -96,7 +94,7 @@
         "vite": "^7.3.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "vite": ">=5",
       },
       "optionalPeers": [
@@ -105,7 +103,7 @@
     },
     "packages/email": {
       "name": "@expressive/email",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "devDependencies": {
         "@expressive/dom": "workspace:*",
         "@expressive/mvc": "workspace:*",
@@ -113,18 +111,18 @@
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/dom": "^0.15.0",
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/dom": "^0.15.1",
+        "@expressive/mvc": "^0.102.0",
       },
     },
     "packages/env": {
       "name": "@expressive/env",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "bin": {
         "expressive": "dist/cli.js",
       },
       "dependencies": {
-        "@expressive/cli": "^0.5.0",
+        "@expressive/cli": "^0.5.1",
       },
       "devDependencies": {
         "@expressive/mvc": "workspace:*",
@@ -133,7 +131,7 @@
         "vite": "^8.0.0",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "vite": "^8.0.0",
       },
       "optionalPeers": [
@@ -142,9 +140,9 @@
     },
     "packages/inspect": {
       "name": "@expressive/inspect",
-      "version": "0.6.11",
+      "version": "0.7.0",
       "dependencies": {
-        "@expressive/jsx": "^0.3.0",
+        "@expressive/jsx": "^0.3.1",
       },
       "devDependencies": {
         "@expressive/mvc": "workspace:*",
@@ -152,7 +150,7 @@
         "vite": "^7.3.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "vite": ">=5",
       },
       "optionalPeers": [
@@ -161,19 +159,19 @@
     },
     "packages/jsx": {
       "name": "@expressive/jsx",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "devDependencies": {
         "@expressive/mvc": "workspace:^",
         "@types/node": "^25.2.0",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
       },
     },
     "packages/mdx": {
       "name": "@expressive/mdx",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
         "@mdx-js/mdx": "^3.1.1",
         "@mdx-js/rollup": "^3.1.1",
@@ -199,14 +197,14 @@
         "vite": "^8.0.0",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
-        "@expressive/web": "^0.1.0",
+        "@expressive/mvc": "^0.102.0",
+        "@expressive/web": "^0.2.0",
         "vite": "^8.0.0",
       },
     },
     "packages/mvc": {
       "name": "@expressive/mvc",
-      "version": "0.101.0",
+      "version": "0.102.0",
       "devDependencies": {
         "@types/node": "^18.19.0",
         "tsdown": "^0.20.1",
@@ -214,22 +212,22 @@
     },
     "packages/orm": {
       "name": "@expressive/orm",
-      "version": "0.31.0",
+      "version": "0.33.0",
       "devDependencies": {
         "@expressive/mvc": "workspace:*",
         "fake-indexeddb": "^6.2.7",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
       },
     },
     "packages/postgres": {
       "name": "@expressive/postgres",
-      "version": "0.19.0",
+      "version": "0.20.1",
       "dependencies": {
-        "@expressive/orm": "^0.31.0",
-        "@expressive/sql": "^0.22.0",
+        "@expressive/orm": "^0.33.0",
+        "@expressive/sql": "^0.23.1",
         "sql-formatter": "^10.7.2",
       },
       "devDependencies": {
@@ -241,7 +239,7 @@
       },
       "peerDependencies": {
         "@electric-sql/pglite": ">=0.2.16",
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "pg": "^8.0.0",
       },
       "optionalPeers": [
@@ -251,12 +249,12 @@
     },
     "packages/react": {
       "name": "@expressive/react",
-      "version": "0.97.0",
+      "version": "0.97.1",
       "dependencies": {
-        "@expressive/jsx": "^0.3.0",
+        "@expressive/jsx": "^0.3.1",
       },
       "devDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "@expressive/url": "workspace:^",
         "@testing-library/preact": "^3.2.3",
         "@testing-library/react": "^16.3.0",
@@ -272,7 +270,7 @@
         "vite": "^7.3.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "preact": "^10.5.0",
         "react": ">=16.14.0 <20.0.0",
         "vite": ">=5",
@@ -295,7 +293,7 @@
     },
     "packages/rpc": {
       "name": "@expressive/rpc",
-      "version": "0.7.0",
+      "version": "0.8.1",
       "dependencies": {
         "es-module-lexer": "^1.6.0",
       },
@@ -306,7 +304,7 @@
         "vite": "^8.0.0",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "vite": "^8.0.0",
       },
       "optionalPeers": [
@@ -335,13 +333,13 @@
     },
     "packages/sql": {
       "name": "@expressive/sql",
-      "version": "0.22.0",
+      "version": "0.23.1",
       "bin": {
         "expressive": "./dist/bin.js",
       },
       "dependencies": {
-        "@expressive/cli": "^0.5.0",
-        "@expressive/orm": "^0.31.0",
+        "@expressive/cli": "^0.5.2",
+        "@expressive/orm": "^0.33.0",
         "sql-formatter": "^10.7.2",
       },
       "devDependencies": {
@@ -349,7 +347,7 @@
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "better-sqlite3": ">=11.0.0",
         "sqlite3": ">=5.0.0",
       },
@@ -360,42 +358,42 @@
     },
     "packages/steps": {
       "name": "@expressive/steps",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "devDependencies": {
         "@expressive/mvc": "workspace:*",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
       },
     },
     "packages/url": {
       "name": "@expressive/url",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
-        "@expressive/jsx": "^0.3.0",
+        "@expressive/jsx": "^0.3.1",
       },
       "devDependencies": {
         "@expressive/dom": "workspace:^",
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
       },
     },
     "packages/web": {
       "name": "@expressive/web",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "bin": {
         "expressive": "dist/cli.js",
       },
       "dependencies": {
-        "@expressive/cli": "^0.5.0",
-        "@expressive/dev": "^0.10.0",
-        "@expressive/dom": "^0.15.0",
-        "@expressive/env": "^0.3.0",
-        "@expressive/url": "^0.14.0",
+        "@expressive/cli": "^0.5.2",
+        "@expressive/dev": "^0.11.1",
+        "@expressive/dom": "^0.15.1",
+        "@expressive/env": "^0.4.0",
+        "@expressive/url": "^0.15.0",
         "image-size": "^2.0.2",
         "vite": "^8.3.0",
       },
@@ -410,7 +408,7 @@
       },
       "peerDependencies": {
         "@expressive/mdx": "*",
-        "@expressive/mvc": "^0.101.0",
+        "@expressive/mvc": "^0.102.0",
         "sharp": ">=0.35.5",
       },
       "optionalPeers": [

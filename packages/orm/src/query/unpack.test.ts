@@ -350,7 +350,7 @@ describe("query", () => {
     class Twin extends Ruled {}
     class Other extends Type {}
 
-    const twin = { Post: class extends Type {} }.Post;
+    const twin = { Post: class extends Type { static table = "twin" } }.Post;
 
     Memory.new({ Twin, Other, twin });
     Twin.read = () => true;
