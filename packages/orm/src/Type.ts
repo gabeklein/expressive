@@ -1,6 +1,6 @@
 import { Context, Model } from '@expressive/mvc';
 
-import { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW, outside } from './Connection';
 import { daily, daylong } from './day';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
@@ -399,7 +399,7 @@ function entities(type: typeof Type){
 
   if (!map) {
     if (!types.size && types === connection._loaded && connection.subscribe && !connection.get(null))
-      connection.set(null, connection.subscribe(change => receive(connection, change)));
+      connection.set(null, connection.subscribe(change => outside(() => receive(connection, change))));
 
     types.set(type, map = new Identity());
   }
