@@ -1,5 +1,16 @@
 # @expressive/dev
 
+## 0.11.2
+
+### Patch Changes
+
+- [#1164](https://github.com/gabeklein/expressive/pull/1164) [`63ee7a4`](https://github.com/gabeklein/expressive/commit/63ee7a4793398a9d0abc4ce2f073b1051a4ab999) Run an index's re-exported default as its folder's gate. Under the `rpc()` plugin `export { default } from` left the folder open with no error, and importing a gate to export it was refused. A gate that loads as anything but a function or class now refuses its folder's calls, also in a built `/dev` app, where one loaded as `undefined` left `api/` open. An index whose `export *` leaves out a default from outside the folder fails.
+
+- [#1167](https://github.com/gabeklein/expressive/pull/1167) [`0f1b0a0`](https://github.com/gabeklein/expressive/commit/0f1b0a0a5cad4fae5e5bf93d74f05c2dcd56f8e3) Keep dev safe while a file is being saved, as a save may empty or move a file before writing it. A Model in an emptied file no longer starts over, and routes importing it no longer fail: dev waits for its text, and after 100ms fails with an error naming it - write `export {}` to leave a file with no code. Calls no longer pass a gate being saved - an `api/` index or a `_` module. An empty one refuses its calls, and fails a build; delete the file for no gate.
+- Updated dependencies [[`6d80504`](https://github.com/gabeklein/expressive/commit/6d80504bef3c8be56ce23de6c06e7d6df66ff5e4), [`a1ed5bd`](https://github.com/gabeklein/expressive/commit/a1ed5bda1cf3bb1b93e02815e32bb4c358ddc8bc), [`63ee7a4`](https://github.com/gabeklein/expressive/commit/63ee7a4793398a9d0abc4ce2f073b1051a4ab999), [`58bedbe`](https://github.com/gabeklein/expressive/commit/58bedbe14a5ff998ba35bdb46ac18427467441a3), [`0f1b0a0`](https://github.com/gabeklein/expressive/commit/0f1b0a0a5cad4fae5e5bf93d74f05c2dcd56f8e3)]:
+  - @expressive/rpc@0.8.2
+  - @expressive/jsx@0.3.2
+
 ## 0.11.1
 
 ### Patch Changes
