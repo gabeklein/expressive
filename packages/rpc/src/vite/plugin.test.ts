@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1360,6 +1360,25 @@ describe("a gate from elsewhere", () => {
     const { dev, built } = await answers(index);
 
     expect([dev.status, await built()]).toEqual([200, 200]);
+  });
+
+  it("will not wait in dev for an index dated ahead", async () => {
+    const root = project({ "lib/guard.ts": LIB, "api/index.ts": `export { default } from "../lib/guard";` });
+    const { server, post } = await listen(root);
+    const ahead = new Date(Date.now() + 3_600_000);
+
+    utimesSync(join(root, "api/index.ts"), ahead, ahead);
+    await server.transformRequest("/api/todos.ts");
+    await post("/todos", "list");
+
+    const waits = vi.spyOn(globalThis, "setTimeout");
+
+    await post("/todos", "list");
+
+    const waited = waits.mock.calls.filter(([, ms]) => ms === 100);
+
+    waits.mockRestore();
+    expect(waited).toEqual([]);
   });
 
   it("will wait in dev for an index still being saved", async () => {

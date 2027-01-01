@@ -144,6 +144,14 @@ describe("reload", () => {
     expect(await edit("a.ts", counts, "export {}")).toBe("ran again a.ts in 0ms");
   });
 
+  it("will run a file of data left empty", async () => {
+    const { load, edit } = await app({ "a.ts": `import text from "./a.txt?raw"; export const read = () => text;`, "a.txt": "one" });
+
+    expect((await load("a.ts")).read()).toBe("one");
+    expect(await edit("a.txt", "one", "")).toBe("ran again a.txt with 1 importing it in 0ms");
+    expect((await load("a.ts")).read()).toBe("");
+  });
+
   it("will run an app which has no mvc of its own", async () => {
     const { load, edit, logs } = await app({ "a.ts": `export class A { n = 1; }`, "b.ts": `import { A } from "./a"; export const { n } = new A();` }, true);
 

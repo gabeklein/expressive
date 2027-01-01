@@ -68,7 +68,11 @@ export function stampOf(file: string) {
 
 /** Waits until `files` have gone unwritten for 100ms, as one still being saved may be gone, or lack its gate. */
 export async function unwritten(files: string[]) {
-  const young = (file: string) => Date.now() - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) < 100;
+  const young = (file: string) => {
+    const found = statSync(file, { throwIfNoEntry: false });
+
+    return !found || Math.abs(Date.now() - found.mtimeMs) < 100;
+  };
   let last;
 
   while (files.some(young)) {
@@ -113,7 +117,7 @@ async function written(file: string) {
   for (let n = 0; ; n++) {
     const found = await stat(file).catch(() => undefined);
 
-    if (!found?.isFile() || found.size || n == 10 || Date.now() - found.mtimeMs >= 100) return found?.size;
+    if (!found?.isFile() || found.size || n == 10 || Math.abs(Date.now() - found.mtimeMs) >= 100) return found?.size;
 
     await new Promise(resolve => setTimeout(resolve, 10));
   }
@@ -846,6 +850,7 @@ export function serverHot(): Plugin {
       const file = id.split("?")[0];
       const size = await written(file);
 
+      if (!/\.[cm]?[jt]sx?$/.test(file)) return;
       if (size) full.add(file);
       else if (size === 0 && full.has(file)) throw new Error(`${file} is empty, and may not be saved yet. To leave it with no code, write \`export {}\`.`);
     },

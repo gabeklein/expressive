@@ -77,7 +77,7 @@ async function unwritten(files: string[]) {
     const found = files.map(file => statSync(file, { throwIfNoEntry: false }));
     const now = found.map(stat => `${stat?.mtimeMs} ${stat?.size}`).join();
 
-    if (now === last || !found.some(stat => !stat || Date.now() - stat.mtimeMs < 100)) return;
+    if (now === last || !found.some(stat => !stat || Math.abs(Date.now() - stat.mtimeMs) < 100)) return;
 
     last = now;
     await new Promise(resolve => setTimeout(resolve, 100));
