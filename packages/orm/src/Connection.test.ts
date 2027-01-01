@@ -1262,6 +1262,18 @@ describe("session", () => {
     await b.close();
   })
 
+  it.fails("will finish a statement begun before a transaction that awaits it", async () => {
+    class User extends Type { name = str(); }
+
+    const db = Memory.new({ User });
+    const count = User.count();
+
+    await expect(Promise.race([
+      db.transaction(() => count),
+      new Promise(res => setTimeout(res, 50, "waiting"))
+    ])).resolves.toBe(0);
+  })
+
   it("will not join a transaction that ended", async () => {
     const handle = {};
     const a = Clients.new();
