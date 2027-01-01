@@ -6,7 +6,7 @@ import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type DevEnvironment, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type PluginOption, type Rollup, type UserConfig, type ViteDevServer } from "vite";
-import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
+import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner } from "vite/module-runner";
 
 import type { Settings } from "../settings";
 import { decoded, fits, isCall, owns, verifyGate, type Api, type ApiRoute } from "../server/api";
@@ -1081,23 +1081,18 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         forget();
       });
 
+      /** Every route module runs again for an edit to one or what it imports - a class binds once, so the module binding it can't run again without it. */
       updated = ({ type, file, modules }) => {
         const invalid = new Set<EnvironmentModuleNode>();
-        const dropped = new Set<EvaluatedModuleNode>();
-        const drop = (node?: EvaluatedModuleNode) => {
-          if (!node || dropped.has(node)) return;
-
-          dropped.add(node);
-          routed.evaluatedModules.invalidateModule(node);
-          node.importers.forEach(id => drop(routed.evaluatedModules.getModuleById(id)));
-        };
-
         const stub = generator.moduleGraph.getModuleById(stubOf(file));
 
         [...modules, ...(stub ? [stub] : [])].forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
-        invalid.forEach(mod => drop(routed.evaluatedModules.getModuleById(mod.id!)));
 
-        if (invalid.size) forget();
+        if (invalid.size) {
+          routed.clearCache();
+          forget();
+        }
+
         if (invalid.size || type === "update") edited(file, invalid.size > 0);
       };
 
