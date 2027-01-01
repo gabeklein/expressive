@@ -5,6 +5,8 @@ description: Web apps on Expressive (@expressive/web) - pages from files, server
 
 # @expressive/web
 
+**Building an app, or adding a feature to one: read [app.md](app.md) and start.** It covers state, pages, server calls, database, sign-in and styles in one tested example, and says when to open anything else - this page included.
+
 `expressive dev` and `expressive dev build` over Vite, rendering with `@expressive/dom`, routing with `@expressive/url` from a generated tree, `@expressive/inspect` on the dev server, server calls through `@expressive/rpc`. Import all of it from `@expressive/web`; the packages below it need no install. For `api/` with no pages ever, install `@expressive/dev` instead.
 
 ```bash

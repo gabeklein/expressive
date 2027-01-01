@@ -5,7 +5,10 @@ description: Locates the docs for Expressive (@expressive/* packages - mvc, reac
 
 # Expressive
 
-Each `@expressive/*` package ships its own skill, versioned with the package. Read the skill of every package the task touches before writing code - `expressive-mvc` first, since the others build on it.
+Each `@expressive/*` package ships its own skill, versioned with the package.
+
+- **An app on `@expressive/web`:** read `node_modules/@expressive/web/skills/expressive-web/app.md` alone, then write. It covers the packages below it and names what else to open, and when.
+- **Anything else** - a React app, a library, one package by itself: read the skill of each package the task touches, `expressive-mvc` first, since the others build on it.
 
 A skill named `expressive-<pkg>` lives at:
 
