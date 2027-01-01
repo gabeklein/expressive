@@ -1,6 +1,6 @@
 import { Context, Model } from '@expressive/mvc';
 
-import { ambient, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { ambient, bound, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { daily, daylong } from './day';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
@@ -684,6 +684,7 @@ abstract class Type extends Model {
    *
    * A key survives bundling where a class name may not - bind with `Connection.new({ User })` to keep the default.
    * Throws for a class with no name of its own, and for a name holding a `$` - a bundler adds one to a name already taken, and may choose another in the next build.
+   * Throws too for a class bound without a key to a `Memory` that saves its rows.
    * A subclass that declares no fields of its own is a view - it takes its parent's table, and `get(id)` reuses a row loaded or loading through the parent or another of its views.
    * The parent must declare fields - a base holding only statics is not a table.
    * A class listed in `Connection.new` is never a view - listing one beside a class it would view throws, unless it sets `table`.
@@ -700,6 +701,9 @@ abstract class Type extends Model {
 
     if (!key && this.name.includes("$"))
       throw new Error(`${this.name} can't name its table - a bundler adds "$" to a class name already taken, and may choose another in the next build. Give it \`static table\`, or bind it by key: Connection.new({ User }). An earlier build may have left rows in "${underscore(this.name)}" - move them to the table you name.`);
+
+    if (!key)
+      bound(this)?._named(this);
 
     return underscore(key ?? this.name);
   }

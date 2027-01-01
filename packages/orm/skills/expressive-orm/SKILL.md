@@ -121,8 +121,10 @@ Don't recreate it per test - classes stay on the connection they first joined.
 `Memory.new(types, source)` loads tables on creation and saves each change - for small apps:
 
 ```ts
-const db = Memory.new([User, Post], "data.json");
+const db = Memory.new({ User, Post }, "data.json");
 ```
+
+Each class needs a key as above, or `static table`; an array, or a class that joins without one, throws - minified class names change between builds, which would lose its rows.
 
 A string is a JSON file on Bun, Node 20.16+/22.3+ and Deno, an IndexedDB database in a browser; elsewhere pass a `Memory.Adapter`. Saves run a macrotask after the write - `await db.close()` before exit or the last write is lost; it throws if that save failed. One connection per store: two tabs or processes overwrite each other. Rows stored before a listed class gained a column read its `fallback`; without one they lack it.
 

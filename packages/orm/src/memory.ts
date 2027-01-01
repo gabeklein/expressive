@@ -1,4 +1,4 @@
-import { Connection } from './Connection';
+import { Connection, tabled } from './Connection';
 import { columns, Field, identify, match as constraints, present } from './Field';
 import type { Builder } from './query/Builder';
 import { evaluate, match, NULL, sort } from './query/evaluate';
@@ -43,6 +43,12 @@ declare namespace Memory {
 
 const KEYS = new WeakMap<Row[], Set<string>>();
 
+function unsafe(type: Query.Table, types = [type]) {
+  const keyed = types.map(({ name }) => name || "User").join(", ");
+
+  return new Error(`${type.name || "A class"} can't name its table in a Memory that saves its rows - a minified build renames classes, and the next would not find them. Bind it by key: Memory.new({ ${keyed} }, source), or give it \`static table\`.`);
+}
+
 function key(type: Query.Table) {
   return type.fields.get("id")!;
 }
@@ -82,14 +88,28 @@ class Memory extends Connection {
    *
    * A string is a JSON file path on Bun, Node 20.16+ or 22.3+, and Deno, and an IndexedDB database name in a browser.
    * Every statement waits for the load; `close()` waits for the last save and throws if it failed.
+   * With a `source`, a class needs a key or its own `static table`, and throws here or on first use otherwise - a minified build renames classes, and the next would not find their rows.
+   *
+   * @example
+   * const db = Memory.new({ User, Post }, "notes");
    */
   constructor(using?: Connection.Types, source?: string | Memory.Adapter){
+    const unnamed = source && Array.isArray(using) && using.find(type => !tabled(type));
+
+    if (unnamed)
+      throw unsafe(unnamed, using as Query.Table[]);
+
     super(using);
 
     this._source = source;
 
     if (source)
       this._open();
+  }
+
+  _named(type: Query.Table) {
+    if (this._source)
+      throw unsafe(type);
   }
 
   _hand() {

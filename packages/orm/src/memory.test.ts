@@ -1613,12 +1613,12 @@ describe("retire", () => {
       }
     };
 
-    const first = Memory.new([User], store);
+    const first = Memory.new({ User }, store);
 
     await User.insert({ name: "A" });
     first[RETIRE]()!;
 
-    Memory.new([User], { ...store });
+    Memory.new({ User }, { ...store });
     await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
   })
 
@@ -1630,7 +1630,7 @@ describe("retire", () => {
     const { persist, saved } = adapter({ user: { rows: [{ id: 1, name: "A" }], next: 2 } });
 
     for (const source of [undefined, persist]) {
-      const db = Memory.new([User], source);
+      const db = Memory.new({ User }, source);
 
       if (!source)
         await db.insert("user", { name: "A" });
@@ -1649,7 +1649,7 @@ describe("retire", () => {
       await vi.waitFor(() => release());
 
       const give = db[RETIRE]()!;
-      const next = Memory.new([User], source);
+      const next = Memory.new({ User }, source);
 
       give(next);
 
@@ -1679,7 +1679,7 @@ describe("retire", () => {
     const dir = await mkdtemp(join(tmpdir(), "memory-"));
     const file = join(dir, "db.json");
 
-    let db = Memory.new([User, Post], file);
+    let db = Memory.new({ User, Post }, file);
 
     await User.insert({ name: "A" });
 
@@ -1688,7 +1688,7 @@ describe("retire", () => {
 
       const give = db[RETIRE]()!;
 
-      give(db = Memory.new([User, Post], file));
+      give(db = Memory.new({ User, Post }, file));
       await User.insert({ name: title });
     }
 
@@ -1906,7 +1906,7 @@ describe("persist", () => {
       name = str();
     }
 
-    Memory.new([User], persist);
+    Memory.new({ User }, persist);
 
     await Query(where => {
       const user = where(User);
@@ -2020,3 +2020,44 @@ describe("persist", () => {
     expect(saved).toEqual([]);
   })
 })
+
+describe("naming the tables it saves", () => {
+  const refused = "can't name its table in a Memory that saves its rows";
+  const { persist } = adapter();
+
+  it("will refuse a list of classes, showing the keyed form, before binding any", () => {
+    class Named extends Type { static table = "fixed"; }
+    class Note extends Type {}
+
+    expect(() => Memory.new([Named, Note, class extends Type {}], persist)).toThrow(`Note ${refused} - a minified build renames classes, and the next would not find them. Bind it by key: Memory.new({ Named, Note, User }, source), or give it \`static table\`.`);
+    expect(() => Memory.new([class extends Type {}], persist)).toThrow(`A class ${refused}`);
+    expect(() => Memory.new({ Named, Note }, persist)).not.toThrow();
+  });
+
+  it("will take a list of classes with tables of their own, or to save nowhere", () => {
+    class Named extends Type { static table = "named_own"; }
+    class Kind extends Named {}
+    class Plain extends Type {}
+
+    expect(() => Memory.new([Kind], persist)).not.toThrow();
+    expect(() => Memory.new([Plain])).not.toThrow();
+  });
+
+  it("will refuse a class that joins or is assigned, and take a view of a keyed one", async () => {
+    class User extends Type { name = str(); }
+    class Shown extends User {}
+    class Joined extends Type { name = str(); }
+
+    const db = Memory.new({ User }, persist);
+    class Assigned extends Type { static connection = db; name = str(); }
+
+    await expect((async () => Joined.insert({ name: "A" }))()).rejects.toThrow(`Joined ${refused}`);
+    await expect((async () => Assigned.query())()).rejects.toThrow(`Assigned ${refused}`);
+
+    class Own extends Type { static table = "own"; name = str(); }
+
+    await expect(Own.query()).resolves.toEqual([]);
+    await User.insert({ name: "A" });
+    await expect(Shown.query()).resolves.toMatchObject([{ name: "A" }]);
+  });
+});

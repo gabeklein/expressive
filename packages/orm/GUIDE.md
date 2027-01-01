@@ -272,8 +272,10 @@ afterEach(() => db.clear());
 A second argument keeps the same arrays and query engine, and saves them - for casual and local-first apps:
 
 ```ts
-const db = Memory.new([Note], "notes.json");
+const db = Memory.new({ Note }, "notes.json");
 ```
+
+Bind each class by key, or give it `static table`. One bound otherwise throws - in an array on creation, one that joins or is assigned on first use: a minified page renames its classes, and the next build would look for the rows under another name.
 
 On Bun, Node 20.16+ or 22.3+, and Deno, the string is a JSON file, written as `path.tmp` and renamed over, so a crashed process never leaves a half-written file; the directory must exist. It keeps `Date`; other values round-trip as JSON, and a `BigInt` fails the save. In a browser it names an IndexedDB database, one record per table, given up when another connection deletes or upgrades it. The connection loads on creation and every statement waits for it. Writes mark their table; changed tables save together a macrotask later, one save at a time, ids continuing where they left off - a write just before the page or process exits is lost unless `close()` is awaited. Where `transaction` runs, it saves once it commits, and a rollback saves nothing. A failed save logs to `console.error` and retries with the next write; `close()` waits for an open transaction and the last save, and throws if that save failed. If loading fails, every statement rejects with its error, and `close()` still closes.
 
