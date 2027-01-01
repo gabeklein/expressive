@@ -2,8 +2,8 @@ import { Component, Model, get } from '@expressive/mvc';
 
 import { Open } from './open';
 import { Snippet } from './snippet';
-import wide from './snippets/counter.tsx?snippet';
-import narrow from './snippets/counter-narrow.tsx?snippet';
+import wide from './snippets/app/counter.tsx?snippet';
+import narrow from './snippets/app/counter-narrow.tsx?snippet';
 import { style } from './style';
 import { Trace } from './trace';
 

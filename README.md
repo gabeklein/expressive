@@ -2,10 +2,10 @@
   <img height="90" src=".github/logo.svg" alt="Expressive logo">
 </p>
 
-<h1 align="center">Expressive MVC</h1>
+<h1 align="center">Expressive</h1>
 
 <p align="center">
-  Define reactive UI with plain classes. When properties change, your components will too.
+  The full stack, made of classes. Pages, routes, data and jobs are all one kind of class.
 </p>
 
 <p align="center">
@@ -24,7 +24,39 @@ Expressive puts application state, behavior, and lifecycle in plain classes. Cla
 
 Use it for one feature of a React app, or for a whole app: the same classes back pages, routes, server calls and database rows.
 
-## Install
+## A whole app
+
+```bash
+npm install @expressive/web @expressive/sql @expressive/mvc
+npx expressive dev
+```
+
+`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. A page can import an entity class from the server and use its rows as live instances:
+
+```tsx
+// api/notes.ts
+export class Note extends Type {
+  text = str();
+  done = bool({ fallback: false });
+
+  protected static read() { return true; }     // every row, to anyone
+  protected static write() { return true; }    // deletes included
+}
+
+// app/index.tsx
+const Item = ({ note }: { note: Note }) => (
+  <label>
+    <input type="checkbox" checked={note.done} onChange={() => note.set({ done: !note.done })} />
+    {note.text}
+  </label>
+);
+```
+
+`note.set()` saves the row and updates what reads it, with no endpoint or cache in between. A real app's rules return a filter for the caller, such as `{ owner: user.id }`, instead of `true`.
+
+The [complete app](https://expressive.dev/llm/stack.md#the-whole-app) is two files, and the same page says where each layer stops.
+
+## In a React app
 
 ```bash
 npm install @expressive/mvc @expressive/react
@@ -33,8 +65,6 @@ npm install @expressive/mvc @expressive/react
 ```ts
 import '@expressive/react';   // once, in your entry module
 ```
-
-## Quick start
 
 ```tsx
 import { Component } from '@expressive/mvc';
@@ -69,38 +99,6 @@ No reducers, selectors, dependency arrays, or action wrappers. Update a property
 The same install covers React Native and Expo; every release is checked on Metro and Hermes. See [React Native](packages/react/skills/expressive-react/react.md#react-native) for the limits.
 
 Continue with [Getting Started](https://expressive.dev/docs/getting-started/), explore the [guides](https://expressive.dev/docs/guides/state-classes/), or browse the [API reference](https://expressive.dev/docs/api/state/).
-
-## A whole app
-
-```bash
-npm install @expressive/web @expressive/sql @expressive/mvc
-npx expressive dev
-```
-
-`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. A page can import an entity class from the server and use its rows as live instances:
-
-```tsx
-// api/notes.ts
-export class Note extends Type {
-  text = str();
-  done = bool({ fallback: false });
-
-  protected static read() { return true; }     // every row, to anyone
-  protected static write() { return true; }    // deletes included
-}
-
-// app/index.tsx
-const Item = ({ note }: { note: Note }) => (
-  <label>
-    <input type="checkbox" checked={note.done} onChange={() => note.set({ done: !note.done })} />
-    {note.text}
-  </label>
-);
-```
-
-`note.set()` saves the row and updates what reads it, with no endpoint or cache in between. A real app's rules return a filter for the caller, such as `{ owner: user.id }`, instead of `true`.
-
-The [complete app](https://expressive.dev/llm/stack.md#the-whole-app) is two files, and the same page says where each layer stops.
 
 ## Packages
 

@@ -10,7 +10,7 @@ export function Footer() {
       <div _inner>
         <div _name>
           <Logo size={24} />
-          Expressive MVC · MIT © 2026 Gabe Klein
+          Expressive · MIT © 2026 Gabe Klein
         </div>
         <nav>
           <Link _link to="/docs">
