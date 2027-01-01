@@ -933,6 +933,29 @@ describe('suspense', () => {
   });
 });
 
+describe('factory returning undefined', () => {
+  it.each<[string, () => unknown]>([
+    ['async', () => set(async () => undefined)],
+    ['async with callback', () => set(async () => undefined, () => {})],
+    ['required', () => set(async () => undefined, true)],
+    ['sync', () => set(() => undefined)]
+  ])('will settle where %s', async (_, field) => {
+    class Test extends Model {
+      value = field();
+    }
+
+    const test = Test.new();
+    const seen = vi.fn();
+
+    test.get(({ value }) => seen(value));
+    await flushMicrotasks();
+
+    expect(seen).toBeCalledTimes(1);
+    expect(seen).toBeCalledWith(undefined);
+    expect(test.value).toBeUndefined();
+  });
+});
+
 describe('write to factory', () => {
   it('will skip the factory if written before first read', () => {
     const factory = vi.fn(() => 'foo');
