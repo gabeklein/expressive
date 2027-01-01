@@ -58,8 +58,10 @@ interface StyleScope {
   macros: StyleMap;
   own: Declaration;
   pack?: Pack;
+  packed: Record<string, string>;
   routes: Map<string, AppearanceRoute>;
   rules: StyleMap;
+  written: StyleMap;
 }
 
 interface AppearanceRoute {
@@ -81,6 +83,19 @@ const STYLES = Symbol('@expressive/jsx.styles');
 const entered = new WeakSet<object>();
 const rooted = new WeakMap<StyleScope, StyleMap>();
 const LOW = 2 ** 20;
+
+const FAMILIES: Record<string, string> = {
+  align: 'place',
+  bottom: 'inset',
+  column: 'gap',
+  columns: 'gap',
+  justify: 'place',
+  left: 'inset',
+  line: 'font',
+  right: 'inset',
+  row: 'gap',
+  top: 'inset'
+};
 
 function createStyleScope(parent: StyleScope | undefined, value: unknown, label?: string, pack?: Pack, low?: boolean, frame?: Frame): StyleScope | undefined {
   if (!isObject(value)) return parent;
@@ -122,6 +137,8 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
   const rules = Object.create(parent?.rules || null) as StyleMap;
   const labels = Object.create(parent?.labels || null) as Record<string, string>;
   const lows = Object.create(parent?.low || null) as Record<string, boolean>;
+  const packed = Object.create(parent?.packed || null) as Record<string, string>;
+  const written = Object.create(parent?.written || null) as StyleMap;
 
   for (const name of own) {
     lows[name] = !!low;
@@ -129,6 +146,9 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
     const inherited = parent?.rules[name] as StyleMap | undefined;
     rules[name] = inherited ? mergeRule(inherited, rule as StyleMap) : rule;
     labels[name] = scopeLabel;
+
+    if (low) packed[name] = scopeLabel;
+    else written[name] = merge(written[name], rule as StyleMap);
   }
 
   const scope: StyleScope = {
@@ -142,8 +162,10 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
     macros,
     own: base,
     pack: pack || parent?.pack,
+    packed,
     routes: new Map(),
-    rules
+    rules,
+    written
   };
 
   if (root.group) ownGroups.set(scope, root.group);
@@ -482,7 +504,17 @@ function expandRule(scope: StyleScope, name: string) {
     const frame: Frame = { name: `${scope.labels[name]}_${name}`, rule: true };
     expansion = expand(scope, scope.rules[name], new Map(), frame);
     const index = scope.local.indexOf(name);
-    expansion.blocks = toBlocks(expansion, frame, scope.low[name] ? index - LOW : index);
+    const label = scope.packed[name];
+
+    if (scope.low[name]) expansion.blocks = toBlocks(expansion, frame, index - LOW);
+    else if (label) {
+      const [shared, own] = divide(expansion, expand(scope, scope.written[name], new Map(), { name }));
+
+      expansion.blocks = [
+        ...toBlocks(shared, { name: `${label}_${name}` }, index - LOW),
+        ...toBlocks(own, frame, index)
+      ];
+    } else expansion.blocks = toBlocks(expansion, frame, index);
 
     scope.expansions.set(name, expansion);
   }
@@ -490,7 +522,42 @@ function expandRule(scope: StyleScope, name: string) {
   return expansion;
 }
 
-function toBlocks({ declarations, variants }: Expansion, { group, name }: Frame, ordinal: number) {
+type Body = Pick<Expansion, 'declarations' | 'variants'>;
+
+/** Keeps what a component leaves alone in a pack's rule below the pack's other rules. */
+function divide(merged: Body, written: Body): [Body, Body] {
+  const base = Object.keys(written.declarations);
+  const affected = [written, ...written.variants].flatMap(({ declarations }) => Object.keys(declarations).map(family));
+  const isOwn = (key: string) => base.includes(key);
+  const isAffected = (key: string) => affected.includes(family(key));
+
+  const part = (own: boolean): Body => ({
+    declarations: pick(merged.declarations, (key) => isOwn(key) == own),
+    variants: merged.variants
+      .map(({ declarations, when }) => ({
+        declarations: pick(declarations, (key) => isAffected(key) == own),
+        when
+      }))
+      .filter(({ declarations }) => Object.keys(declarations).length)
+  });
+
+  return [part(false), part(true)];
+}
+
+/** Groups a property with any shorthand that may set it, erring towards too many. */
+function family(key: string) {
+  if (key.startsWith('--')) return key;
+
+  const [word] = key.split(/(?=[A-Z])/);
+
+  return FAMILIES[word] || word;
+}
+
+function pick(from: Declaration, when: (key: string) => boolean): Declaration {
+  return Object.fromEntries(Object.entries(from).filter(([key, value]) => when(key) && isPresent(value)));
+}
+
+function toBlocks({ declarations, variants }: Body, { group, name }: Frame, ordinal: number) {
   const blocks: Block[] = [];
 
   if (Object.keys(declarations).length) blocks.push({ declarations, name, ordinal });

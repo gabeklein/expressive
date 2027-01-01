@@ -459,6 +459,108 @@ describe('Style', () => {
       expect(getComputedStyle(merged).color).toBe('green');
     });
 
+    describe('refined by a component', () => {
+      const themed = Kit.use({
+        _button: { color: 'blue', borderColor: 'gray', ':disabled': { color: 'gray', borderColor: 'silver' } },
+        _primary: { color: 'white', borderColor: 'navy', ':disabled': { borderColor: 'teal' } }
+      });
+
+      function refine(shared: string, own: string) {
+        const pack = Kit.use({
+          _button: { zIndex: 1, ':disabled': { [shared]: 1 } },
+          _primary: { zIndex: 2 }
+        } as {});
+
+        const Bar = () => createElement('button', { _primary: true });
+
+        const { classList } = place(createElement(pack(Bar, { _button: { [own]: 0 } } as {}), {})).querySelector('button')!;
+
+        return [...document.styleSheets]
+          .flatMap((sheet) => [...sheet.cssRules])
+          .map(({ cssText }) => /^\.([\w-]+)/.exec(cssText)?.[1] || '')
+          .filter((name) => classList.contains(name))
+          .map((name) => name.replace(/-\d+$/, ''));
+      }
+
+      function draw(rules: object, props: object = {}) {
+        const Bar = () => createElement('button', { _primary: true, ...props });
+
+        return getComputedStyle(place(createElement(themed(Bar, rules), {})).querySelector('button')!);
+      }
+
+      it('will keep other pack rules over what it leaves alone', () => {
+        const { color, borderColor, order } = draw({ _button: { order: 2 } });
+
+        expect([color, borderColor, order]).toEqual(['white', 'navy', '2']);
+      });
+
+      it('will put its own declarations over other pack rules', () => {
+        const { color, borderColor } = draw({ _button: { color: 'red' } });
+
+        expect([color, borderColor]).toEqual(['red', 'navy']);
+      });
+
+      it('will keep a condition of the pack on what it declares', () => {
+        const { color, borderColor } = draw({ _button: { color: 'red' } }, { disabled: true });
+
+        expect([color, borderColor]).toEqual(['gray', 'teal']);
+      });
+
+      it.each([
+        ['borderColor', 'border'],
+        ['borderColor', 'borderTopColor'],
+        ['top', 'inset'],
+        ['rowGap', 'gap'],
+        ['--gap', '--gap']
+      ])('will keep %s in a condition of the pack over %s', (shared, own) => {
+        const order = refine(shared, own);
+
+        expect(order).toEqual(['Kit_button', 'Kit_primary', 'Bar_button', 'Bar_button-disabled']);
+      });
+
+      it.each([
+        ['color', 'order'],
+        ['--gap-lg', '--gap']
+      ])('will leave %s in a condition of the pack below %s', (shared, own) => {
+        const order = refine(shared, own);
+
+        expect(order).toEqual(['Kit_button', 'Kit_button-disabled', 'Kit_primary', 'Bar_button']);
+      });
+
+      it('will drop a declaration set to false', () => {
+        const { color, borderColor } = draw({ _button: { borderColor: false } }, { _primary: false });
+
+        expect([color, borderColor]).toEqual(['blue', '']);
+      });
+
+      it('will keep other pack rules in a descendant scope', () => {
+        const Bar = () => createElement('nav', { _bar: true }, createElement('button', { _primary: true }));
+
+        themed(Bar, { _bar: { _button: { order: 2 } } });
+
+        const { color, order } = getComputedStyle(place(createElement(Bar, {})).querySelector('button')!);
+
+        expect([color, order]).toEqual(['white', '2']);
+      });
+
+      it('will merge repeated calls and a subclass', () => {
+        class Base extends Component {
+          render() {
+            return createElement('button', { _primary: true });
+          }
+        }
+
+        class Wide extends Base {}
+
+        themed(Base, { _button: { order: 2 } }, { _button: { flexGrow: 1 } });
+        themed(Wide, { _button: { order: 3 } });
+
+        const { color, order, flexGrow } = getComputedStyle(place(createElement(Wide, {})).querySelector('button')!);
+
+        expect([color, order, flexGrow]).toEqual(['white', '3', '1']);
+      });
+    });
+
     it('will reach subclasses and subcomponents without a call of their own', () => {
       class Card extends Component {
         Title() {
