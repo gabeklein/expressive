@@ -8,8 +8,8 @@ Expressive is a full-stack framework made of classes, and `@expressive/mvc` is i
 These docs cover that core, mostly as used from React. For the rest, see [where to start](/docs/getting-started#where-to-start).
 
 ```tsx
-import { Component } from '@expressive/mvc';
 import '@expressive/react';
+import { Component } from '@expressive/mvc';
 
 class Counter extends Component {
   count = 0;
@@ -38,27 +38,27 @@ class Counter extends Component {
 <Counter />;
 ```
 
-No reducers. No selectors. No dependency arrays. No extra libraries for async, context, or computed values. Just a class - fields are the state, methods are the handlers, `render()` is the view.
+Fields are the state, methods are the handlers, `render()` is the view. Assign a field, and whatever read it updates. There are no reducers, selectors or dependency arrays to write.
 
-> Every concept in these docs has a running counterpart in the [Playground](/examples), beside its full source.
+> Most of what these pages describe runs in the [Playground](/examples), beside its full source.
 
 ## Why it exists
 
-Most React apps outgrow their state. What starts as `useState` sprawls into `useEffect` chains, `useCallback` memoization, custom hooks that return objects of hooks, then a store library, then middleware for async, then a query client. By the time a feature is "done", its logic is scattered across five different primitives - none of which are easy to test, reuse, or understand in isolation.
+A React feature that starts as one `useState` tends to spread: effects that sync values, custom hooks that return objects, a context to share them, a store when the context re-renders too much. The feature still works, but its logic is in five places, and testing it means rendering it.
 
-Expressive takes a different approach: **put the logic back in one place**. State and behavior that belong to one rendered unit live on a `Component` class, which renders itself. Display-agnostic state shared across views lives in a `Model`, placed above the function components that read it. Either way - values, methods, lifecycle, and rendering boundary are explicit, instead of scattered across hooks.
+Expressive puts that logic back in one place. State that belongs to one rendered unit lives on a `Component`, a class that renders itself. State that several views share, or that has no view, lives on a `Model`, placed above the function components that read it.
 
-## What you get from a single import
+## What the core gives you
 
-- **Reactive properties** - plain class fields that components subscribe to automatically.
-- **Computed values** - getters that update when the values they read change.
-- **Async + Suspense** - declarative data loading, integrated with Suspense out of the box.
-- **Context** - the class itself is the context key. Fully typed, no wiring.
-- **Lifecycle** - `new()` for setup and teardown; effects declared there wait for the component to commit. No dependency arrays.
-- **Components** - the `Component` class lets state render itself, with built-in error boundaries and subcomponents.
-- **Testability** - `Model` instances are plain objects. Test them without a renderer, without `act()`, without a DOM.
+- **Reactive fields.** A component subscribes to the fields its render read, and to nothing else.
+- **Computed values.** A getter is cached, and updates when a value it read changes.
+- **Async values.** A field can hold the result of a promise, and suspends its readers until it arrives. It loads once: there is no request cache, refetching or invalidation, so keep a query library for that.
+- **Context.** The class is the key. Ask for `Theme` and you have the nearest instance, typed.
+- **Lifecycle.** `new()` for setup and teardown. An effect declared there waits for the component to commit.
+- **Boundaries.** A `Component` is its own Suspense boundary, and an error boundary once it has a `catch()`.
+- **Tests without a renderer.** `Counter.new()` gives a working instance: call its methods and read its fields.
 
-The same classes extend to routing, rendering without React, whole apps, databases and multi-step processes - see [One class from table to screen](/llm/stack.md).
+The same classes extend to routing, whole apps, databases and multi-step processes - see [One class from table to screen](/llm/stack.md).
 
 ## Where to go next
 
@@ -66,22 +66,22 @@ The same classes extend to routing, rendering without React, whole apps, databas
   <Card
     title="Getting Started"
     href="/docs/getting-started"
-    description="Install, build your first class, learn the mental model."
+    description="Install it, write a first class, and see how the pieces fit."
   />
   <Card
     title="Why Classes?"
     href="/docs/why-classes"
-    description="The organizational argument for moving state out of components."
+    description="One feature written both ways, and what the class costs."
   />
   <Card
     title="Migrating from Hooks"
     href="/docs/migrating-from-hooks"
-    description="A step-by-step playbook for adopting Expressive in an existing codebase."
+    description="One component at a time, in an app that already exists."
   />
   <Card
     title="API Reference"
     href="/docs/api/state"
-    description="Every method, instruction, and type."
+    description="Every method, instruction and type."
   />
 </Cards>
 
