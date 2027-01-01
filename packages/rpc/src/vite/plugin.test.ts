@@ -1271,6 +1271,7 @@ describe("a gate from elsewhere", () => {
   });
 
   it.each([
+    ["\n", "It is empty"],
     [`export * from "../lib/guard";`, 'leaves out its default'],
     [`export default undefined;`, "An index's default is its folder's gate"],
     [`export * as default from "../lib/guard";`, "An index's default is its folder's gate"],

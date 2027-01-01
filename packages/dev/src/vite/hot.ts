@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { styleText, types } from "node:util";
@@ -84,6 +85,17 @@ export function resaved({ watcher }: ViteDevServer) {
 
     check();
   });
+}
+
+/** Waits for a file's text, up to 100ms - a save empties it before writing it. */
+async function written(file: string) {
+  for (let n = 0; n < 10; n++) {
+    const found = await stat(file).catch(() => undefined);
+
+    if (!found?.isFile() || found.size) return;
+
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
 }
 
 /** Loads the copy of mvc the app's modules do, or else this package's. */
@@ -805,7 +817,11 @@ export function serverHot(): Plugin {
       for (const plugin of plugins) if (/^@expressive\/\w+:hot$/.test(plugin.name)) plugin.applyToEnvironment = ({ config }) => config.consumer === "client";
     },
     resolveId: id => (id === ENTRY || id === FALLBACK ? id : undefined),
-    load: id => (id === ENTRY || id === FALLBACK ? `import * as mvc from "@expressive/mvc";import * as hot from "@expressive/mvc/hot";export { mvc, hot };` : undefined),
+    async load(id) {
+      if (id === ENTRY || id === FALLBACK) return `import * as mvc from "@expressive/mvc";import * as hot from "@expressive/mvc/hot";export { mvc, hot };`;
+
+      await written(id.split("?")[0]);
+    },
     transform(code, id) {
       if (!/\.[cm]?[jt]sx?$/.test(id.split("?")[0]) || id.includes("/node_modules/")) return;
 

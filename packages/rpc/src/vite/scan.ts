@@ -111,7 +111,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
     if (problem) scan.problems.push(problem);
   }
 
-  scan.problems.push(...(await ungated(module, sources, owned)));
+  scan.problems.push(...(await ungated(module, source, sources, owned)));
 
   // Re-exported, it isn't among the module's own - and is checked as it loads, being a gate only then.
   if (!module.exports.has("default") && exportsDefault(module) && (!only || only.has("default"))) await gate(scan, undefined, module, sources, owned, modules);
@@ -237,11 +237,12 @@ const exportsDefault = ({ body, exports }: Module) =>
       : node.type === "ExportNamedDeclaration" && node.exportKind !== "type" && node.specifiers.some(spec => spec.exportKind !== "type" && nameOf(spec.exported) === "default"));
 
 /** What is wrong with a gate's module that has none, but reads as though it does. */
-async function ungated(module: Module, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
+async function ungated(module: Module, source: string, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
   const { file, body } = module;
   const name = basename(file);
 
   if (!/^(index\.|_)/.test(name) || exportsDefault(module)) return [];
+  if (!source.trim()) return ["It is empty, as a file is while it's being saved, so it may have a gate - delete it for none."];
 
   const used = commonjs(module);
 

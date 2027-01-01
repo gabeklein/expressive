@@ -110,6 +110,29 @@ describe("reload", () => {
     expect([(await load("a.ts")).hit(), (await load("b.ts")).hit()]).toEqual(["two1", 2]);
   });
 
+  it("will wait for a file emptied by a save, and keep what it held", async () => {
+    const notes = `${MVC}export class Notes extends Model { list = ["a"]; } export const notes = Notes.new();`;
+    const { load, emit, write, logs } = await app({ "notes.ts": notes, "route.ts": `import { notes } from "./notes"; export const GET = () => notes.list;` });
+
+    await load("route.ts");
+    (await load("notes.ts")).notes.list = ["a", "b"];
+
+    write("notes.ts", "");
+    emit("notes.ts");
+    setTimeout(() => write("notes.ts", `${notes} // saved`), 30);
+
+    expect((await load("route.ts")).GET()).toEqual(["a", "b"]);
+    await vi.waitFor(() => expect(logs).toEqual([expect.stringMatching(/^ran again notes.ts with 1 importing it in \d+ms$/)]));
+  });
+
+  it("will run a file left empty", async () => {
+    const { load, edit } = await app({ "a.ts": `export const a = 1;` });
+
+    await load("a.ts");
+    expect(await edit("a.ts", "export const a = 1;", "")).toBe("ran again a.ts in 0ms");
+    expect({ ...(await load("a.ts")) }).toEqual({});
+  });
+
   it("will run an app which has no mvc of its own", async () => {
     const { load, edit, logs } = await app({ "a.ts": `export class A { n = 1; }`, "b.ts": `import { A } from "./a"; export const { n } = new A();` }, true);
 
