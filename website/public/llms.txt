@@ -39,7 +39,7 @@ Each package ships its skill at `node_modules/@expressive/<pkg>/skills/expressiv
 - [@expressive/inspect](/llm/expressive-inspect/SKILL.md): Read and drive live instances from an agent, test or devtool - `curl` against a dev server's open page
 - [@expressive/dev](/llm/expressive-dev/SKILL.md): An `api/` server with no pages; the base under `web`
 - [@expressive/jsx](/llm/expressive-jsx/SKILL.md): For writing a renderer, or a component library that runs under any
-- [@expressive/ui](https://www.npmjs.com/package/@expressive/ui): Components for `dom` and React 19 - forms, tables, dialogs, selects, dates. Released separately, no skill yet
+- [@expressive/ui](https://www.npmjs.com/package/@expressive/ui): Components for `dom` and React 19 - forms, tables, dialogs, selects, dates. Released separately, with its [skill](https://unpkg.com/@expressive/ui/skills/expressive-ui/SKILL.md)
 
 ## Core reference
 - [Model Class](/llm/expressive-mvc/state/state.md): Instantiation, properties, methods, events, context

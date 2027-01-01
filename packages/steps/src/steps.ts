@@ -32,6 +32,7 @@ declare namespace Steps {
   /** A planned item: a step, a parallel group (`group`), or a wait (`answers`). */
   interface Node {
     id: string;
+    /** The step's name - or `then` for a group or function, `wait`, `gate`, `end`. */
     key: string;
     /** Arguments - a duration wait's milliseconds. */
     args: unknown[];
@@ -106,6 +107,7 @@ declare namespace Steps {
    *
    * Per step they fire `catch`, `abort`, `reset`, `close`; across steps deepest first, newest first.
    * Handlers run before fields are restored and see the step's partial writes; keys they write are kept.
+   * A `reset`, `abort` or `close` that throws in an unwind stops it there and fails the run with its error.
    */
   interface On {
     /**
@@ -129,7 +131,11 @@ declare namespace Steps {
      * a lost race) - `then.status` tells which. Skips a clean end, a recovered failure and `then.end()`.
      */
     abort?: Handler;
-    /** The subtree ended, any way - a finally over it, last. */
+    /**
+     * The subtree ended, any way - a finally over it, last.
+     *
+     * On a clean finish it runs before the next step in sequence; a throw fails the subtree, as a step's would.
+     */
     close?: Handler;
   }
 
@@ -153,7 +159,7 @@ declare namespace Steps {
      * Inside a step: park the plan for a duration - units summed.
      *
      * A wait nothing answers, journaled `wait#n` with `args: [ms]`. The next step in sequence runs once
-     * it passes - backoff, timeouts, nudges.
+     * it passes - backoff, timeouts, nudges. Its timer keeps the process alive.
      *
      * @example
      * this.then({ sec: 30 });
@@ -178,7 +184,8 @@ declare namespace Steps {
      *
      * Status `waiting`. Answering steps read `undefined` from outside unless an open wait accepts them.
      * An outside call answers the wait whose opening step's first argument `===` its own, else the
-     * oldest; its Promise resolves when that answer's subtree is done. A call no wait accepts throws.
+     * oldest; its Promise resolves when that answer's subtree is done, and rejects if the run fails or
+     * stops first. A call no wait accepts throws.
      *
      * @example
      * this.then(this.approve, this.reject);
@@ -203,7 +210,7 @@ declare namespace Steps {
     readonly self: T;
     /** Where the instance stands - see {@link Steps.Status}. */
     readonly status: Steps.Status;
-    /** Key of a step in flight - the latest invoked, with a group in flight. */
+    /** Key of a step in flight - the latest invoked, with a group in flight; `undefined` between steps. */
     readonly active: string | undefined;
     /** Arguments of each `run()` waiting for the active run to finish. */
     readonly queue: readonly unknown[][];
@@ -222,7 +229,8 @@ declare namespace Steps {
      *
      * Inside a step, where the plan reaches it; from outside, now. Steps in flight settle, what they
      * schedule drops, only `close` fires; `run`'s tail then builds the result from fields. Takes no
-     * value - write why it ended to a field first. To halt now, `stop()` or `abort()`.
+     * value - write why it ended to a field first. Inside a step it must be the last call, handlers
+     * aside. To halt now, `stop()` or `abort()`.
      *
      * @example
      * if (this.found) this.then.end();
@@ -233,10 +241,11 @@ declare namespace Steps {
     /**
      * Inside a step: a gate - only `max` at once; what the step schedules after it holds a slot until done.
      *
-     * Queues FIFO. `max` as a function of `$`, the tracking proxy, is re-read live; `0` pauses. `key`
-     * shares the queue: an object across groups and instances (`only(1, this.manager)` is a mutex), any
-     * other value across this instance. Default: the enclosing group's, else the instance's. A delay
-     * before queueing is a duration ahead of it.
+     * Queues FIFO. `max` as a function of `$`, the tracking proxy, is re-read live; `0` pauses, and
+     * lowering it lets holders finish. Without `$` it is re-read only as slots free or the instance updates.
+     * `key` shares the queue: an object across groups and instances (`only(1, this.manager)` is a mutex),
+     * any other value across this instance. Default: the enclosing group's, else the instance's. A gate
+     * under a slot of the same queue re-enters it. A delay before queueing is a duration ahead of it.
      *
      * @example
      * this.then.only(($) => $.concurrency);
@@ -249,7 +258,7 @@ declare namespace Steps {
      *
      * Pending steps and queued runs drop; in-flight steps settle and commit. The run, the queue and
      * in-flight signals reject with a `Steps.Stopped` - `reason` as its `cause`, and its message when a string.
-     * `set(null)` on the instance stops too.
+     * `set(null)` on the instance stops too. Idle, it does nothing; in `run`'s tail, only the queue rejects.
      */
     stop(reason?: unknown): void;
 
@@ -288,8 +297,8 @@ declare namespace Steps {
     /**
      * Inside a step: its `AbortSignal` - pass it to the call the step awaits.
      *
-     * Aborted on `stop()` or `abort()`, an outside `end`, a failure elsewhere, a race lost, and once the
-     * step settles. A step rejecting with its reason is not a failure.
+     * Aborted on `stop()` or `abort()`, a failure elsewhere, a race lost, and once the step settles - not
+     * by `end()`. A step rejecting with its reason is not a failure; its writes are restored.
      *
      * @example
      * this.page = await fetch(this.url, { signal: this.then.signal });
@@ -303,7 +312,8 @@ declare namespace Steps {
      * Inside a `.catch` handler: schedule what the catch is attached to again, under the same handler.
      *
      * The failed step or the whole group, with its recorded args. The handler holds the policy; backoff
-     * belongs in the retried step. Throws outside a handler.
+     * belongs in the retried step. Gate slots are released first, so a replay queues again. Throws
+     * outside a handler.
      *
      * @example
      * this.scan(site).catch((error) => {
@@ -488,6 +498,7 @@ class Steps extends Model {
   /**
    * The entry - starts a run, or queues one while a run is active; settles with what it returns.
    *
+   * A failed run leaves the queue to proceed; `stop()` and `abort()` reject it.
    * Must be `async`; the only step callable from outside. Before `await this`: field writes and step
    * calls only. After it, the tail: read fields, return or throw - step calls throw. Without `await this`
    * it settles at once. `return await this` is a TS circularity - return from fields. Inside a step,
@@ -502,14 +513,16 @@ class Steps extends Model {
    */
   run?(...args: any[]): Promise<unknown>;
 
-  /** Hook: before each step. Synchronous, the raw instance as `this`; writes are unjournaled. */
+  /** Hook: before each step. Synchronous, the raw instance as `this`; writes are unjournaled, a throw fails the run. */
   protected before?(step: string, args: unknown[]): void;
 
   /**
    * Hook: after each step commits, given its entry - the only journal there is.
    *
-   * Synchronous, the raw instance as `this`; writes are unjournaled. A try a catch took, and the failure
+   * Synchronous, the raw instance as `this`; writes are unjournaled, a throw fails the run. Fires for
+   * `run`, answers, racers and `.catch` functions (`then`) alike. A try a catch took, and the failure
    * ending the run, arrive with `entry.error`; a called `end` arrives too, an implicit one does not.
+   * A later unwind updates the entry in place: `unwound`, `halted`.
    *
    * @example
    * protected after(step: string, entry: Steps.Entry) {
