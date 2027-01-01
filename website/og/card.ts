@@ -29,7 +29,7 @@ const text = (content: string, style: object) =>
   );
 
 /** `size` sets the tagline flush with the wordmark's measured width, 1276px. */
-export const card = (tagline = 'Structure without a framework', size = 90) =>
+export const card = (tagline = 'The full stack, made of classes', size = 90) =>
   h(
     'div',
     {
@@ -102,7 +102,7 @@ export const card = (tagline = 'Structure without a framework', size = 90) =>
           }
         },
         h('span', { style: { color: '#9d7bff' } }, '$'),
-        h('span', {}, 'npm install @expressive/react')
+        h('span', {}, 'npm install @expressive/web')
       )
     )
   );

@@ -1,31 +1,45 @@
+import type { Component } from '@expressive/mvc';
+
 import { Copy } from './copy';
 import { Start } from './hero';
 import { Section } from './section';
 import { style } from './style';
 
-export function Begin() {
+export function Begin({
+  title,
+  about,
+  install,
+  label = 'Add to your app',
+  start,
+  docs,
+  ask,
+  children
+}: {
+  title: string;
+  about: string;
+  install: string;
+  /** What installing it does. */
+  label?: string;
+  start?: string;
+  docs?: string;
+  /** What to put to an agent. */
+  ask: string;
+  /** In small print. */
+  children?: Component.Node;
+}) {
   return (
     <Section id="cta">
       <div _center>
-        <h2>Move just one feature out of hooks.</h2>
-        <p _lead>Start with one, leave the rest. See how it feels.</p>
+        <h2>{title}</h2>
+        <p _lead>{about}</p>
         <div _links>
-          <Start last />
+          <Start last start={start} docs={docs} />
         </div>
         <div _commands>
-          <Copy
-            label="Add to your app"
-            command="npm install @expressive/mvc @expressive/react"
-          />
-          <Copy
-            label="Ask your agent if MVC is right for you."
-            command="npx skills add gabeklein/expressive"
-          />
+          <Copy label={label} command={install} />
+          <Copy label={ask} command="npx skills add gabeklein/expressive" />
         </div>
-        <p _note>
-          The agent skill gives your coding agent the full API and best
-          practices.
-        </p>
+        <p _note>{children}</p>
       </div>
     </Section>
   );

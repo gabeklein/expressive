@@ -39,18 +39,21 @@ export class Switcher extends Component {
   render() {
     const { is, open, root, router, toggle } = this;
     const here = within(router.path);
-    const label = here?.label ?? 'Explore';
+    const label = here?.label ?? 'Framework';
 
     return (
       <div _root ref={root}>
         <button
+          _open={open}
           ref={toggle}
           type="button"
           aria-expanded={open}
           aria-label={here ? `Section: ${label}` : 'Sections'}
           onClick={() => (is.open = !open)}>
           {label}
-          <Icon of="updown" />
+          <span _mark _turned={open}>
+            <Icon of="down" size={14} />
+          </span>
         </button>
         {open && (
           <nav aria-label="Sections" onClick={() => (is.open = false)}>
@@ -83,18 +86,25 @@ export class Switcher extends Component {
 style(Switcher, ($) => ({
   _root: { $md: { position: 'relative' } },
   _button: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
+    pill: [0, 0],
+    gap: 4,
     height: 36,
-    padding: [0, 10],
+    padding: [0, 10, 0, 14],
     fontSize: '0.875rem',
-    fontWeight: 600,
+    fontWeight: 500,
     color: $.ink,
+    background: fade($.fill, 50),
     edge: true,
-    borderRadius: 8,
     ':hover': { background: $.fill }
   },
+  _open: { background: $.fill },
+  _mark: {
+    display: 'flex',
+    color: $.soft,
+    transition: { transform: 150 },
+    $still: { transition: 'none' }
+  },
+  _turned: { transform: 'rotate(180deg)' },
   _nav: {
     display: 'grid',
     gap: 2,
@@ -104,17 +114,17 @@ style(Switcher, ($) => ({
     padding: 6,
     background: $.raised,
     edge: true,
-    borderRadius: 10,
+    borderRadius: 14,
     boxShadow: '0 12px 32px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5))',
     animation: 'settle 120ms ease-out',
     $still: { animation: 'none' },
-    $md: { inset: ['calc(100% + 6px)', 'auto', 'auto', -6], width: 300 }
+    $md: { inset: ['calc(100% + 6px)', 'auto', 'auto', 0], width: 264 }
   },
   _item: {
     display: 'grid',
-    padding: [8, 10],
+    padding: [6, 10],
     lineHeight: 1.4,
-    borderRadius: 7,
+    borderRadius: 8,
     ':hover': { background: $.fill }
   },
   _here: {
@@ -124,7 +134,7 @@ style(Switcher, ($) => ({
   },
   _community: { row: true, $md: { display: 'none' } },
   _place: { padding: [8, 10], color: $.soft },
-  _strong: { fontWeight: 600, color: $.ink },
+  _strong: { fontWeight: 500, color: $.ink },
   _small: { fontSize: '0.75rem', color: $.soft },
   _hr: { width: '100%', margin: [4, 0], border: 0, edge: 'Top' }
 }));
