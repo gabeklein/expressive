@@ -5,8 +5,8 @@ import { Readable } from "node:stream";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
-import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type PluginOption, type Rollup, type UserConfig, type ViteDevServer } from "vite";
-import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
+import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type DevEnvironment, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type PluginOption, type Rollup, type UserConfig, type ViteDevServer } from "vite";
+import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner } from "vite/module-runner";
 
 import type { Settings } from "../settings";
 import { decoded, fits, isCall, owns, verifyGate, type Api, type ApiRoute } from "../server/api";
@@ -26,7 +26,7 @@ import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import hot from "@expressive/dom/vite";
-import { hotRunner, SERVER_HOT, serverHot, type HotRunner } from "./hot";
+import { hotRunner, resaved, SERVER_HOT, serverHot, stampOf, unwritten, type HotRunner } from "./hot";
 import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
@@ -38,6 +38,7 @@ const APP = "app.ts";
 const FETCH_MODULE = "fetch.ts";
 const NODE = "node.ts";
 const LOCAL = "local.ts";
+const FOLDER = /\/index\.[^/]+$/;
 const BUILT = /^(.+)\/(fetch|node)$/;
 const UNBUILT = " is the built server app";
 
@@ -275,17 +276,16 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
   const ownsApi = (file: string) => !!apiRoute(file);
 
-  const scans = new Map<string, { read: Map<string, number | undefined>; scan: Promise<RouteScan> }>();
+  const scans = new Map<string, { read: Map<string, string | undefined>; scan: Promise<RouteScan> }>();
   const bases = new Set<string>();
-  const editedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
   const cached = (file: string, sources: Sources, scan: (source: string, sources: Sources) => Promise<RouteScan>) => {
     let known = scans.get(file);
 
-    if (!known || [...known.read].some(([file, at]) => editedAt(file) !== at)) {
-      const read = new Map([[file, editedAt(file)]]);
+    if (!known || [...known.read].some(([file, at]) => stampOf(file) !== at)) {
+      const read = new Map([[file, stampOf(file)]]);
       const watch = (file: string) => {
-        read.set(file, editedAt(file));
+        read.set(file, stampOf(file));
         bases.add(normalizePath(file));
       };
 
@@ -546,7 +546,30 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(entry => open.has(nameOf(entry))));
   };
 
-  const stubbedIds = new Set<string>();
+  const stubCode = new Map<string, string>();
+  const stub = (environment: { name: string }, id: string, code: string) => (stubCode.set(`${environment.name} ${id}`, code), code);
+
+  /** Those of `modules` a page has to take again - a stub alike before and after an edit to its server module, or one which now fails to load, it does not. */
+  const altering = async ({ name, pluginContainer, logger }: DevEnvironment, modules: EnvironmentModuleNode[]) => {
+    const altered = await Promise.all(
+      modules.map(async ({ id }) => {
+        const key = `${name} ${id}`;
+        const before = stubCode.get(key);
+
+        if (!before) return true;
+
+        try {
+          await pluginContainer.load(id!);
+          return stubCode.get(key) !== before;
+        } catch (error) {
+          logger.error(`${relative(root, id!)} no longer loads for pages importing it, which stay as they are. ${(error as Error).message}`, { timestamp: true });
+          return false;
+        }
+      }),
+    );
+
+    return modules.filter((_, i) => altered[i]);
+  };
   const isPrivate = (file: string) => !!privateOf(file) || inApi(file);
   const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
   const SERVER_CODE = "`_` modules and api/ hold server code; the client gets none of it.";
@@ -576,7 +599,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     const check = (id: string, exempt: boolean, from?: string) => {
       const file = id.split("?")[0];
 
-      if (!id.startsWith("\0") && isPrivate(file) && !(exempt && stubbedIds.has(id)) && !found.has(file)) found.set(file, from);
+      if (!id.startsWith("\0") && isPrivate(file) && !(exempt && stubCode.has(`${context.environment.name} ${id}`)) && !found.has(file)) found.set(file, from);
     };
 
     for (const output of Object.values(bundle)) {
@@ -689,6 +712,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     },
 
     configResolved(config) {
+      if (build === "server") {
+        for (const output of [(config.build.rolldownOptions.output ??= {})].flat()) output.keepNames = true;
+        for (const each of [config.build, config.environments.ssr.build]) each.minify &&= "oxc";
+      }
+
       root = config.root;
       mode = config.mode;
       types = routeTypes(config.plugins);
@@ -724,7 +752,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     async buildStart() {
       if (build === "client") {
         builds.set(root, (exposure = new Exposure()));
-        stubbedIds.clear();
+        stubCode.clear();
         scripts = undefined;
 
         const declared = (route: ApiFile, { errors }: RouteScan) => errors.length && route.kind !== "call" && exposure.api.set(route.file, { ...apiAt(route.file), calls: [], signatures: {}, errors });
@@ -763,8 +791,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
     hotUpdate: {
       order: "post",
-      handler(update) {
+      async handler(update) {
         if (this.environment.name === ROUTES_ENV) updated(update);
+        if (this.environment.name === "client") return update.type === "update" ? altering(this.environment, update.modules) : undefined;
 
         const hotter = hotters.get(this.environment);
 
@@ -866,9 +895,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
 
         const exposed = exposePrivate(module, { calls, signatures, errors, remotes });
-        stubbedIds.add(id);
 
-        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at });
+        return stub(this.environment, id, exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }));
       }
 
       if (route) {
@@ -878,9 +906,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         if (problems.length) this.error(`${route.name}: ${problems.join(" ")}`);
 
         const exposed = expose(route, { calls, signatures, errors, remotes });
-        stubbedIds.add(id);
 
-        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }) + (await forwardLines(this, route));
+        return stub(this.environment, id, exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at }) + (await forwardLines(this, route)));
       }
 
       switch (id) {
@@ -994,6 +1021,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
     configureServer(server) {
       vite = server;
+      resaved(server);
       const { ssr } = server.environments;
       let host: Pick<HotRunner, "import" | "renew">;
 
@@ -1053,23 +1081,18 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         forget();
       });
 
+      /** Every route module runs again for an edit to one or what it imports - a class binds once, so the module binding it can't run again without it. */
       updated = ({ type, file, modules }) => {
         const invalid = new Set<EnvironmentModuleNode>();
-        const dropped = new Set<EvaluatedModuleNode>();
-        const drop = (node?: EvaluatedModuleNode) => {
-          if (!node || dropped.has(node)) return;
-
-          dropped.add(node);
-          routed.evaluatedModules.invalidateModule(node);
-          node.importers.forEach(id => drop(routed.evaluatedModules.getModuleById(id)));
-        };
-
         const stub = generator.moduleGraph.getModuleById(stubOf(file));
 
         [...modules, ...(stub ? [stub] : [])].forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
-        invalid.forEach(mod => drop(routed.evaluatedModules.getModuleById(mod.id!)));
 
-        if (invalid.size) forget();
+        if (invalid.size) {
+          routed.clearCache();
+          forget();
+        }
+
         if (invalid.size || type === "update") edited(file, invalid.size > 0);
       };
 
@@ -1097,6 +1120,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, ownsApi);
 
           if (!problems.length) into.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors, remotes: standing(apiPath(route), remotes) });
+          else if (FOLDER.test(route.file)) return { ...route, problem: `${route.name}: ${problems.join(" ")}` };
         } catch (error) {
           server.config.logger.error(`${route.name}: ${error}`);
         }
@@ -1105,7 +1129,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
         const scanned = new Exposure();
 
-        await Promise.all(routes.map(route => route.kind !== "gate" && scan(route, scanned)));
+        const broken = (await Promise.all(routes.map(route => (route.kind === "gate" ? undefined : scan(route, scanned))))).filter(route => !!route);
+        // A wrong index may have meant a gate - its folder refuses, rather than answer without one.
+        const shut = broken.filter(({ file }) => !routes.some(route => route.kind === "gate" && route.file === file));
 
         const loading = ({ file, ...route }: ApiFile) => ({
           ...route,
@@ -1116,7 +1142,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           },
         });
 
-        return routes.map(({ file, ...route }) => route.kind === "gate" ? loading({ file, ...route }) : ({
+        return [...shut.map(({ name, path, problem }): ApiRoute => ({ name, path, kind: "gate", load: async () => { throw new Error(problem); } })), ...routes.map(({ file, ...route }) => route.kind === "gate" ? loading({ file, ...route }) : ({
           ...loading({ file, ...route }),
           get calls() {
             return openOf(file, scanned.idsOf(file).calls);
@@ -1130,25 +1156,50 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
             return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
           },
-        }));
+        }))];
+      };
+
+      /** Those of the last table - for a save that moves or deletes one first. */
+      let indexes: string[] = [];
+
+      const tabled = () => {
+        const found = () => apiScanned().routes.filter(({ file }) => FOLDER.test(file)).map(({ file }) => file);
+
+        return unwritten([...new Set([...indexes, ...found()])])
+          .then(() => {
+            apiScan = undefined;
+            indexes = found();
+            return tableOf(apiFiles()!.routes);
+          })
+          .catch(error => {
+            table = undefined;
+            throw error;
+          });
       };
 
       const routing: Api = {
         prefix: apiPrefix,
-        routes: () => (table ??= tableOf(apiFiles()!.routes)),
+        routes: () => (table ??= tabled()),
       };
 
       type ServerTable = { routes: ApiRoute[]; broken: ServerModule[]; paths: Map<string, string[][]> };
 
       let serverTable: Promise<ServerTable> | undefined;
       let lastTable: ServerTable | undefined;
+      let serverFound: string[] = [];
 
       /**
        * The `_` modules that serve as routes; those that break the rules serve nothing, each a gate refusing every call at or below it.
        * `paths` are each module's call paths - scanned, else read from its text with those `last` knew - which tell a call from any other POST.
        */
       const serverTableOf = async (last = new Map<string, string[][]>()): Promise<ServerTable> => {
+        await unwritten([...new Set([...serverFound, ...(await serverList()).map(({ file }) => file)])]);
+        serverListing = undefined;
+
         const checked = await serverChecked(sources);
+
+        serverFound = checked.map(({ file }) => file);
+
         const scanned = new Exposure();
         const paths = new Map<string, string[][]>();
 

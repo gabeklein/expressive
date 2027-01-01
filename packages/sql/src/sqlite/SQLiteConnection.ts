@@ -186,7 +186,7 @@ export class SQLiteConnection extends Connection {
   }
 
   protected db(){
-    const client = this._session()?.client;
+    const client = this._lent();
 
     if (!client || client === this._client)
       return this.engine ??= this.#open();
@@ -244,6 +244,8 @@ export class SQLiteConnection extends Connection {
     const run = async <R>(op: (engine: Engine.Statements) => Promise<R>) => {
       const engine = await this.#statements();
 
+      this._lent();
+
       try {
         return await op(engine);
       }
@@ -272,6 +274,9 @@ export class SQLiteConnection extends Connection {
 
   protected async transact<T>(fn: () => Promise<T>): Promise<T> {
     const db = await this.db();
+
+    this._lent();
+
     const session = this._journal()!.session = await db.transaction?.();
 
     if (!session)
@@ -347,12 +352,22 @@ export class SQLiteConnection extends Connection {
     const indexes: Connection.Step[] = [];
     const rebuilt = new Set<string>();
     const problems: string[] = [];
+    const db = await this.#statements();
+    const existing = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map(({ name }: any) => name as string);
+    const bound = new Set(Array.from(this.using, type => type.table));
 
     for (const type of this.using) {
       const { table } = type;
 
       if (type.schema) {
         problems.push(`static schema is not supported by ${this.constructor.name}.`);
+        continue;
+      }
+
+      const old = renamed(table, existing.filter(name => !bound.has(name)));
+
+      if (old) {
+        problems.push(old);
         continue;
       }
 
@@ -948,6 +963,13 @@ function definition(field: Field, adding?: boolean){
   if (onUpdate) parts += ` ON UPDATE ${onUpdate}`;
 
   return parts;
+}
+
+function renamed(table: string, existing: string[]){
+  const old = existing.find(name => name.startsWith(`${table}$`) && /^\d+$/.test(name.slice(table.length + 1)));
+
+  if (old)
+    return `Table ${old} may hold rows of ${table}, left by a build that changed the class's name. Move them, then drop it - or rename it to ${table}.`;
 }
 
 function moved(field: Field, existing: string[]){

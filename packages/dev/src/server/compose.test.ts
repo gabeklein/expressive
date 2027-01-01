@@ -4,6 +4,7 @@ import { matchPattern } from "@expressive/url";
 import { Current, HttpError, NotFound, Redirect } from "@expressive/rpc";
 
 import { compose, refuse, routed } from "./compose";
+import type { HandleArgs } from "../settings";
 import { install } from "./install";
 
 install();
@@ -468,6 +469,264 @@ describe("handle", () => {
 
     expect(await (await app(page("/"))).json()).toEqual({ env: {}, props: {} });
     await vi.waitFor(() => expect(error).toHaveBeenCalledWith("waitUntil:", new Error("late")));
+  });
+});
+
+describe("settle", () => {
+  const tick = (ms = 1) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+  /** `handle` in a session which closes as its function settles, and what `reply` does in it. */
+  function session(below: () => unknown, sending: (args: HandleArgs) => Promise<unknown> = ({ next, settle }) => settle(next())) {
+    const log: string[] = [];
+    const task = (name: string, ms = 1) => tick(ms).then(() => void log.push(`${name} in ${store.getStore()}`));
+
+    const app = compose({
+      handle: args => store.run("session", () => sending(args)).finally(() => log.push("closed")) as Promise<void>,
+    }, {
+      api: {
+        prefix: "/api",
+        routes: () => [
+          { name: "api/(work).ts", path: ["work"], kind: "route" as const, load: () => ({ GET: below, HEAD: below }) },
+          { name: "api/tally.ts", path: ["tally"], kind: "call" as const, calls: { run: [] }, load: () => ({ run: below }) },
+        ],
+      },
+    });
+
+    return { app, log, task };
+  }
+
+  it("will reply at once, and stay open for a call's background work", async () => {
+    const { app, log, task } = session(() => {
+      const { background, ctx } = Current.get();
+
+      background(task("first").then(() => background(task("nested"))));
+      ctx.waitUntil(task("second", 5));
+      background(Promise.reject(new Error("late")));
+      return "ok";
+    });
+
+    const reply = await app(call("run", []));
+
+    expect([await reply.json(), ...log]).toEqual(["ok"]);
+    await vi.waitFor(() => expect(log).toEqual(["first in session", "nested in session", "second in session", "closed"]));
+    expect(error.mock.calls).toEqual([["waitUntil:", new Error("late")]]);
+  });
+
+  it("will stay open for work after send, and hand the host all of it", async () => {
+    const waitUntil = vi.fn();
+    const { app, log, task } = session(async () => {
+      await Current.get().send(201);
+      await task("after");
+    });
+
+    const reply = await app(page("/api/work"), { ctx: { waitUntil } });
+
+    expect([reply.status, ...log]).toEqual([201]);
+    await Promise.all(waitUntil.mock.calls.map(([work]) => work));
+    expect(log).toEqual(["after in session", "closed"]);
+  });
+
+  it("will read it as the database session open around it does", async () => {
+    const SESSION = Symbol.for("@expressive/orm.session");
+    const stop = vi.fn();
+    const chunks = ["a", "b"];
+    const read = vi.fn((_body: ReadableStream) => ({
+      next: async () => (chunks.length ? { done: false, value: new TextEncoder().encode(chunks.shift()) } : { done: true }),
+      stop,
+    }));
+    const { app, log } = session(() => new Response(new ReadableStream()));
+
+    (globalThis as any)[SESSION] = () => read;
+
+    try {
+      const reply = await app(page("/api/work"));
+
+      expect([await reply.text(), stop.mock.calls.length]).toEqual(["ab", 0]);
+      await vi.waitFor(() => expect(log).toEqual(["closed"]));
+    } finally {
+      delete (globalThis as any)[SESSION];
+    }
+  });
+
+  it("will roll back a database transaction open around it when its body fails", async () => {
+    const FAILED = Symbol.for("@expressive/orm.failed");
+    const inside: unknown[] = [];
+    const { app, log } = session(() => new Response(new ReadableStream({ pull: () => { throw new Error("mid"); } }, { highWaterMark: 0 })));
+
+    (globalThis as any)[FAILED] = () => inside.push(store.getStore());
+
+    try {
+      await expect((await app(page("/api/work"))).text()).rejects.toThrow("mid");
+      await vi.waitFor(() => expect(log).toEqual(["closed"]));
+      expect(inside).toEqual(["session"]);
+    } finally {
+      delete (globalThis as any)[FAILED];
+    }
+  });
+
+  it("will not roll back a database transaction for a path no route serves", async () => {
+    const FAILED = Symbol.for("@expressive/orm.failed");
+    const failed = vi.fn();
+    const { app } = session(() => "ok");
+
+    (globalThis as any)[FAILED] = failed;
+
+    try {
+      expect((await app(page("/api/nothing"))).status).toBe(404);
+      expect(failed).not.toHaveBeenCalled();
+    } finally {
+      delete (globalThis as any)[FAILED];
+    }
+  });
+
+  it("will mark what next resolves, for the session not to read it again", async () => {
+    let marked: unknown;
+    const app = compose({ handle: async ({ next }) => void (marked = (await next() as any)[Symbol.for("@expressive/orm.bound")]) });
+
+    await app(page("/"), { assets: { fetch: async () => new Response("file") } });
+    expect(marked).toBe(true);
+  });
+
+  it("will read a reply's own stream inside, and stay open until it ends, fails or is cancelled", async () => {
+    let pulls = 0;
+
+    const { app, log } = session(() => new Response(new ReadableStream({
+      async pull(controller) {
+        await tick();
+        log.push(`pull in ${store.getStore()}`);
+        if (++pulls == 2) controller.close();
+        else if (pulls == 4) controller.error(new Error("mid"));
+        else controller.enqueue(new Uint8Array([65]));
+      },
+      cancel: () => void log.push(`cancel in ${store.getStore()}`),
+    }, { highWaterMark: 0 })));
+
+    const ended = await app(page("/api/work"));
+
+    await tick(5);
+    expect(log).toEqual([]);
+    expect(await ended.text()).toBe("A");
+    await vi.waitFor(() => expect(log).toEqual(["pull in session", "pull in session", "closed"]));
+    log.length = 0;
+
+    await expect((await app(page("/api/work"))).text()).rejects.toThrow("mid");
+    await vi.waitFor(() => expect(log).toEqual(["pull in session", "pull in session", "closed"]));
+    log.length = 0;
+
+    await (await app(page("/api/work"))).body!.cancel();
+    await vi.waitFor(() => expect(log).toEqual(["cancel in session", "closed"]));
+    log.length = 0;
+  });
+
+  it("will stay open until a source cancelled mid-read has stopped", async () => {
+    const { app, log } = session(async () => {
+      await Current.get().send((async function* () {
+        try {
+          await tick(5);
+          yield "a";
+        } finally {
+          await tick(5);
+          log.push(`stopped in ${store.getStore()}`);
+        }
+      })());
+    });
+
+    const reader = (await app(page("/api/work"))).body!.getReader();
+    const read = reader.read();
+
+    await tick();
+    await reader.cancel();
+    await read;
+    await vi.waitFor(() => expect(log).toEqual(["stopped in session", "closed"]));
+  });
+
+  it("will not wait on a HEAD's body, a static file's or none", async () => {
+    const { app, log } = session(() => new Response(new ReadableStream()));
+
+    expect((await app(page("/api/work", { method: "HEAD" }))).body).toBeNull();
+    await vi.waitFor(() => expect(log).toEqual(["closed"]));
+    log.length = 0;
+
+    const file = await app(page("/a.txt"), { assets });
+
+    await vi.waitFor(() => expect(log).toEqual(["closed"]));
+    log.length = 0;
+    expect(await file.text()).toBe("page /a.txt");
+
+    const empty = session(() => {});
+
+    expect((await empty.app(page("/api/work"))).status).toBe(204);
+    await vi.waitFor(() => expect(empty.log).toEqual(["closed"]));
+  });
+
+  it("will send its reply where handle doesn't wait for it, ignoring what handle returns", async () => {
+    const own = vi.fn();
+    const { app } = session(() => "app", async ({ next, settle }) => {
+      void settle(next().then(reply => new Response(reply.body, { status: 202 })));
+      return new Response(new ReadableStream({ cancel: own }));
+    });
+
+    const reply = await app(page("/api/work"));
+
+    expect([reply.status, await reply.text()]).toEqual([202, "app"]);
+    expect(own).toHaveBeenCalled();
+  });
+
+  it("will drop the app's reply for another, and refuse next() after it", async () => {
+    const cancel = vi.fn();
+    const { app } = session(() => new Response(new ReadableStream({ cancel })), async ({ next, settle }) => {
+      await next();
+      await settle(new Response("other"));
+      await next();
+    });
+
+    expect(await (await app(page("/api/work"))).text()).toBe("other");
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(new Error("next() was called after settle() sent the reply.")));
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it("will log a throw after the reply, and answer with one before it", async () => {
+    const late = session(() => "ok", async ({ next, settle }) => {
+      await settle(next());
+      await settle(new Response());
+    });
+
+    expect(await (await late.app(page("/api/work"))).text()).toBe("ok");
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(new Error("settle() runs once per request.")));
+
+    const wrong = session(() => "ok", ({ next, settle }) => settle(next as never));
+
+    expect((await wrong.app(page("/api/work"))).status).toBe(500);
+    expect(error).toHaveBeenCalledWith(new TypeError("settle() sends a Response, not function - pass it next(), called: settle(next())."));
+  });
+
+  it("will cancel the reply it was sending where handle throws at once", async () => {
+    const cancel = vi.fn();
+    const { app } = session(() => new Response(new ReadableStream({ cancel })), async ({ next, settle }) => {
+      void settle(next());
+      throw new Error("handler");
+    });
+
+    expect((await app(page("/api/work"))).status).toBe(500);
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  });
+
+  it("will throw once handle has returned", async () => {
+    let settle!: HandleArgs["settle"];
+    const { app } = session(() => "ok", async args => void ({ settle } = args));
+
+    await app(page("/api/work"));
+    await expect(settle(new Response())).rejects.toThrow("settle() was called after handle returned");
+  });
+
+  it("will keep handle's own waitUntil work inside", async () => {
+    const { app, log, task } = session(() => "ok", ({ ctx, next, settle }) => {
+      ctx.waitUntil(task("own"));
+      return settle(next());
+    });
+
+    await (await app(page("/api/work"))).text();
+    await vi.waitFor(() => expect(log).toEqual(["own in session", "closed"]));
   });
 });
 

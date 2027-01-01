@@ -140,6 +140,21 @@ describe('Router (headless)', () => {
     expect(router.path).toBe('/b');
   });
 
+  it('will keep the entry on screen when a replace overtakes a push', async () => {
+    const router = Router.new();
+    await walk(router, '/a');
+
+    router.go('/b');
+    router.go('/c', true);
+    await settle(router);
+    expect(router.entries).toEqual(['/', '/a', '/c']);
+
+    router.go('/d', true);
+    router.go('/e', true);
+    await settle(router);
+    expect(router.entries).toEqual(['/', '/a', '/e']);
+  });
+
   it('will truncate forward history on go after back', async () => {
     const router = Router.new();
     await walk(router, '/a', '/b', -1, '/c');

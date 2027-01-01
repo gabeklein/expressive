@@ -202,9 +202,9 @@ fields suspend through the Route boundary.
 
 | Member  | Renders                                                                                         |
 | ------- | ----------------------------------------------------------------------------------------------- |
-| `Item`  | A single link (defaults to a `Link` using the route's `label`).                                 |
-| `List`  | The container wrapping a level of items.                                                        |
-| `Group` | A nested section; transparent by default - override to turn route nesting into headed sections. |
+| `Item`  | A page: an `<li>` with a `Link` by the route's `label`, then `children`, the pages below it.    |
+| `List`  | The `<ul>` around a level of entries.                                                           |
+| `Group` | A scope with no page: an `<li>` with its `children` - override to give it a heading.            |
 
 ```tsx
 import { Component } from '@expressive/mvc';
@@ -217,16 +217,16 @@ class SideNav extends NavLinks {
 
   Group({ label, children }: { label?: string; children?: Component.Node }) {
     return (
-      <section>
+      <li>
         <h3>{label}</h3>
         {children}
-      </section>
+      </li>
     );
   }
 }
 ```
 
-`Item` and `Group` receive the route's `path`, `label` and `meta` as props, plus `active`. A `Group` is `active` when a route below it matches, as `Route.matched`. A route's shape comes from its JSX props and a `render()` override - like matching, NavLinks doesn't read class fields - so a `NavLinks` placed before its routes (a sidebar ahead of the page) lists them on its first render, server rendering included. A route is a page link if its JSX declares `as`, its class overrides `render()`, or has content of its own; otherwise its routes form a `Group`. Routes with `none` or a string `redirect` are left out, as are `:param` routes and catch-alls with their children - their URLs need data, so render those links yourself; a function guard is listed. Class fields and values assigned at runtime - in `new()`, instruction fields, getters - don't change whether a route is a page or skipped; a computed `to`, `label` or `meta` shows once the route mounts. Routes rendered inside other components, routes a nested scope adds through `get children()`, and siblings after a `NavLinks` placed between routes appear once they mount.
+`Item` and `Group` receive the route's `path`, `label` and `meta` as props, plus `active` and `children`, the `List` of what is below. An `Item` which leaves out `children` hides those pages. A `List` other than `<ul>` or `<ol>` needs its own `Item` and `Group`, without `<li>`. A `Group` is `active` when a route below it matches, as `Route.matched`. A route's shape comes from its JSX props and a `render()` override - like matching, NavLinks doesn't read class fields - so a `NavLinks` placed before its routes (a sidebar ahead of the page) lists them on its first render, server rendering included. A route is a page link if its JSX declares `as`, its class overrides `render()`, or has content of its own; otherwise its routes form a `Group`. Routes with `none` or a string `redirect` are left out, as are `:param` routes and catch-alls with their children - their URLs need data, so render those links yourself; a function guard is listed. Class fields and values assigned at runtime - in `new()`, instruction fields, getters - don't change whether a route is a page or skipped; a computed `to`, `label` or `meta` shows once the route mounts. Routes rendered inside other components, routes a nested scope adds through `get children()`, and siblings after a `NavLinks` placed between routes appear once they mount.
 
 These members are overridable reactive subcomponents bound to the live instance - the same mechanism `Component` provides, via [subcomponents](https://github.com/gabeklein/expressive/blob/main/packages/react/README.md#subcomponents).
 

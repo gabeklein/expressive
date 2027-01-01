@@ -9,8 +9,6 @@ description: The base Model class - every method, static, and lifecycle hook
 import { Model } from '@expressive/mvc';
 ```
 
-Members marked <small>(host)</small> exist once a host is loaded - import `'@expressive/react'` once in your entry, or render with `@expressive/dom`. Those marked <small>(React)</small> are React-only.
-
 ## Static methods
 
 ### `Model.new(...args)`
@@ -28,12 +26,14 @@ const counter = Counter.new({ count: 10 }, (self) => {
 });
 ```
 
-> Always use `.new()` instead of `new Counter()`. The latter constructs but does not activate - properties aren't managed until activation.
+Later objects win over earlier ones. A [`Context`](/mvc/api/utilities#context) among the arguments becomes the instance's home.
+
+`new Counter()` constructs without activating: fields are not managed, and one still inactive after the current tick is reported as `unused`. Use it for a child field, which its owner activates, or for an instance about to be placed in a context. Everywhere else, use `.new()`.
 
 Callbacks can return:
 
 - `() => void` - cleanup function, called on destroy.
-- `object` - merged as initial values.
+- plain `object` - merged as initial values. A Model instance is ignored.
 - `array` - flattened and re-processed.
 - `Promise` - holds `ready` and effects until it resolves. `.new()` still returns the instance at once; a rejection is reported to [`catch` handlers](#error-handling) with kind `setup`, and the instance is destroyed.
 
@@ -73,14 +73,27 @@ const stop = Counter.on({
 });
 ```
 
-Handlers run ancestor-first. A function runs once per stage, however often or on however many classes it is registered.
+Handlers run ancestor-first, except `catch`. A function runs once per stage, however often or on however many classes it is registered.
 
-Activation is a queue: `setup` handlers, then own fields become managed, then constructor args and the `new()` hook, then `ready` handlers, then context registration. A function passed alone is a `setup` handler. So each phase means:
+Activation runs in this order:
+
+1. The instance takes its place - its owner, and its home context.
+2. `setup` handlers.
+3. Fields become managed, and instructions resolve.
+4. Constructor arguments apply, in order.
+5. Child instances in fields activate, through to their own `new()`.
+6. `new()`.
+7. Required factories - `set(factory, true)`, `set(factory, callback)` - and `init` of a custom `def`.
+8. `ready` handlers, once children and any returned promise settle. Then effects.
+
+So a function argument sees children in place but not started, `new()` sees them started, and a required factory has not run when `new()` reads its field - that read suspends.
+
+Each stage:
 
 - `type` - runs once when the class first bootstraps, before its members are classified and bound. Receives the class itself, so a handler can inspect or reshape the prototype first. Registered on a base class, it runs for each subclass too.
-- `setup` - per-instance, before properties are observed and before `new()`. May return a cleanup, further constructor args, or an object of values to assign.
-- `ready` - per-instance, after the instance's `new()` - own values are observed and constructor args applied by then. May return a cleanup. When `new()` is async, or any earlier step returns a promise, `ready` waits for it to resolve, after context placement; a rejection (reported to `catch` as `setup`) or a destroy first skips it. Readiness is per tree: a parent waits for the children it owned at activation to settle, a hold on the parent when they activate reaches them, and children settle first.
-- `method(key, fn, self)` - each time a method is bound to an instance: first read, an assigned replacement, the rebind after a hot patch. `fn` is the bound function. A handler registered later misses existing bindings. `_` methods are never bound, so never reach it. Meant for tooling.
+- `setup` - per-instance, before fields are managed and before arguments apply, so it reads the class's defaults. May return a cleanup, further constructor args, or an object of values to assign.
+- `ready` - per-instance, after the instance's `new()` and required factories. May return a cleanup. When `new()` is async, or any earlier step returns a promise, `ready` waits for it to resolve; a rejected `new()` or a destroy first skips it. Readiness is per tree: a parent waits for the children it owned at activation to settle, a hold on the parent when they activate reaches them, and children settle first.
+- `method(key, fn, self)` - each time a method is bound to an instance: first read, a replacement passed to `set({ ... })`, the rebind after a hot patch. `fn` is the bound function. A replacement assigned with `=` after the first read is stored as given and not reported. A handler registered later misses existing bindings. `_` methods are never bound, so never reach it. Meant for tooling.
 - `catch(error, kind, key?)` - see [Error handling](#error-handling).
 
 ### Error handling
@@ -91,8 +104,8 @@ When an instance fails _out of turn_ - somewhere no caller could have caught it 
 | -------- | ------------------------------------------------------------------------------------------ |
 | `dead`   | a write to a destroyed instance - stored without dispatch                                  |
 | `unused` | an instance constructed with `new` but never activated in that tick                        |
-| `getter` | a computed getter threw while refreshing - its value becomes `undefined`; `key` is the getter |
-| `setup`  | an async constructor callback, `setup` handler or `new()` rejected - the instance is then destroyed |
+| `getter` | a computed which has had a value threw while refreshing - its value becomes `undefined`; `key` is the field |
+| `setup`  | an async constructor callback, `setup` handler or `new()` rejected - the instance is then destroyed. Also a required async factory which rejected: `key` is its field, the instance survives and becomes ready, and reading the field throws the error |
 | `effect` | an effect, or a function returned by a `set()` listener, threw during a flush             |
 
 They behave like nested `catch` blocks: most-derived class first, last registered first, and a handler registered on several classes runs once, at the outermost. Return the error (or another value) to pass it on; return nothing to handle it; throw to let it escape immediately.
@@ -103,18 +116,18 @@ Passed off the end, a destroyed write outputs nothing, `unused` logs a warning, 
 Model.on({
   catch(error, kind, key) {
     if (kind == 'unused') return error;
-    reportError(error, { state: String(this), kind, key });
+    report(error, { state: String(this), kind, key });
   }
 });
 ```
 
-A getter that throws on its _first_ read throws to the reader instead. `Component.catch()` is a separate, per-instance boundary for child render errors - see [Component](/mvc/api/component).
+A getter which has had no value yet throws to every reader instead, until it computes. `Component.catch()` is a separate, per-instance boundary for child render errors - see [Component](/mvc/api/component).
 
 <a id="modelget" />
 
-### `Model.get(...)` <small>(host)</small>
+### `Model.get(...)`
 
-Fetches an instance of this class from context and subscribes the reading component to the properties it accesses. In React, context is what a [`Component`](/mvc/api/component) renders or a `<Component for>` element provides.
+Fetches an instance of this class from context. Called while a component renders, it uses that component's context - what a [`Component`](/mvc/api/component) or a `<Component for>` element above provides - and subscribes the component to the properties it reads. Anywhere else it reads the root context, untracked; no host is needed for that.
 
 ```tsx
 function Profile() {
@@ -124,9 +137,9 @@ function Profile() {
 ```
 
 - Throws `Could not find UserProfile in context.` if the instance is not provided above.
-- Re-subscribes (and refreshes) if the upstream instance is replaced or arrives after mount.
-- Outside a render it reads the root context, untracked; through `state.get(Type)`, that instance's context.
-- A React hook: call it unconditionally at the top of a function component or `render()`.
+- Follows context: the component re-renders if the provided instance is replaced, or arrives later.
+- An event handler or a timer is outside the render, so `get()` there reads root. Keep the instance from render instead - `const { is: profile } = UserProfile.get()`.
+- Under React it is a hook: call it unconditionally, at the top.
 
 #### Optional lookup
 
@@ -180,7 +193,11 @@ Type the parameter from the instance (`T['id'] | false`) so the base forms stay 
 const values = state.get();
 ```
 
-Returns a frozen plain object of current values. Exotic values (refs, computed) are unwrapped via their internal `.get()`. Recursive - exports child instances too. Handles circular references.
+Returns a frozen plain object of current values. Child instances, refs, `has()` and `map()` export through their own `get()`, recursively, and circular references are kept as such.
+
+- A value with a `get()` that takes no parameters is replaced by what it returns. One which throws `false` leaves its key out - `ref(this)` does.
+- A computed or a lazy factory appears only once something has read it. Read the fields you need, rather than rely on `get()` to compute them.
+- An unset `set<T>()` placeholder is left out.
 
 ### `get(effect)` - tracked effect
 
@@ -194,11 +211,12 @@ const stop = state.get((current, changed) => {
 ```
 
 - `current` - tracking proxy. Reads create subscriptions, including reads off an instance fetched with `current.get(Type)` or `current.get(Model)`.
-- `changed` - readonly array of keys changed since last run, empty on the first, even a deferred one.
+- `changed` - readonly array of keys changed since last run, empty on the first run.
 - Return a cleanup function, `null` (cancel), a promise, or `void`. A promise holds the effect until it settles: changes meanwhile cause one re-run after.
 - Returns a [`Model.Release`](/mvc/api/types#modelreleaser) - call it to stop the effect, or `await` it to stop once settled and receive the latest async run's value.
-- Cleanup receives `true` (about to re-run), `false` (cancelled), or `null` (instance destroyed).
-- Suspense throws inside an effect pause the effect until resolved.
+- Cleanup receives `true` (about to re-run), `false` (stopped), or `null` (instance destroyed).
+- Reading a pending value pauses the effect until it resolves.
+- An effect does not re-run for a key it wrote itself during that run, even if it read it.
 
 > To watch a single property or event instead of tracking reads, use `set(event, callback)` below.
 
@@ -242,7 +260,7 @@ const updated = await state.set();
 // updated: readonly string[] - keys that changed in the batch
 ```
 
-Resolves when the current flush completes. Empty if no update is pending. Also activates the instance if it was created with `new` instead of `.new()`.
+The list is readable at once - `state.set()[0]` - and awaiting it waits for the flush. Empty if no update is pending. While an async `new()` holds the instance it waits for that too, and rejects if the instance is destroyed first. Also activates an instance created with `new` instead of `.new()`.
 
 ### `set(assign, silent?)` - merge values
 
@@ -251,7 +269,9 @@ state.set({ count: 5, name: 'Alice' });
 state.set(saved, true); // silent - no events, no report if destroyed
 ```
 
-Only known properties and methods are applied. Unknown keys are ignored. `is` is always ignored. [Unmanaged](#unmanaged-fields) `_` fields are assigned too. Silent mode is useful during teardown.
+Only known properties and methods are applied. Unknown keys, computeds and `is` are ignored. [Unmanaged](#unmanaged-fields) `_` fields are assigned too.
+
+Silent mode stores the values and tells no one: effects do not re-run, and a computed which was already read keeps its old value until another of its dependencies changes. It is meant for teardown.
 
 Methods can be replaced:
 
@@ -272,29 +292,20 @@ state.set({ count: 'no' }); // error - count is a number
 state.set({ kount: 5 }); // fine by the type-checker - unknown key, ignored at runtime
 ```
 
-#### Self-calls under polymorphic `this`
+#### Calling it on `this`
 
-Calling `this.set({ field })` from **inside a subclassable class** fails to type-check:
+Inside a class, `this.set({ field })` does not type-check: `this` could be any subclass, so TypeScript cannot check the value against `this['field']`. Assign the field, or cast to the class:
 
 ```ts
-class Base extends Model {
+class Route extends Model {
   path = '/';
+
   go() {
-    this.set({ path: '/x' }, true);
-    //        ^ Type '{ path: string }' is not assignable to 'Assign<this>'
+    this.path = '/x';
+    (this as Route).set({ path: '/x' }, true); // where silent is needed
   }
 }
 ```
-
-Inside the class body `this` is the polymorphic `this` type, so `this[K]` is unresolved and TypeScript cannot verify the literal's value types - and that value-check is the *only* thing `Assign<this>` enforces. Every `keyof this`-based alternative fails identically (a generic-inferred parameter, `Partial<Values<this>>`, even the keyed pair `set('path', v)` - the string literal isn't provably `keyof this`).
-
-The fix is a cast to the concrete class, which loses **no real safety** - the value-check it bypasses was never available under polymorphic `this`:
-
-```ts
-(this as Base).set({ path: '/x' }, true);
-```
-
-> This is a TypeScript limitation (mapped types over polymorphic `this`), not a bug here. External callers on a concrete instance (`base.set({ path })`) type-check normally. No looser parameter type can both accept the literal *and* value-check it while `this` is unresolved - it's pick-one, so the cast is the idiomatic escape hatch.
 
 ### `set(callback)` - listen to all updates
 
@@ -306,7 +317,7 @@ const stop = state.set((key, self) => {
 
 Fires synchronously for every property assignment that changes a value, plus explicit dispatches. `stop()` returns `true` if the listener was removed, `false` if it was already gone.
 
-The callback can return:
+It does not run on registration, and does not hear destruction - use `set(null, callback)`. The callback can return:
 
 - A function - called once when the batch settles. Returning the same function for several events in one tick still runs it once - dedupe is by identity. If it throws, the error is reported to [`catch` handlers](#error-handling) with kind `effect`.
 - `null` - auto-unsubscribe after this invocation.
@@ -327,9 +338,9 @@ Useful for signaling internal mutations (e.g. an array pushed) or custom events.
 state.set(null);
 ```
 
-Destroys the instance. Children are destroyed first, listeners are notified, cleanup runs, and dispatch stops.
+Destroys the instance and the children it owns, runs cleanup, and stops dispatch. Calling it again does nothing. See [Destruction](/mvc/guides/state-classes#destruction) for the order.
 
-Afterward, an assignment is stored without dispatch - the writer reads back what it wrote, so a late async continuation runs to its end. Each such write is reported with kind `dead` ([Error handling](#error-handling)); unhandled, it outputs nothing. Repeated late writes mean work outlived its owner - cancel it in a cleanup rather than guarding writes. Subscribing (`get(effect)`, `set(callback)`) on a destroyed instance still throws.
+Afterward, an assignment is stored without dispatch - the writer reads back what it wrote, so a late async continuation runs to its end. Each such write is reported with kind `dead` ([Error handling](#error-handling)); unhandled, it outputs nothing. Subscribing (`get(effect)`, `set(callback)`) on a destroyed instance still throws.
 
 ### `set(event, callback)` - watch a specific key or event
 
@@ -355,9 +366,9 @@ For keys not known when the class is written, use a [`map()`](/mvc/api/instructi
 Non-enumerable self-reference. Two purposes:
 
 1. **Write access after destructuring** - `const { is: counter, count } = state; counter.count = 5;`
-2. **Silent reads inside tracking contexts** - `current.is.value` reads without subscribing. An unset field still suspends; declare it `set(factory, false)` to read `undefined` instead.
+2. **Reads which do not subscribe** - `current.is.value` reads without subscribing. An unset field still suspends; declare it `set(factory, false)` to read `undefined` instead.
 
-`state.is === state` always, likewise `state.is.is === state.is`.
+On the instance, `state.is === state`. On the proxy an effect or `render()` receives, `is` is the instance behind it.
 
 ### Unmanaged fields
 
@@ -382,13 +393,13 @@ class Cart extends Model {
 }
 ```
 
-Runs once after activation, wherever the instance is created - including during server render. Return a cleanup function to run on destruction, or `void`. `new?()` is declared as an optional protected member of `Model`, so its signature is type-checked and `override` catches a misspelling. If it returns a promise that rejects, the rejection is reported with kind `setup`. Setup that must accompany the instance itself goes here; client-only resources (DOM, timers, subscriptions) go in an effect declared here - `this.get(() => { ...; return cleanup })` - which a host holds until the owning component commits.
+Runs once, near the end of activation, wherever the instance is created - including during server render. Return a cleanup function to run on destruction, a promise, or `void`. A promise holds `ready` and effects until it resolves; one that rejects is reported with kind `setup`, and the instance is destroyed. An edit to `new()` under hot reload applies to instances created afterwards. `new?()` is declared as an optional protected member of `Model`, so its signature is type-checked and `override` catches a misspelling. Setup that must accompany the instance itself goes here; client-only resources (DOM, timers, subscriptions) go in an effect declared here - `this.get(() => { ...; return cleanup })` - which a host holds until the owning component commits.
 
 ## Iteration
 
 ```ts
 for (const [key, value] of state) {
-  // yields managed properties
+  // each managed property, instructions included
 }
 ```
 

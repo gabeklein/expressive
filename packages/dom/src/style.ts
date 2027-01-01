@@ -46,15 +46,17 @@ function sheet(document: Document): Styles {
     live: () => !!element?.sheet,
     has: (prelude) => !!names?.has(prelude),
     insert(rule, index) {
-      if (names) {
-        const [, depth, ordinal] = ENTRY.exec(rule)!;
+      const { sheet } = element!;
 
-        index = positions.findIndex(([d, o]) => d > +depth || d == +depth && o > +ordinal);
-        if (index < 0) index = positions.length;
-        positions.splice(index, 0, [+depth, +ordinal]);
-      }
+      if (!names) return sheet!.insertRule(rule, index);
 
-      element!.sheet!.insertRule(rule, index);
+      const [, depth, ordinal] = ENTRY.exec(rule)!;
+
+      index = positions.findIndex(([d, o]) => d > +depth || d == +depth && o > +ordinal);
+      if (index < 0) index = positions.length;
+
+      sheet!.insertRule(rule, index);
+      positions.splice(index, 0, [+depth, +ordinal]);
     },
     root: (key, css) => root(document, key, css),
     serialize: (declarations) => serialize(document, declarations)

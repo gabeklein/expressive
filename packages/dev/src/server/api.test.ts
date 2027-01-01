@@ -314,6 +314,15 @@ describe("api routes", () => {
   });
 });
 
+it.each([undefined, null, {}])("will refuse a folder whose gate loads as %s", async gate => {
+  const GET = vi.fn();
+  const api = serve([route(["a"], { default: gate }, "gate"), route(["a", "b"], { GET })]);
+
+  expect((await api("/api/a/b")).status).toBe(500);
+  expect(String(error.mock.calls[0])).toContain("api/a.ts: its default is its folder's gate - a function, not");
+  expect(GET).not.toHaveBeenCalled();
+});
+
 describe("api calls", () => {
   const callable = (path: string[], exports: Exports, calls: Record<string, string[] | null>, classes: Record<string, string> = {}, remotes: Record<string, string> = {}): ApiRoute => ({ ...route(path, exports, "call"), calls, classes, remotes });
 

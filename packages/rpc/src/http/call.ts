@@ -4,6 +4,7 @@ import { bodyOf } from "../body";
 import { addressesOf } from "../remote";
 import { ensureInstalled, pass, within } from "../context";
 import { ERRORS, MethodNotAllowed, NotFound } from "../errors";
+import { undo } from "../reply";
 import { reserved, walk, type Tree } from "../route";
 
 export interface HandlerOptions {
@@ -50,12 +51,20 @@ export function handler(tree: Tree, { dev = false, base = "", errors, signatures
     const key = path.join("/");
     const fail = (error: unknown, headers?: Record<string, string>) => failed(error, [], dev, table, headers);
 
+    const undone = undoing(fail);
+
     return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, false, fail, args =>
-      within(request, path.slice(0, -1), () => ran(() => found.fn(...args), [], fail), found.seats, fail));
+      within(request, path.slice(0, -1), () => ran(() => found.fn(...args), [], undone), found.seats, undone));
   };
 }
 
 type Fail = (error: unknown, headers?: Record<string, string>) => Promise<Response>;
+
+/** `fail` for a throw by a gate or call, rather than a request neither ran for. */
+const undoing = (fail: Fail): Fail => error => {
+  undo(error);
+  return fail(error);
+};
 
 async function answer(request: Request, signature: Signature | undefined, sites: boolean, fail: Fail, run: (args: unknown[]) => Promise<Response>): Promise<Response> {
   const refused = refusal(request, sites);
@@ -128,8 +137,10 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
 
   if (!fn) return fail(new NotFound("Not found."));
 
+  const undone = undoing(fail);
+
   return answer(request, found!.endpoint.signatures[name], true, fail, args =>
-    inFolder({ request, found, seats }, () => ran(() => fn(...args), list, fail), fail).catch(fail));
+    inFolder({ request, found, seats }, () => ran(() => fn(...args), list, undone), undone).catch(undone));
 }
 
 type Fetch = (request: Request, ...rest: any[]) => Response | undefined | Promise<Response | undefined>;

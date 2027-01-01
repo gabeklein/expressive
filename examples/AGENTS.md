@@ -1,6 +1,6 @@
 # examples/AGENTS.md
 
-Guide for the examples playground - a Vite app whose pages ship as crawlable, prerendered example pages on the website.
+Guide for the example pages. The website, a `/web` app, is where they are browsed: each ships as a crawlable, prerendered page. What is here beside them serves one page at a time, for editing and specs.
 
 ## Pages are code-first
 
@@ -37,9 +37,9 @@ Every page runs on `@expressive/react` and `@expressive/dom` unchanged. Keep it 
 - No `Suspense`: give the component that owns the pending value a `fallback`.
 - SVG presentation values that differ in attribute casing between hosts (`strokeDasharray`) go in `style`.
 
-## The shell
+## Running a page
 
-`bun run dev` serves the playground: `app/` runs on `@expressive/dom`, framing each page on React. `bun run dev:dom` is the same shell with the frames on dom too. Only `app/frame.react.ts` imports `react`, a dev dependency, and `app/` has a tsconfig of its own since a program can hold one host's JSX types. `highlight.ts` marks up the source shown, here and on the website.
+`bun run dev` serves one page at `/?page=<group>/<page>` on React, `bun run dev:dom` on `@expressive/dom` - packages resolve to their source, so an edit to either shows at once. Only `frame.ts` imports `react`, a dev dependency. For navigation and the source viewer, run the website (`bun run build`, then `bun run dev` in `website/`), which uses built packages.
 
 ## Specs
 
@@ -48,9 +48,8 @@ Each page has a Playwright spec beside it: `pages/<group>/<page>/App.spec.ts`. `
 ```bash
 cd examples && bun run e2e                           # both hosts
 bunx playwright test pages/router/            # one group (trailing slash: exact folder)
-bun run dev:dom                               # dom frames, or one alone: /dom.html?page=<group>/<page>
 ```
 
-- Import `{ expect, test }` from `e2e.ts`. `open('<group>/<page>')` loads the page standalone on the project's host (React at `/?page=`, dom at `/dom.html?page=`). Any `pageerror` or `console.error` fails the test.
+- Import `{ expect, test }` from `e2e.ts`. `open('<group>/<page>')` loads the page standalone on the project's host (`/?page=`, React and dom on a server each). Any `pageerror` or `console.error` fails the test.
 - Drive the page's own story, the one its copy states, with role and text locators and web-first assertions. Stub network with `page.route`. For time, install the clock before `open()`. Pause it (`install({ time: 0 })` then `pauseAt(1000)`) when the spec asserts exact readouts: an unpaused clock still follows real time, which flakes on slow runners. Router navigation flushes run on timers, so router specs keep the clock running and sample while holding.
 - A spec must pass on both projects without branching on `host`. The one intended exception is `component/boundary`'s nested-boundary rebuild.

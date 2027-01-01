@@ -1,4 +1,4 @@
-import { Connection, HOOKED, LISTED, NAMED, PLACE, REFERENCED } from './Connection';
+import { Connection, HOOKED, LISTED, NAMED, PLACE, REFERENCED, undo } from './Connection';
 import { daily, daylong } from './day';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
@@ -694,6 +694,9 @@ async function serve(type: typeof Type, body: unknown): Promise<unknown> {
 
     if (!(error instanceof RemoteError) || error.code == "failed")
       throw error;
+
+    if (error.code == "denied" || error.code == "referenced")
+      undo();
 
     return { error: { code: error.code, message: error.message } };
   }

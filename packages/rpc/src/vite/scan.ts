@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
@@ -79,7 +79,7 @@ const LIBRARY = /^@expressive\//;
 const RELATIVE = /^[./]/;
 const INDEX = /^index\.[cm]?[jt]sx?$/;
 
-export const DECLARED = "An index declares its gate itself - `export default () => guard()`, or a class extending an imported one.";
+const NO_GATE = "An index's default is its folder's gate - a function run before each call, or a Model subclass built for each request.";
 
 const isFunction = (value: Value): value is ESTree.Function | ESTree.ArrowFunctionExpression =>
   value?.type === "FunctionDeclaration" || value?.type === "FunctionExpression" || value?.type === "ArrowFunctionExpression";
@@ -110,6 +110,11 @@ export async function scanModule(file: string, source: string, sources: Sources,
     const problem = unsupported(node);
     if (problem) scan.problems.push(problem);
   }
+
+  scan.problems.push(...(await ungated(module, source, sources, owned)));
+
+  // Re-exported, it isn't among the module's own - and is checked as it loads, being a gate only then.
+  if (!module.exports.has("default") && exportsDefault(module) && (!only || only.has("default"))) await gate(scan, undefined, module, sources, owned, modules);
 
   for (const [name, value] of module.exports) {
     if (name === "default") {
@@ -217,15 +222,115 @@ async function gate(scan: Scan, value: Value, module: Module, sources: Sources, 
 
   if (isFunction(value)) return void (scan.gate = true);
 
-  if (module.body.some(node => node.type === "ExportDefaultDeclaration" && node.declaration.type === "Identifier" && module.imports.has(node.declaration.name)))
-    return void scan.problems.push(DECLARED);
+  if (!value && forwarded(module, "default")) return void (scan.gate = true);
 
   const end = isClass(value) ? await endOf({ cls: value, module }, "default", sources, owned, modules) : undefined;
 
   if (end?.kind === "problem") scan.problems.push(end.problem);
   else if (end?.kind === "model") scan.gate = true;
-  else scan.problems.push("An index's default is its folder's gate - a function run before each call, or a Model subclass built for each request.");
+  else scan.problems.push(NO_GATE);
 }
+
+const exportsDefault = ({ body, exports }: Module) =>
+  exports.has("default") || body.some(node =>
+    node.type === "ExportAllDeclaration" ? node.exportKind !== "type" && !!node.exported && nameOf(node.exported) === "default"
+      : node.type === "ExportNamedDeclaration" && node.exportKind !== "type" && node.specifiers.some(spec => spec.exportKind !== "type" && nameOf(spec.exported) === "default"));
+
+/** What is wrong with a gate's module that has none, but reads as though it does. */
+async function ungated(module: Module, source: string, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
+  const { file, body } = module;
+  const name = basename(file);
+
+  if (!/^(index\.|_)/.test(name) || exportsDefault(module)) return [];
+  if (!source.trim()) return ["It is empty, as a file is while it's being saved, so it may have a gate - delete it for none."];
+
+  const used = commonjs(module);
+
+  if (used) return [`Its use of \`${used}\` reads as CommonJS exports, which gate nothing here - a gate is \`export default\`. If \`${used}\` is something else, rename it.`];
+
+  if (body.some(node => node.type === "ExportNamedDeclaration" && node.specifiers.some(spec => nameOf(spec.exported) === "default")))
+    return ["Its default is exported as a type alone, which gates nothing - drop `type` for a gate."];
+
+  const found = await Promise.all(stars(module, "*").map(async ({ from }) => {
+    // A path beside the index needs no plugin to resolve it, and is another index's own gate or none.
+    const near = INDEX.test(name) && /^\.(\/|$)/.test(from) ? beside(join(dirname(file), from)) : await sources.resolve(from, file);
+
+    if (!near || !isAbsolute(near) || (owned(near) && INDEX.test(basename(near))) || !existsSync(near)) return [];
+
+    sources.watch?.(near);
+
+    return !exportsDefault(moduleOf(near, sources.read(near))) ? [] : [`\`export * from "${from}"\` leaves out its default, which gates nothing here - for a gate, \`export { default } from "${from}"\`; otherwise name what the module exports.`];
+  }));
+
+  return found.flat();
+}
+
+/** What a module may export with as CommonJS, if anything - `exports` or `module` where nothing it is within declares one, or `this` in a file with no `import` or `export` but of types. */
+function commonjs({ body }: Module): string | undefined {
+  const script = !body.some(remains);
+
+  const search = (node: any, own: string[], inner: boolean): string | undefined => {
+    if (!node || typeof node != "object") return;
+
+    if (Array.isArray(node)) {
+      for (const each of node) {
+        const found = search(each, own, inner);
+        if (found) return found;
+      }
+      return;
+    }
+
+    const { type } = node;
+
+    if (type === "TSExportAssignment") return "export =";
+    if (type === "ThisExpression") return script && !inner ? "this" : undefined;
+    if (type === "Identifier" && (node.name === "exports" || node.name === "module") && !own.includes(node.name)) return node.name;
+    if (type === "ImportDeclaration" || type === "ExportAllDeclaration" || (type === "ExportNamedDeclaration" && node.source) || (type === "UnaryExpression" && node.operator === "typeof" && node.argument.type === "Identifier")) return;
+    if (type === "ExportSpecifier") return search(node.local, own, inner);
+
+    const within = [...own, ...declares(node, script)];
+    const unbound = inner || type === "FunctionDeclaration" || type === "FunctionExpression" || type === "PropertyDefinition" || type === "StaticBlock";
+
+    for (const [key, value] of Object.entries(node)) {
+      if (!node.computed && !node.shorthand && (key === "key" || key === "property")) continue;
+
+      const found = search(value, within, unbound);
+      if (found) return found;
+    }
+  };
+
+  return search({ type: "Program", body }, [], false);
+}
+
+/** Whether a statement is still an `import` or `export` with its types stripped. */
+function remains(node: any): boolean {
+  const { importKind, exportKind, declaration, specifiers } = node;
+
+  return isModule(node) && importKind !== "type" && exportKind !== "type" && !declaration?.declare && !/^TS(Interface|TypeAlias)/.test(declaration?.type)
+    && !(specifiers?.length && specifiers.every((spec: any) => spec.importKind === "type" || spec.exportKind === "type"));
+}
+
+/** Names a node declares for what is in it. A script runs in a function given `exports` and `module`, which a `var` or function there only declares again. */
+function declares({ type, body, params, param, init, left, cases }: any, script: boolean): string[] {
+  const statements = (cases?.flatMap((each: any) => each.consequent) ?? (Array.isArray(body) ? body : [init, left])).map((node: any) => node?.declaration ?? node);
+  const declared = statements.flatMap((node: any) =>
+    !node || node.declare ? []
+      : node.type === "VariableDeclaration" ? (script && node.kind === "var" ? [] : node.declarations.flatMap((each: any) => bound(each.id)))
+      : node.type === "ImportDeclaration" ? (node.importKind === "type" ? [] : node.specifiers.filter((spec: any) => spec.importKind !== "type").map((spec: any) => spec.local.name))
+      : node.type === "ClassDeclaration" || (node.type === "FunctionDeclaration" && !script) ? bound(node.id)
+      : []);
+
+  return [...declared, ...(Array.isArray(params) ? params.flatMap(bound) : []), ...(type === "CatchClause" ? bound(param) : [])];
+}
+
+const bound = (node: any): string[] =>
+  !node ? []
+    : node.type === "Identifier" ? [node.name]
+    : node.type === "ObjectPattern" ? node.properties.flatMap((each: any) => bound(each.value ?? each))
+    : node.type === "ArrayPattern" ? node.elements.flatMap(bound)
+    : bound(node.left ?? node.argument ?? node.parameter);
+
+const beside = (path: string) => ["", ".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"].map(ext => path.replace(ext && /\.[cm]?jsx?$/, "") + ext).find(file => statSync(file, { throwIfNoEntry: false })?.isFile());
 
 function unsupported(node: Statement): string | undefined {
   if (node.type === "ExportAllDeclaration" || (node.type === "ExportNamedDeclaration" && node.source))

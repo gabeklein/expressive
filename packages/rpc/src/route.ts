@@ -16,12 +16,14 @@ export interface Tree {
  *
  * The gate is a function, whose activated Models are the call's own, or a Model class seated as the
  * layer's instance. A plain object nested in the tree adds a path segment without a gate. Throws if
- * a child is named `with` or `then`, which client nodes keep.
+ * the gate is neither, or a child is named `with` or `then`, which client nodes keep.
  *
  * @example
  * const api = route(Session, { claim: { search }, admin: route(Admin, { ban }) });
  */
 export function route<T extends Tree>(gate: Seat | Gate, children: T): T {
+  if (typeof gate != "function") throw new TypeError(`A gate is a function or a Model class, not ${gate === null ? "null" : typeof gate} - without one, every call it covers would be open.`);
+
   reserved(children);
 
   return Object.defineProperty({ ...children }, GATE, { value: gate });

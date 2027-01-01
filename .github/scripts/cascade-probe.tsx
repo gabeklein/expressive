@@ -378,6 +378,26 @@ hydrate(<Feed />, kept);
 
 check('kept subtree under a hydrated scope stays styled', getComputedStyle(kept.querySelector('i')!).color, 'rgb(9, 9, 9)');
 
+function Range() {
+  return <input type="range" _range />;
+}
+
+style(Range, {
+  _range: { '::-moz-range-thumb': { opacity: 0 }, '::-webkit-slider-thumb': { opacity: 0.5 }, '::thum': { opacity: 0 }, opacity: 0.9 }
+});
+
+const warned: string[] = [];
+const { warn } = console;
+
+console.warn = (message: string) => void warned.push(message);
+render(<Range />, document.body.appendChild(document.createElement('div')));
+console.warn = warn;
+
+const range = document.querySelector('input[type=range]')!;
+
+check('a rule the browser refuses leaves the rest applied', getComputedStyle(range).opacity, '0.9');
+check('only a refused rule without a vendor prefix warns', warned.map((text) => /::thum|:-/.exec(text)?.[0]).join(), '::thum');
+
 function Knob(props: { hot?: boolean }) {
   return <button _hot={props.hot}>knob</button>;
 }
@@ -388,7 +408,7 @@ function Dial(props: { hot?: boolean }) {
   return <Knob _accent hot={props.hot} />;
 }
 
-style(Dial, { _accent: { color: 'rgb(52, 52, 52)' } });
+style(Dial, { _accent: { '::-moz-focus-inner': { opacity: 0 }, color: 'rgb(52, 52, 52)' } });
 
 const handoff = await renderToString(<Dial />);
 const view = document.body.appendChild(document.createElement('iframe')).contentDocument!;
@@ -414,5 +434,23 @@ const knob = view.querySelector('div button')!;
 
 check('rule added after hydration applies', view.defaultView!.getComputedStyle(knob).paddingTop, '4px');
 check('rule added after hydration yields to a deeper prerendered rule', view.defaultView!.getComputedStyle(knob).color, 'rgb(52, 52, 52)');
+
+const themed = Css.use({
+  _button: { color: 'rgb(60, 60, 60)', background: 'rgb(61, 61, 61)', ':disabled': { background: 'rgb(62, 62, 62)' } },
+  _primary: { background: 'rgb(63, 63, 63)' }
+});
+
+const Placed = themed(() => <button _primary id="placed">placed</button>, { _button: { order: 2 } });
+const Painted = themed(() => <button _primary id="painted">painted</button>, { _button: { background: 'rgb(64, 64, 64)' } });
+const Off = themed(() => <button disabled id="off">off</button>, { _button: { background: 'rgb(65, 65, 65)' } });
+
+render(<><Placed /><Painted /><Off /></>, document.body.appendChild(document.createElement('div')));
+
+const shade = (id: string) => getComputedStyle(document.getElementById(id)!).backgroundColor;
+
+check('a pack rule outranks another that a component refines', shade('placed'), 'rgb(63, 63, 63)');
+check('the refinement itself applies', getComputedStyle(document.getElementById('placed')!).order, '2');
+check('a component outranks every pack rule on what it declares', shade('painted'), 'rgb(64, 64, 64)');
+check('a pack state holds over what a component declares', shade('off'), 'rgb(62, 62, 62)');
 
 report();

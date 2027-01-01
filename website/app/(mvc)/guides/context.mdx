@@ -3,7 +3,7 @@ title: Context and Sharing
 description: Component for, the get instruction, and upstream/downstream lookup
 ---
 
-Expressive has a built-in, type-safe context system, and the class itself is the key. No `createContext<T>()`, no default values, no prop drilling - any instance provided in an ancestor can be looked up anywhere below it.
+An instance provided at one point in the tree can be read anywhere below it. Its class is the key, so there is no separate context object to declare, and the type comes with it.
 
 ```tsx
 import { Model, Component } from '@expressive/mvc';
@@ -34,14 +34,11 @@ function Header() {
 }
 ```
 
-> Notice there's no plumbing between `App` and `Header` - the class is the contract. A working version of this tree lives at [composition/context](/examples/composition/context).
+A running version is at [composition/context](/examples/composition/context).
 
 ## Providing with `<Component for>`
 
 The bare `Component` class - not a subclass - given a `for` attribute puts one instance into context for its children.
-
-> **Good to know:** <br/>
-> `<Component for>` replaces `Provider`. `Provider` and `Consumer` were removed from `@expressive/react`; neither exists in `@expressive/dom`.
 
 ### Providing a class
 
@@ -80,11 +77,11 @@ function Pane({ index }: { index: number }) {
 
 `Toolbar` and `Canvas` call `Doc.get()` and see the pane's document; changing `index` swaps what they read.
 
-An instance passed in is **not** destroyed when the element unmounts, and its effects are not held - its owner manages its lifetime.
+An instance which is already active is not destroyed when the element unmounts. One made with plain `new Doc()` is activated by the element, and destroyed with it.
 
 ### Providing several instances
 
-One item per element. Several instances belong to a parent instance that owns them as fields:
+An element provides one instance. For several, make them fields of one Model:
 
 ```tsx
 class Root extends Model {
@@ -98,17 +95,17 @@ class Root extends Model {
 </Component>;
 ```
 
-Each field registers into the same context, so descendants find `Theme.get()`, `AuthService.get()` and `Cart.get()` directly, and the three can `get()` each other as siblings. Nesting `<Component for>` elements works, but the inner instance can see the outer, not the reverse.
+Descendants find `Theme.get()`, `AuthService.get()` and `Cart.get()` directly, and the three can `get()` each other. With nested `<Component for>` elements the inner instance finds the outer, not the reverse.
 
 ### Creation callback
 
 ```tsx
-<Component for={Theme} is={(theme) => theme.loadFromStorage()}>
+<Component for={Theme} is={(theme) => void theme.loadFromStorage()}>
   <App />
 </Component>
 ```
 
-`is` receives each instance the element constructs. It is only accepted with a class - an instance you pass in already exists.
+`is` receives each instance the element constructs, before its `new()` runs. A plain object it returns is assigned. It is only accepted with a class.
 
 ### Suspense and errors
 
@@ -118,13 +115,13 @@ Each field registers into the same context, so descendants find `Theme.get()`, `
 </Component>
 ```
 
-`<Component for>` adds no boundary of its own. Pass `fallback` to wrap children in a Suspense boundary, so any async `set()` in the provided instance shows it. Pass `catch` to handle errors thrown by children - see [error boundaries](/mvc/guides/components#error-boundaries).
+`<Component for>` adds no boundary of its own. Pass `fallback` to wrap children in a Suspense boundary, which shows while a child reads a value the instance is still loading. Pass `catch` to handle errors thrown by children - see [error boundaries](/mvc/guides/components#error-boundaries).
 
 ## Consuming from context
 
 ### `Model.get()`
 
-Inside a component, `Model.get()` looks up an instance from context and subscribes to accessed properties:
+`Model.get()` finds an instance while a component renders, and subscribes the component to the properties it reads:
 
 ```tsx
 function ThemeToggle() {
@@ -137,9 +134,9 @@ function ThemeToggle() {
 }
 ```
 
-- Throws if the instance isn't provided above.
-- Re-renders only when accessed properties change.
-- Re-subscribes automatically if the provider is replaced upstream.
+- Throws `Could not find Theme in context.` if nothing above provides one.
+- Re-renders when a property it read changes, or when a different instance is provided.
+- Belongs in render. In an event handler it looks in the root context and usually throws; take `is` from the render instead.
 
 ### Optional lookup
 
@@ -149,7 +146,7 @@ const theme = Theme.get(false); // Theme | undefined
 
 ### Values that may be unset
 
-Hold the value as a Model field - a field instance joins its owner's context. Destructure it and render conditionally; the child reads it from context, so it only ever renders where the value exists:
+Hold the value in a field - a Model in a field joins its owner's context. Render the child only when it is there, and the child can read it without a check:
 
 ```tsx
 class Settings extends Model {
@@ -165,9 +162,9 @@ function SettingsPanel() {
 }
 
 function Editor() {
-  const { name } = Draft.get();
+  const { is: draft, name } = Draft.get();
 
-  return <input value={name} />;
+  return <input value={name} onChange={(e) => (draft.name = e.target.value)} />;
 }
 ```
 
@@ -175,7 +172,7 @@ If the value has a single view of its own, make it a `Component` and place it di
 
 ### Deriving values
 
-Destructure what the component renders and derive inline, or declare a getter on the Model so the derivation is memoized and shared:
+Derive in render from what was destructured, or put a getter on the Model, which is cached and shared:
 
 ```tsx
 function CartSummary() {
@@ -186,8 +183,6 @@ function CartSummary() {
   return <p>Cart is empty</p>;
 }
 ```
-
-Side effects belong in the Model - an instance effect with `state.get(effect)`, declared in `new()`.
 
 ### Custom lookup
 
@@ -206,7 +201,9 @@ class Panel extends Model {
 }
 ```
 
-This is **dependency injection**: a class declares what it needs, and whoever provides it supplies it. When an instance is created inside a `<Component for>` (or a Component subclass), `get` fields resolve automatically.
+It resolves when the instance activates: from its owner first, then the owner's other children, then the context around it. A missing required one throws `Required Theme not found in context for Panel-….`
+
+The field follows context. If a nearer provider appears later, it takes that one. If the provider leaves, an optional field becomes `undefined`, and reading a required one suspends until another arrives.
 
 ### Upstream with callback
 
@@ -219,13 +216,13 @@ class Panel extends Model {
 }
 ```
 
-The callback runs once when the upstream is resolved. The optional returned function runs on destruction.
+The callback runs when an instance is found, and again if another takes its place. The function it returns runs when that instance is replaced or removed, and when the panel is destroyed. The callback does not re-run when the theme's own values change.
 
 ### Downstream collection
 
 ```tsx
 class TabGroup extends Model {
-  tabs = get(Tab, true); // readonly Tab[]
+  tabs = get(Tab, true); // Tab[]
   active = 0;
 }
 
@@ -235,7 +232,7 @@ class Tab extends Model {
 }
 ```
 
-Pass `true` as the second argument to collect **downstream** instances of a type. The array updates as children are added or removed. Subclasses match; superclasses do not.
+`true` collects the instances of a type **below**. The field gets a new array as they arrive and leave. Subclasses match; superclasses do not.
 
 ```tsx
 <Component for={TabGroup}>
@@ -256,33 +253,26 @@ class Registry extends Model {
 }
 ```
 
-Return `false` from the callback to prevent registration. Return a function for cleanup.
+Return `false` to leave an instance out. Return a function to run when it is removed, or when the registry is destroyed.
 
 ### Downstream single
 
-Sometimes you want a single child of a type, not an array:
+For one instance rather than an array:
 
 ```tsx
 class Container extends Model {
-  form = get(FormState, true, true); // required single - throws if missing
-  draft = get(DraftState, true, false); // optional single - T | undefined
+  form = get(FormState, true, true); // reading it suspends until one arrives
+  draft = get(DraftState, true, false); // DraftState | undefined
 }
 ```
 
-## Reading context inline
+### Owner
 
-`Consumer` was removed. Read context with `Model.get()` in a small function component - property reads subscribe as usual:
-
-```tsx
-const Themed = () => {
-  const theme = Theme.get();
-  return <p style={{ color: theme.color }}>Themed text</p>;
-};
-```
+`get(Model)` is the instance which owns this one, whatever its class, and `get(Model, true)` lists the ones this instance owns. See [API: Instructions](/mvc/api/instructions#getmodel---owner).
 
 ## App-wide state and the root context
 
-Some state belongs to the whole app - the session, the viewport, settings. Give it to a component at the top - no `render()` needed, it renders its children:
+State which belongs to the whole app - the session, the viewport, settings - goes in a component at the top. It needs no `render()`; without one it renders its children:
 
 ```tsx
 // app.tsx
@@ -309,59 +299,47 @@ function Avatar() {
 }
 ```
 
-That's the point of `Global` - it makes each piece of shared state available by its own type. Components ask for `Session`, not for `Global` and then its `session`; `Global.get()` works, but nothing below should need to know where `Session` lives.
+Ask for `Session`, not for `Global` and then its `session`; then it can move without its readers changing.
 
-Every context descends from `Context.root`. A `Model.new()` outside any context resolves its own lookups against root, but never registers there - nothing can find it until something provides it. To make an instance findable without a provider, pass root when creating it - it's removed again when the instance is destroyed:
+Every context descends from `Context.root`. An instance made with `Session.new()` looks things up there, but is not in it, so nothing finds it. To provide one to the whole process, with no element, pass root. It leaves root when destroyed:
 
 ```ts
 Session.new(Context.root);
 ```
 
+Root is shared by everything in the process, so on a server it is shared between requests.
+
 A full app built the provided way (viewport, session, and theme) is at [composition/globals](/examples/composition/globals).
 
 ## Placing instances
 
-Where an instance activates decides where its own `get()` lookups originate - its *home context* - and that assignment is first-wins. A `Model.new()` only *falls back* to root, so the first explicit context to claim it later still becomes its home, though its initialization already ran without it.
-
-To choose the home up front, pass the context to `.new()` - the instance is placed before its initialization runs:
+An instance's own `get` lookups start at its *home context*. Usually that is settled by where it is rendered, or by its owner. In tests, and in code which prepares an instance before showing it, choose it:
 
 ```ts
-const cart = Cart.new(context); // cart's home is context
+const cart = Cart.new(context); // in context, before its setup runs
 ```
 
-Or construct without activating - `new Model()` builds the instance, so the first explicit placement gets to claim it before anything runs:
+Or construct without activating, and let the context do it:
 
 ```ts
-const cart = new Cart(); // constructed, not yet activated
-new Context(cart); // cart's home is this context
+const cart = new Cart();
+new Context(cart);
 ```
 
-Useful in tests, and in code that prepares an instance before mounting it into a tree.
+`Cart.new()` on its own runs its setup against root. A context which takes it later becomes its home, but too late for its `get` fields and `new()`.
 
-When more than one context is in play, the first claim wins:
+The first claim wins:
 
-- **Claimed before activation** - a host mounting the instance, `ctx.add` / `ctx.push` before it activates, or an owner adopting it as a field child (an owned child always lives where its owner does). That claim decides the home, and context arguments are ignored. This is how a component rendered by React keeps its own layer even though React hands its constructor the parent context.
-- **Context arguments** - the first one becomes the home, and later ones are ignored. So a default goes last, like a fallback (the opposite of initial values, where later wins), and a subclass that must decide its placement passes its context first: `super(context, ...args)`, or `super(props, context, ...rest)` for a component.
+- **A claim made before activation** - by a host rendering it, an owner holding it in a field, or `context.push(cart)`. Contexts among its arguments are then ignored.
+- **The first `Context` among its arguments.** Later ones are ignored, so a default goes last: `Cart.new(...args, Context.root)`. This is the reverse of values, where the last wins.
 
-When a context "didn't take", something earlier had the claim - the host, the owner, or an earlier argument.
+In a field, `session = new Session()` is owned. `session = Session.new(context)` is only held: nothing destroys it with its owner.
 
-```ts
-Cart.new(...args, Context.root); // root unless args brought a context
-```
-
-An owned child - `session = new Session()` - always lives where its owner does. Writing `Session.new(context)` in a field instead makes a guest - homed there, but not owned, so it is never destroyed with the parent. Created in a field initializer, nothing ever releases it; make guests where their lifetime is held and pass them in.
-
-A component given a context this way - `Panel.new(props, context)` - is added to it like any instance, visible to its siblings there - two of one class in the same context make a lookup throw. To mount one as a host would, under its own layer, push it with a cleanup: `context.push(panel, () => panel.set(null))`.
-
-An entry lasts until the instance is destroyed. Popping the context removes the entry but leaves the instance alive, and `Context.get(instance)` still returns the popped context - destroy it with `set(null)` to release it.
-
-That's the short version - constructor forms and `ctx.add` are in [API: Utilities](/mvc/api/utilities).
+Popping a context removes an instance given to it, but does not destroy it; call `set(null)` on it. Constructor forms, `add`, `push` and `pop` are in [API: Utilities](/mvc/api/utilities#context).
 
 ## Composition patterns
 
-### Services tree
-
-Classes can compose by owning each other:
+### Services which use each other
 
 ```tsx
 class Auth extends Model {
@@ -381,7 +359,7 @@ class App extends Model {
 </Component>;
 ```
 
-When `App` is constructed, `auth` and `api` activate together and register into `App`'s context. Descendants can call `Auth.get()` or `Api.get()` directly - one element covers the whole tree, no stack required.
+`api` finds `auth` because both belong to `App`, in whatever order they are declared. Components below call `Auth.get()` or `Api.get()`.
 
 ### Scoped overrides
 
@@ -398,13 +376,12 @@ A nearer provider overrides lookups beneath it:
 
 ### Feature boundaries
 
-A `Component` subclass is both a React component and a context container:
+A `Component` subclass provides itself to what it renders:
 
 ```tsx
 class Dashboard extends Component {
   filter = '';
   items = set(async () => loadItems());
-  // Dashboard is now in context for any descendant.
 }
 
 function FilterBar() {
@@ -423,10 +400,10 @@ function FilterBar() {
 </Dashboard>;
 ```
 
-Use `Model` for headless domain models like auth, theme, or an API service. Use `Component` when the class should exist in the tree: layouts, route shells, dashboards, wizards, tab groups, toast hosts. The container _is_ the context. ✨
+Extend `Model` for state with no place in the tree, such as a session or an API client. Extend `Component` for state which belongs to a part of it: a layout, a dashboard, a wizard.
 
 ## Next
 
 - [Async](/mvc/guides/async) - async factories, Suspense, and error recovery.
-- [API: Utilities](/mvc/api/utilities) - the full Context reference: constructors, `add`, root eviction.
+- [API: Utilities](/mvc/api/utilities) - `Context` in full.
 - [API: Instructions](/mvc/api/instructions) - every overload of `get`, `set`, `ref`, and `def`.

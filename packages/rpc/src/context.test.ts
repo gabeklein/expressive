@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Context, get, set, Model } from "@expressive/mvc";
 
@@ -1084,6 +1086,64 @@ describe("layer", () => {
     });
   });
 
+  describe("background", () => {
+    class Session extends Model { user = "ada"; }
+
+    it("will keep a call's scope open until its tasks settle, one handing over another", async () => {
+      const req = request();
+      const waitUntil = vi.fn();
+      const seen: unknown[] = [];
+      let session!: Session;
+
+      bind(req, {}, { waitUntil });
+
+      const reply = await walk(req, ["a"], [undefined, Session], () => {
+        const { background, ctx } = Current.get();
+
+        session = Session.get();
+        background(tick().then(async () => {
+          seen.push(Session.get() === session, session.get(null));
+          ctx.waitUntil(tick().then(() => seen.push(session.get(null))));
+        }));
+
+        return "reply";
+      });
+
+      expect([reply, ...seen]).toEqual(["reply"]);
+      await waitUntil.mock.calls[0][0];
+      expect(waitUntil).toHaveBeenCalledTimes(2);
+      expect(session.get(null)).toBe(false);
+      await waitUntil.mock.calls[1][0];
+      await tick();
+      expect(seen).toEqual([true, false, false]);
+      expect(session.get(null)).toBe(true);
+    });
+
+    it("will log a rejection, run a thenable once, and take work once the scope has closed", async () => {
+      const then = vi.fn((done: () => void) => done());
+      let current!: Current;
+      let late!: Promise<void>;
+
+      await call([], () => {
+        current = Current.get();
+        current.background(Promise.reject(new Error("late")));
+        current.background({ then } as unknown as Promise<void>);
+        late = tick().then(tick).then(() => current.background(Promise.reject(new Error("later"))));
+      });
+
+      await late;
+      await tick();
+      expect(then).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls).toEqual([["waitUntil:", new Error("late")], ["waitUntil:", new Error("later")]]);
+    });
+
+    it("will throw for a function", async () => {
+      await call([], () => {
+        expect(() => Current.get().background((async () => {}) as never)).toThrow("Background work is a promise already started");
+      });
+    });
+  });
+
   describe("stream", () => {
     it("will hold the request until its body closes, each pull in the request's scope", async () => {
       class Session extends Model { user = "ada"; }
@@ -1103,6 +1163,134 @@ describe("layer", () => {
       expect(session.get(null)).toBe(false);
       expect(await res.text()).toBe("ada!");
       expect(session.get(null)).toBe(true);
+    });
+
+    it("will read and stop its source in the async context it was sent in", async () => {
+      class Session extends Model {}
+
+      const outer = new AsyncLocalStorage<string>();
+      const seen: unknown[] = [];
+
+      async function* lines() {
+        try {
+          seen.push(outer.getStore());
+          yield "a";
+          seen.push(outer.getStore());
+          yield "b";
+        } finally {
+          seen.push(outer.getStore());
+        }
+      }
+
+      const returned = await outer.run("returned", () => open(() => {
+        Session.new().set(null, () => void seen.push(outer.getStore()));
+        return lines();
+      }));
+      const sent = await outer.run("sent", () => open(() => Current.get().send(lines())));
+      const reader = sent.body!.getReader();
+
+      expect(await returned.text()).toBe("ab");
+      await reader.read();
+      await reader.cancel();
+      expect(seen).toEqual(["returned", "returned", "returned", "returned", "sent", "sent"]);
+    });
+
+    describe("in a database session", () => {
+      const SESSION = Symbol.for("@expressive/orm.session");
+      const flags = globalThis as { [SESSION]?: () => unknown };
+      const read = (reply: Response) => {
+        if (reply.url) return;
+
+        const reader = reply.body!.getReader();
+        return { next: () => reader.read(), stop: (reason?: unknown) => reader.cancel(reason) };
+      };
+
+      beforeEach(() => void (flags[SESSION] = () => read));
+      afterEach(() => void delete flags[SESSION]);
+
+      it("will read and stop a Response's own body in the scope and async context it was returned in", async () => {
+        class Session extends Model { user = "ada"; }
+
+        const outer = new AsyncLocalStorage<string>();
+        const ended = vi.fn();
+        const encoder = new TextEncoder();
+        const see = () => encoder.encode(`${outer.getStore()} ${Session.get().user};`);
+        const body = (type?: "bytes") => new ReadableStream({
+          type: type as undefined,
+          async pull(controller) {
+            await null;
+            controller.enqueue(see());
+            controller.close();
+          },
+        });
+
+        const gate = (run: () => unknown) => open(() => void Session.new().set(null, ended), () => layer(run));
+        const reply = (type?: "bytes") => new Response(body(type), { status: 201, statusText: "Made", headers: { "x-own": "1" } });
+
+        const routes: (() => unknown)[] = [() => reply(), () => reply("bytes"), () => () => reply(), () => Current.get().send(reply())];
+
+        for (const route of routes) {
+          const res = await outer.run("here", () => gate(route));
+
+          expect([res.status, res.statusText, res.headers.get("x-own")]).toEqual([201, "Made", "1"]);
+          expect(ended).not.toHaveBeenCalled();
+          expect(await res.text()).toBe("here ada;");
+          await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
+          ended.mockClear();
+        }
+
+        const stopped: unknown[] = [];
+        const cancelled = await outer.run("here", () => gate(() => new Response(new ReadableStream({ cancel: reason => void stopped.push(outer.getStore(), Session.get().user, reason) }))));
+
+        await cancelled.body!.cancel("left");
+        expect(stopped).toEqual(["here", "ada", "left"]);
+        await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
+      });
+
+      it("will wrap a Response's body once, and leave one without a body or outside a session as it is", async () => {
+        const empty = new Response(null, { status: 204 });
+        const own = new Response("own");
+        let below!: Response;
+
+        const res = await open(async () => {
+          below = await Current.get().next();
+          return new Response(below.body, { headers: { "x-gate": "1" } });
+        }, () => layer(() => new Response("text")));
+
+        expect(res.body).toBe(below.body);
+        expect([await res.text(), res.headers.get("x-gate")]).toEqual(["text", "1"]);
+        expect(await open(() => empty)).toBe(empty);
+
+
+        const fetched = Object.defineProperty(new Response("x"), "url", { value: "http://x/" });
+
+        expect(await open(() => fetched)).toBe(fetched);
+
+        flags[SESSION] = () => undefined;
+        expect(await open(() => own)).toBe(own);
+      });
+
+      it("will stop a body below once the one sent over it ends, and then release", async () => {
+        class Session extends Model {}
+
+        const cancel = vi.fn();
+        const own = () => new Response(new ReadableStream({ cancel }));
+        const generated = () => new ReadableStream({ cancel });
+
+        for (const route of [own, generated]) {
+          const ended = vi.fn();
+          const res = await open(async () => {
+            Session.new().set(null, ended);
+            await Current.get().next();
+            await Current.get().send((async function* () { yield "over"; })());
+          }, () => layer(route));
+
+          expect(cancel).not.toHaveBeenCalled();
+          expect(await res.text()).toBe("over");
+          await vi.waitFor(() => expect([cancel.mock.calls.length, ended.mock.calls.length]).toEqual([1, 1]));
+          cancel.mockClear();
+        }
+      });
     });
 
     it("will release on cancel, and abort the body and log a throw mid-stream", async () => {
@@ -1326,5 +1514,49 @@ describe("layer", () => {
           expect(await within(req, [], () => Current.get().request)).toBe(outer);
         }));
     });
+  });
+});
+
+describe("another copy of mvc", () => {
+  const COPIES = Symbol.for("@expressive/mvc");
+  const listed = Reflect.get(globalThis, COPIES);
+  const loaded = async () => (vi.resetModules(), (await import("@expressive/mvc")).Model);
+  const run = vi.fn(() => "ran");
+
+  beforeEach(() => void Reflect.set(globalThis, COPIES, [Model]));
+  afterEach(() => {
+    Reflect.set(globalThis, COPIES, listed);
+    run.mockClear();
+  });
+
+  it.each([["class", class Own extends Model {}], ["function", () => {}]])("will refuse below a %s gate once it has made a Model", async (_, gate) => {
+    const Other = await loaded();
+
+    expect(await within(new Request("http://x"), [], run, [gate])).toBe("ran");
+
+    new (class extends Other {})().set(null);
+
+    await expect(within(new Request("http://x"), [], run, [gate])).rejects.toThrow("npm ls @expressive/mvc");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("will refuse a class gate of it by name, before it has made any", async () => {
+    const Other = await loaded();
+    class Session extends Other {}
+
+    await expect(within(new Request("http://x"), [], run, [Session as unknown as Seat])).rejects.toThrow("The gate Session is a class that doesn't extend this server's Model.");
+  });
+
+  it("will refuse a route, and leave a call with no gate", async () => {
+    const Other = await loaded();
+    const route = vi.fn(() => void new (class extends Other {})().set(null));
+
+    await expect(within(new Request("http://x"), [], () => layer(route))).resolves.toMatchObject({ status: 500 });
+    expect(route).toHaveBeenCalledTimes(1);
+
+    // Known from then on, it isn't run to be refused.
+    await expect(within(new Request("http://x"), [], () => layer(route))).resolves.toMatchObject({ status: 500 });
+    expect(route).toHaveBeenCalledTimes(1);
+    expect(await within(new Request("http://x"), [], run)).toBe("ran");
   });
 });

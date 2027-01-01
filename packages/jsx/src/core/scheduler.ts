@@ -16,6 +16,7 @@ interface Schedulable {
 const urgent = new Set<Schedulable>();
 const passive = new Set<Schedulable>();
 const after: (() => void)[] = [];
+let flushing: Schedulable | undefined;
 
 let depth = 0;
 let urgentQueued = false;
@@ -98,10 +99,14 @@ function flushPassive() {
 
     let waiting: PromiseLike<unknown> | void = undefined;
 
+    flushing = scope;
+
     try {
       waiting = scope.update(true);
     } catch (error) {
       console.error(error);
+    } finally {
+      flushing = undefined;
     }
 
     settle(scope);
@@ -182,6 +187,25 @@ function release(holds?: (() => void)[]) {
   holds?.forEach((held) => held());
 }
 
+/** Take the holds of `scope` as it suspends, sharing those of the passive update it is part of. */
+function take(scope: Schedulable) {
+  const own = scope.holds;
+
+  scope.holds = undefined;
+
+  if (!flushing?.holds || flushing === scope) return own;
+
+  const shared = flushing.holds;
+  let count = 2;
+  const done = () => {
+    if (!--count) release(shared);
+  };
+
+  flushing.holds = [done];
+
+  return [...own || [], done];
+}
+
 function settle(scope: Schedulable) {
   const { holds } = scope;
 
@@ -245,5 +269,5 @@ function unschedule(scope: Schedulable) {
   unblock(scope);
 }
 
-export { afterFlush, claim, release, schedule, seal, settle, transition, unseal, unschedule };
+export { afterFlush, claim, release, schedule, seal, settle, take, transition, unseal, unschedule };
 export type { Schedulable };

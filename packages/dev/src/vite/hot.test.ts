@@ -1,13 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { createLogger, createServer } from "vite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { hotRunner, serverHot, type HotRunner } from "./hot";
+import { hotRunner, serverHot, type HotRunner, resaved } from "./hot";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 const MVC = `import { Model } from "@expressive/mvc";\n`;
@@ -105,6 +108,48 @@ describe("reload", () => {
     expect([a.hit(), a.hit(), b.hit()]).toEqual(["one1", "one2", 1]);
     expect(await edit("word.ts", "one", "two")).toBe("ran again word.ts with 1 importing it in 0ms");
     expect([(await load("a.ts")).hit(), (await load("b.ts")).hit()]).toEqual(["two1", 2]);
+  });
+
+  it("will wait for a file emptied by a save, and keep what it held", async () => {
+    const notes = `${MVC}export class Notes extends Model { list = ["a"]; } export const notes = Notes.new();`;
+    const { load, emit, write, logs } = await app({ "notes.ts": notes, "route.ts": `import { notes } from "./notes"; export const GET = () => notes.list;` });
+
+    await load("route.ts");
+    (await load("notes.ts")).notes.list = ["a", "b"];
+
+    write("notes.ts", "");
+    emit("notes.ts");
+    setTimeout(() => write("notes.ts", `${notes} // saved`), 30);
+
+    expect((await load("route.ts")).GET()).toEqual(["a", "b"]);
+    await vi.waitFor(() => expect(logs).toEqual([expect.stringMatching(/^ran again notes.ts with 1 importing it in \d+ms$/)]));
+  });
+
+  it("will fail for a file left empty, and keep what it held until it has code", async () => {
+    const counts = `${MVC}class Count extends Model { n = 0; } export const count = Count.new();`;
+    const { load, edit, emit, write, logs } = await app({ "a.ts": counts, "b.ts": "" });
+
+    const { count } = await load("a.ts");
+
+    count.n = 2;
+    expect({ ...(await load("b.ts")) }).toEqual({});
+    expect(await edit("a.ts", counts, "")).toContain("a.ts changed, and the server's code no longer runs. What it held stays. Error: ");
+    await expect(load("a.ts")).rejects.toThrow("a.ts is empty, and may not be saved yet.");
+    expect(count.get(null)).toBe(false);
+
+    write("a.ts", counts);
+    emit("a.ts");
+    await vi.waitFor(() => expect(logs.at(-1)).toContain("ran again a.ts"));
+    expect((await load("a.ts")).count.n).toBe(2);
+    expect(await edit("a.ts", counts, "export {}")).toBe("ran again a.ts in 0ms");
+  });
+
+  it("will run a file of data left empty", async () => {
+    const { load, edit } = await app({ "a.ts": `import text from "./a.txt?raw"; export const read = () => text;`, "a.txt": "one" });
+
+    expect((await load("a.ts")).read()).toBe("one");
+    expect(await edit("a.txt", "one", "")).toBe("ran again a.txt with 1 importing it in 0ms");
+    expect((await load("a.ts")).read()).toBe("");
   });
 
   it("will run an app which has no mvc of its own", async () => {
@@ -216,6 +261,18 @@ describe("reload", () => {
     expect(await edit("a.ts", "n = 1", "n = 2")).toBe("ran again a.ts in 0ms");
   });
 
+  it("will free what a file held once nothing imports it", async () => {
+    const { load, edit } = await app({ "a.ts": `import "./b"; export {};`, "b.ts": `const big = { list: [1] }; seen.big = new WeakRef(big); export const use = () => big;` });
+
+    setFlagsFromString("--expose-gc");
+    await load("a.ts");
+    await edit("a.ts", `import "./b";`, "");
+    await vi.waitFor(() => {
+      runInNewContext("gc")();
+      expect(!seen.big.deref()).toBe(true);
+    });
+  });
+
   it("will let go of files importing each other, once nothing else does", async () => {
     const file = (name: string, other: string) => `${MVC}import "./${other}"; class Held extends Model { protected new() { seen.${name} = true; return () => void (seen.${name} = false); } } Held.new();`;
     const { load, edit } = await app({ "a.ts": `import "./b"; export {};`, "b.ts": file("b", "c"), "c.ts": file("c", "b") });
@@ -309,6 +366,73 @@ describe("reload", () => {
 
     expect([kept.at, word, kept.get(null)]).toEqual([1, "two", false]);
   });
+
+  it("will find the folder's index once a file of its name is gone", async () => {
+    const { load, emit, root } = await app({
+      "words.ts": `export const word = "file";`,
+      "words/index.ts": `export const word = "index";`,
+      "a.ts": `import { word } from "./words"; export const say = () => word;`,
+    });
+
+    expect((await load("a.ts")).say()).toBe("file");
+
+    rmSync(join(root, "words.ts"));
+    emit("words.ts", "unlink");
+    await vi.waitFor(async () => expect((await load("a.ts")).say()).toBe("index"));
+  });
+
+  it("will run a module again once a file it imports is there", async () => {
+    const { load, write, emit, root } = await app({
+      "a.ts": `import { word } from "./words"; export const say = () => word;`,
+    });
+
+    await expect(load("a.ts")).rejects.toThrow("./words");
+
+    write("words/index.ts", `export const word = "one";`);
+    emit("words/index.ts", "add");
+    await vi.waitFor(async () => expect((await load("a.ts")).say()).toBe("one"));
+
+    rmSync(join(root, "words/index.ts"));
+    emit("words/index.ts", "unlink");
+    await vi.waitFor(() => expect(load("a.ts")).rejects.toThrow("words"));
+
+    write("words/index.ts", `export const word = "two";`);
+    emit("words/index.ts", "add");
+    await vi.waitFor(async () => expect((await load("a.ts")).say()).toBe("two"));
+  });
+});
+
+it("will tell of a file saved again right after, which the watcher leaves out", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hot-"));
+  const [again, once, gone] = ["again.ts", "once.ts", "gone.ts"].map(file => join(root, file));
+  const watcher = new EventEmitter();
+  const told = vi.fn();
+
+  resaved({ watcher } as any);
+  watcher.on("change", told);
+
+  for (const file of [again, once, gone]) {
+    writeFileSync(file, "1");
+    watcher.emit("change", file);
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 20));
+  writeFileSync(again, "2");
+  rmSync(gone);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(told.mock.calls.flat()).toEqual([again, once, gone, again]);
+
+  told.mockClear();
+
+  for (let i = 0; i < 8; i++) {
+    writeFileSync(once, `${i}`);
+    watcher.emit("change", once);
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(told).toHaveBeenCalledTimes(8);
+  rmSync(root, { recursive: true });
 });
 
 describe("Models", () => {
