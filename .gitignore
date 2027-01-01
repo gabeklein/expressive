@@ -1,9 +1,6 @@
 .DS_Store
 /.agents/
 /.claude/
-.next
-.nx
-.vercel
 .playwright-mcp
 build
 coverage
@@ -14,6 +11,8 @@ size-report.json
 dist
 node_modules
 package-lock.json
+playwright-report
+test-results
 yarn-error.log
 yarn.lock
 *.tsbuildinfo
