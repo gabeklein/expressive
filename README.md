@@ -20,9 +20,58 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 </p>
 
-Expressive puts application state, behavior, and lifecycle in plain classes. Class fields are reactive, getters are computed, methods are auto-bound, and UI components subscribe only to the values they read.
+**Build a web app whose code says what the app does, and little else.**
 
-Use it for one feature of a React app, or for a whole app: the same classes back pages, routes, server calls and database rows.
+Saving one row usually passes through a hook, a fetch, a route, a validator, a schema, a migration and a cache key. In Expressive, one class takes the place of all of them: it is the table, the access rule, the server call and the state on screen.
+
+```ts
+// api/loans.ts - the server
+export class Loan extends Type {
+  owner = one(User);
+  borrower = str();
+  returned = bool({ fallback: false });
+
+  protected static read() { return { owner: Session.user() }; }     // who sees a row
+  protected static write() { return { owner: Session.user() }; }    // who changes it
+}
+```
+
+```tsx
+// app/index.tsx - the browser
+export default class Loans extends Component {
+  loans = set(() => Loan.where(true), true);
+
+  render() {
+    return this.loans.map((loan) => (
+      <p key={loan.id}>
+        {loan.borrower}
+        {!loan.returned && <button onClick={() => loan.set({ returned: true })}>Returned</button>}
+      </p>
+    ));
+  }
+}
+```
+
+The page imports `Loan` from the server file. The button saves the row, and what shows it updates. The server checks the rules on every request, and a table without rules is not served at all. Left out here are the imports, the line that opens the database, and signing in, which is yours to bring.
+
+## What a change looks like
+
+"Give loans a due date. Mark late ones, and add a button for a week more." The whole diff:
+
+```diff
+  // api/loans.ts
++  due = date(null);
+
+  // app/index.tsx
++const WEEK = 7 * 24 * 60 * 60 * 1000;
++
++        {loan.due && loan.due < new Date() && <strong>Late</strong>}
++        <button onClick={() => loan.set({ due: new Date(Date.now() + WEEK) })}>Extend</button>
+```
+
+The column is added when the app next starts. On Hono, Zod, Drizzle and SWR, the same change is 13 lines added and 5 removed over three files, and a migration. [Both versions](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/due-date)
+
+Reviewing it takes JavaScript and JSX. That matters most when an agent wrote it.
 
 ## A whole app
 
@@ -31,32 +80,19 @@ npm install @expressive/web @expressive/sql @expressive/mvc
 npx expressive dev
 ```
 
-`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. A page can import an entity class from the server and use its rows as live instances:
+`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. [One page shows all of it](packages/web/skills/expressive-web/app.md), for a person or an agent, and [another](https://expressive.dev/llm/stack.md) says where each layer stops.
 
-```tsx
-// api/notes.ts
-export class Note extends Type {
-  text = str();
-  done = bool({ fallback: false });
+## With a coding agent
 
-  protected static read() { return true; }     // every row, to anyone
-  protected static write() { return true; }    // deletes included
-}
+- **It works from one prompt.** Three small apps, built twice each from the page above, passed every hidden check, as they did on the stack the agent chose for itself. The app code was about a fifth smaller. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
+- **It costs more today.** Models know React from training, and have to read about Expressive in every task. [What that comes to, and what is left without it](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost)
+- **Nobody has tried the other case:** a model that already knows a framework made to be read. The apps, tests and runs are public, so anyone can. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
 
-// app/index.tsx
-const Item = ({ note }: { note: Note }) => (
-  <label>
-    <input type="checkbox" checked={note.done} onChange={() => note.set({ done: !note.done })} />
-    {note.text}
-  </label>
-);
-```
-
-`note.set()` saves the row and updates what reads it, with no endpoint or cache in between. A real app's rules return a filter for the caller, such as `{ owner: user.id }`, instead of `true`.
-
-The [complete app](https://expressive.dev/llm/stack.md#the-whole-app) is two files, and the same page says where each layer stops.
+Each package ships its guide for agents at the installed version. `npx skills add gabeklein/expressive` points an agent to them.
 
 ## In a React app
+
+The same classes work one feature at a time, in the app you have.
 
 ```bash
 npm install @expressive/mvc @expressive/react
