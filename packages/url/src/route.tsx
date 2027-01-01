@@ -218,7 +218,7 @@ export class Route extends Component {
    * A string resolves against its anchor - `'.'` is the route itself.
    * An object sets this route's own params in place, encoding each; a param it does not declare throws, as does an empty, `.` or `..` value.
    * A falsy `to` does nothing, so a target that may be missing passes straight in.
-   * Throws if the result still holds an unresolved `:param`. `replace` overwrites the current entry.
+   * Throws if the result still holds an unresolved `:param`. `replace` overwrites the current entry, or a push yet to land.
    */
   go(to?: string | number | Route.Params | false | null | void, replace = false) {
     if (!to) return;
