@@ -1227,6 +1227,43 @@ describe("remote classes", () => {
   });
 });
 
+it.each([false, true])("will answer a request from one set of modules, where a reload clears them part way (installed: %s)", async installed => {
+  const root = project({
+    ...FUNCTION_GATE,
+    "src/main.ts": `import { whoami } from "../api/whoami"; console.log(whoami);`,
+  });
+  if (installed) await install(root);
+
+  const { server, post } = await listen(root, installed ? { resolve: {} } : {});
+  const { runner } = server.environments.rpc as RunnableDevEnvironment;
+  const load = runner.import.bind(runner);
+  let cleared = 0;
+
+  await server.transformRequest("/api/whoami.ts");
+
+  for (const part of ["runtime", "whoami", "api/index"]) {
+    let armed = true;
+
+    vi.spyOn(runner, "import").mockImplementation(async id => {
+      const found = await load(id);
+
+      if (armed && id.includes(part)) {
+        armed = false;
+        cleared++;
+        runner.clearCache();
+      }
+
+      return found;
+    });
+
+    expect(await post("/whoami", "whoami", [], "ada")).toEqual({ status: 200, body: "ada" });
+    armed = true;
+    expect(await post("/whoami", "whoami")).toMatchObject({ status: 401 });
+  }
+
+  expect(cleared).toBe(6);
+});
+
 describe("two copies of mvc", () => {
   const COPIES = Symbol.for("@expressive/mvc");
   const LOOSE = ["unhandledRejection", "uncaughtException"];
