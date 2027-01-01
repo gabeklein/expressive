@@ -111,7 +111,7 @@ style(Toolbar, ($) => ({
 - **Px is a number**, alone or in a sequence: `8`, `[0, 'auto', 16]`. Unitless properties stay bare (`zIndex: 3`), `lineHeight` is a ratio up to 4 and px above, durations are ms. Other units are strings. Only in maps - an inline `style={{ lineHeight: 20 }}` is 20 times the font size.
 - `_` attributes never reach the DOM. In dev, one no rule matches warns.
 - A component rendering host elements calls `style(X)`, even with no map, to get the pack's own rules.
-- Rules are static: a value that changes per render goes in the `style` prop. That takes objects, class tokens and arrays of both, falsy entries skipped - `style={[active && 'active', { width }]}` - and inline values beat rules. Replace such values when their contents change, never mutate.
+- Rules are static: a value that changes per render goes in the `style` prop. That takes objects, class tokens and arrays of both, falsy entries skipped - `style={[active && 'active', { width }]}` - and inline values beat rules. Declarations in maps and inline styles accept `!important`. Replace changing values, never mutate.
 - Later `style()` calls and later maps in one call override key by key. Spreading a shared map replaces its nested rules whole - pass both instead: `style(X, shared, { … })`, `_bar: [shared, { … }]`.
 - A caller's rule beats the component's own. Generated classes are not a selector contract - code and tests find elements by `data-*`, `id` or role.
 
