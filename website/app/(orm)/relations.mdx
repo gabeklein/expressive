@@ -1,0 +1,86 @@
+---
+title: Relations
+description: Rows that point at each other, read as properties
+---
+
+```ts
+// blog.ts
+import { Type, asc, bool, date, key, many, one, str } from "@expressive/sql";
+
+export class Author extends Type {
+  name = str();
+  posts = many(Post, { title: asc() });
+}
+
+export class Post extends Type {
+  title = str();
+  draft = bool({ fallback: false });
+  created = date.created();
+  author = one(Author, { onDelete: "cascade" });
+}
+```
+
+`author` is stored as an id, in a column named `author_id`, and read as the `Author` itself. `posts` is the other side: a list which loads when it is first needed, here in order of title.
+
+```ts
+import { SQLiteConnection } from "@expressive/sql";
+import { Author, Post } from "./blog.ts";
+
+await SQLiteConnection.new([Author, Post]);
+
+const author = await Author.new({ name: "Ann" });
+
+await author.posts.insert({ title: "Hello" });
+await author.posts.insert({ title: "Again" });
+
+const posts = await author.posts;
+
+posts.map((post) => post.title); // ["Again", "Hello"]
+posts[0].author === author; // true
+
+await author.posts.count({ draft: true }); // 0
+await author.posts.query({ title: "Hello" }); // plain rows
+```
+
+`insert` on the list fills in the author. `where`, `one`, `query` and `count` narrow it without loading the whole of it.
+
+A `one` relation loads with its row. Mark it `lazy` - `one(Author, null, lazy)` - to load it when it is read.
+
+## What a list follows
+
+- A row added with the list's own `insert`, or deleted through its class.
+- Not a row added elsewhere, by another list included. Make a new list to see it.
+- Not its own filter: a row edited so that it no longer matches stays until the list is read again.
+
+## Many to many
+
+Declare the table between them. Its key can be the pair:
+
+```ts
+export class Tag extends Type {
+  name = str();
+}
+
+export class PostTag extends Type {
+  id = key(() => [this.post, this.tag]);
+  post = one(Post, { onDelete: "cascade" });
+  tag = one(Tag);
+}
+```
+
+```ts
+const [post] = posts;
+const tag = await Tag.new({ name: "news" });
+
+await PostTag.insert({ post, tag });
+
+const links = await PostTag.where({ post });
+
+links.map((link) => link.tag.name); // ["news"]
+```
+
+There is no shorthand that hides the table in the middle.
+
+## Deleting
+
+The database enforces the reference. Without `onDelete`, deleting an author who has posts fails. With `"cascade"` the database deletes the posts itself, so on SQLite a `Post` your code still holds is not told.

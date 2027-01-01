@@ -93,6 +93,29 @@ export class CartResult extends Component {
   }
 }
 
+export class UserResult extends Component {
+  name = 'Ann';
+  admin = false;
+
+  label() {
+    const { admin, name } = this;
+
+    return admin ? `${name} (admin)` : name;
+  }
+
+  render() {
+    const { admin, is } = this;
+
+    return (
+      <Result of={`label(): "${this.label()}"`}>
+        <Press on={admin} onClick={() => (is.admin = !admin)}>
+          user.set({`{ admin: ${!admin} }`})
+        </Press>
+      </Result>
+    );
+  }
+}
+
 const POSTS: Record<string, string> = {
   hello: 'Hello, world.',
   classes: 'Classes are fine.'

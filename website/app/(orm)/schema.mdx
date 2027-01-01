@@ -1,0 +1,69 @@
+---
+title: Schema Changes
+description: What happens to the database when a class changes
+---
+
+Awaiting a connection compares the database with your classes and adds what is missing. There are no migration files to write or generate. It adds and checks; it doesn't rename, and it never drops a column or table.
+
+| You change | It does |
+| --- | --- |
+| Add a class | Creates the table |
+| Add a field that is `null` or has a `fallback` | Adds the column |
+| Add a required field without a `fallback` | Stops: existing rows have no value |
+| Add `index` | Creates it |
+| Add `unique` | Adds it, or stops if rows repeat a value |
+| Change a type, or whether it is required | Stops |
+| Remove a field or a class | Nothing. The data stays |
+| Rename a field | See below |
+| Change `fallback`, `onDelete`, or a `varchar` length | Nothing, and doesn't say so |
+
+When it stops, it throws the whole list of problems and changes nothing.
+
+SQLite can't add a required `date.created()` column to an existing table. Postgres can. Neither adds a `unique` column with a `fallback`, which every old row would share.
+
+## Renames
+
+A renamed field looks like a new one. If it may be `null`, an empty column is added and the old values stay behind under the old name. Name the column to keep them:
+
+```ts
+fullName = str({ column: "name" });
+```
+
+A removed field can also get in the way: if its column is still `NOT NULL` with no default, inserts fail until you drop it.
+
+## Look first
+
+```bash
+npx expressive sql check src/db.ts   # list changes, make none; exits 1 if there are any
+npx expressive sql sync src/db.ts    # make them
+```
+
+The file is the module that creates the connection. It must not query as it loads. TypeScript needs Node 22.18 or later with `.ts` in the import paths, or Bun: `bunx --bun expressive sql check src/db.ts`.
+
+From code, `await db.plan()` gives the same list, with the SQL.
+
+To keep a server from changing its database as it starts, don't await the connection. Call `await db.sync(false)`, which throws if anything is missing. On Postgres that still installs the triggers for [live rows](/orm/databases#live-rows).
+
+## Rebuild a column
+
+A changed type or a changed `null` needs `--force`, or `db.sync(true, true)`. **Back up first.**
+
+- Either refuses, and changes nothing, while a row is `NULL` in a column becoming required, or a value would lose something, such as `34.6` as an integer.
+- **Postgres** alters the column.
+- **SQLite** copies the table to a new one. Columns, indexes, triggers and `CHECK`s your classes don't mention are kept. On a column they do mention, a default, `UNIQUE` or relation the class doesn't give is dropped. `db.plan(true)` names each one first.
+
+## Your own SQL
+
+For a rename, a backfill or a split column, write SQL. `db.raw.run` runs a statement on either database.
+
+On SQLite, `sqlite` applies a folder of `.sql` files, each once, in name order, and rolls them all back if one fails:
+
+```ts
+import { SQLiteConnection, sqlite } from "@expressive/sql";
+
+const source = await sqlite("app.db", { migrations: "migrations" });
+
+await SQLiteConnection.new([User], { source });
+```
+
+There is no equivalent for Postgres. Use the migration tool you already have, and `check` to confirm the result matches your classes.

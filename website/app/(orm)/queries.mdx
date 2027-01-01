@@ -1,0 +1,90 @@
+---
+title: Queries
+description: Joins, pages, transactions and raw SQL
+---
+
+`where`, `one` and `query` take a filter object, and that covers most reads. This page is for the rest.
+
+## Order
+
+Given no order, a read takes the newest first: by the class's `date.created()` column, else by its counting `id`. Give `asc()` or `desc()` for another.
+
+> `undefined` in a filter drops the condition in `where`, `query` and `count`, so check a value that may be missing. `one` throws instead, and `update` and `delete` refuse a filter with nothing left in it.
+
+## Pages
+
+```ts
+const page = await Post.query({ draft: false }, 2);
+const next = await Post.query({ draft: false }, 2, page[1]);
+
+for await (const batch of Post.query({ draft: false }, 2)) console.log(batch.length); // 2, 2, 1
+```
+
+The third argument is the last row the reader got, so rows added meanwhile don't shift the next page. The row can go to a client and come back as JSON.
+
+## Joins
+
+`Query` builds a statement. `where(Class)` adds a table, `where(column)` a condition, and what you return is what you get:
+
+```ts
+import { Query } from "@expressive/sql";
+
+const titles = await Query((where) => {
+  const post = where(Post);
+
+  where(post.author.name).equal("Ann");
+  where(post.title).asc();
+  where(3);
+
+  return { title: post.title, by: post.author.name };
+});
+```
+
+Following a relation joins its table. The result is typed from what you return, and `String(query)` is the SQL.
+
+## Change a value in place
+
+```ts
+await Query((where, { add }) => {
+  const account = where(Account);
+
+  where(account.name).equal("To");
+  where(account).update({ balance: add(account.balance, 5) });
+});
+```
+
+The database does the sum, so two writers don't lose one. Objects already loaded keep the old value on SQLite until they are read again.
+
+## Transactions
+
+```ts
+await db.transaction(async () => {
+  await from.set({ balance: from.balance - 30 });
+  await to.set({ balance: to.balance + 30 });
+});
+```
+
+Everything awaited inside joins the transaction, with nothing to pass along. A throw undoes it: the rows, and the objects in memory. A transaction inside another joins it and is not a savepoint, so if you catch its error, what it wrote is kept.
+
+On SQLite, other statements on the connection wait for it to end, so keep slow work such as a request to another service outside.
+
+## Raw SQL
+
+There is no `sum` or `GROUP BY` in `Query`. Write those as SQL:
+
+```ts
+const { get, run } = db.raw;
+
+const totals = await get`
+  SELECT author_id AS author, count(*) AS posts
+  FROM post
+  WHERE title <> ${"Post 1"}
+  GROUP BY author_id
+`;
+
+const changed = await run`UPDATE account SET balance = 0 WHERE balance < ${least}`;
+```
+
+Each `${}` is sent as a parameter, never as SQL text. Rows come back as the database gives them, with its column names and without types.
+
+Calling `where("...")` with a string inside a `Query` is different: that text goes into the statement as it is. Never build it from input.
