@@ -3,8 +3,14 @@ import { Component, get, ref } from '@expressive/mvc';
 
 import { Community } from './community';
 import { Icon } from './icon';
-import { SECTIONS, within } from './sections';
+import { SECTIONS, trim, within } from './sections';
 import { fade, style } from './style';
+
+const WHOLE = {
+  to: '/',
+  label: 'Framework',
+  about: 'All of it, from table to screen'
+};
 
 /** Names the section being read, over a menu of them all. */
 export class Switcher extends Component {
@@ -39,7 +45,8 @@ export class Switcher extends Component {
   render() {
     const { is, open, root, router, toggle } = this;
     const here = within(router.path);
-    const label = here?.label ?? 'Framework';
+    const label = here?.label ?? WHOLE.label;
+    const at = here?.to ?? trim(router.path);
 
     return (
       <div _root ref={root}>
@@ -57,11 +64,11 @@ export class Switcher extends Component {
         </button>
         {open && (
           <nav aria-label="Sections" onClick={() => (is.open = false)}>
-            {SECTIONS.map(({ to, label, about }) => (
+            {[WHOLE, ...SECTIONS].map(({ to, label, about }) => (
               <Link
                 _item
-                _here={to == here?.to}
-                aria-current={to == here?.to || undefined}
+                _here={to == at}
+                aria-current={to == at || undefined}
                 key={to}
                 to={to}>
                 <strong>{label}</strong>
@@ -109,7 +116,7 @@ style(Switcher, ($) => ({
     display: 'grid',
     gap: 2,
     position: 'absolute',
-    inset: ['calc(100% + 6px)', 12, 'auto'],
+    inset: [6, 12, 'auto'],
     fontSize: '0.875rem',
     padding: 6,
     background: $.raised,
@@ -118,7 +125,7 @@ style(Switcher, ($) => ({
     boxShadow: '0 12px 32px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5))',
     animation: 'settle 120ms ease-out',
     $still: { animation: 'none' },
-    $md: { inset: ['calc(100% + 6px)', 'auto', 'auto', 0], width: 264 }
+    $md: { inset: [-7, 'auto', 'auto', -7], width: 278 }
   },
   _item: {
     display: 'grid',
