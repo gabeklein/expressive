@@ -578,7 +578,7 @@ class Post extends Type {
 
 `author = one(Other)` stores `author_id` - `{ column }` names another, and two fields on one column throw - and loads the related entity with its parent; with `lazy`, on first read. `{ onDelete: "cascade", onUpdate }` set the foreign key's actions in SQL. A related entity is a reference: shared by every parent pointing at its row, never owned or destroyed by them. `set`, an insert or a filter takes an entity, an id or a row. A row without an `id` in a filter matches by its fields; one giving none a value, as `{ author: { name: undefined } }`, throws. When no such row exists the condition matches nothing, `notEqual` and `notIn` included; `isIn` still matches by the others it lists.
 
-`post.columns.author` is the id at once, loaded or not, where `post.author.id` may suspend. A second field for it throws.
+`post.columns.author` is the id at once, loaded or not, where `post.author.id` may suspend.
 
 `many(Other, key?)` is the [list](#lists) of the entities pointing back - `Other.where({ [key]: this })`, kept for the entity's life. Reading the field selects nothing; awaiting it, or reading `length` or an index, loads it once. `where`, `query`, `one` and `count` narrow it without loading it; `insert` creates the entity as `Type.new` does, foreign key filled, and adds it. `key` is needed only when `Other` has more than one relation to this class.
 
