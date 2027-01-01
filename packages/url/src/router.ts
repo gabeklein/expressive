@@ -104,13 +104,13 @@ export class Router extends Component {
    * Navigate to an absolute url, or move through history by a number of entries.
    *
    * A string is a path with optional query and hash; a relative one throws - resolve those through a Route.
-   * `replace` overwrites the current entry. A number moves by that many entries and ignores `replace`.
+   * `replace` overwrites the current entry, or a push yet to land. A number moves by that many entries and ignores `replace`.
    */
   go(to: string | number, replace = false) {
     if (typeof to == 'number') return this.step(deltaOf(to));
 
     assertAbsolute(to);
-    this.next(normalize(to), replace);
+    this.next(normalize(to), replace && !uncommitted(this));
   }
 
   /**

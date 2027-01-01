@@ -317,7 +317,7 @@ function follow(route: Route, error: unknown): Promise<void> | undefined {
 
   return (async () => {
     try {
-      route.go(error.to, !uncommitted(router));
+      route.go(error.to, true);
 
       if (router.navigating)
         await new Promise<void>((done) => {
@@ -438,7 +438,7 @@ function send(route: Route, to: string) {
 
   if (!verdict.sent) {
     verdict.sent = true;
-    route.go(to, !uncommitted(route.router));
+    route.go(to, true);
   }
 
   return null;

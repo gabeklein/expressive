@@ -47,6 +47,18 @@ describe('BrowserRouter', () => {
     expect(window.history.length).toBe(before + added);
   });
 
+  it('will push once for a go and a replace before it lands', async () => {
+    const before = window.history.length;
+
+    await act(async () => {
+      router.current.go('/bar?a=1');
+      router.current.go('/bar?a=2', true);
+    });
+
+    expect(window.location.search).toBe('?a=2');
+    expect(window.history.length).toBe(before + 1);
+  });
+
   it('will update path on popstate', async () => {
     await act(() => {
       window.history.pushState(null, '', '/elsewhere');
