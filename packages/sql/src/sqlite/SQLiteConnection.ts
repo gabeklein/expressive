@@ -354,6 +354,7 @@ export class SQLiteConnection extends Connection {
     const problems: string[] = [];
     const db = await this.#statements();
     const existing = (await db.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map(({ name }: any) => name as string);
+    const bound = new Set(Array.from(this.using, type => type.table));
 
     for (const type of this.using) {
       const { table } = type;
@@ -363,7 +364,7 @@ export class SQLiteConnection extends Connection {
         continue;
       }
 
-      const old = renamed(table, existing);
+      const old = renamed(table, existing.filter(name => !bound.has(name)));
 
       if (old) {
         problems.push(old);

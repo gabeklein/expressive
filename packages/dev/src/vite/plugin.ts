@@ -711,12 +711,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       };
     },
 
-    configEnvironment(name, { build: options }) {
-      if (build === "server" && name === "ssr" && typeof options?.minify == "string") options.minify = true;
-    },
-
     configResolved(config) {
-      if (build === "server") for (const output of [(config.build.rolldownOptions.output ??= {})].flat()) output.keepNames = true;
+      if (build === "server") {
+        for (const output of [(config.build.rolldownOptions.output ??= {})].flat()) output.keepNames = true;
+        for (const each of [config.build, config.environments.ssr.build]) each.minify = !!each.minify;
+      }
 
       root = config.root;
       mode = config.mode;

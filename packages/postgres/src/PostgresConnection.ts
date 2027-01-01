@@ -273,6 +273,7 @@ export abstract class PostgresConnection extends Connection {
   protected async inspect(fix: boolean){
     const required = new Set(this.using);
     const tables = await getTableInformation.call(this);
+    const bound = new Set(Array.from(this.using, type => type.table));
     const added: Field[] = [];
     const messages: { message: string, drift?: Field }[] = [];
 
@@ -280,7 +281,7 @@ export abstract class PostgresConnection extends Connection {
       const { fields, table } = Type;
       const columns = tables[table];
 
-      const old = renamed(table, Object.keys(tables));
+      const old = renamed(table, Object.keys(tables).filter(name => !bound.has(name)));
 
       if(old)
         messages.push({ message: old });

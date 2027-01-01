@@ -188,10 +188,15 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       if (name !== ENV) return;
 
       config.build!.rolldownOptions = { input: { index: ENTRY }, external: [/^cloudflare:/], output: { codeSplitting: false, keepNames: true } };
-      if (typeof config.build!.minify == "string") config.build!.minify = true;
     },
 
     configResolved(config) {
+      const { build } = config.environments[ENV];
+
+      if (config.build.rolldownOptions === build.rolldownOptions) config.build.minify = build.minify = !!build.minify;
+      // Under a shared config, Vite runs the client's terser over every environment it minifies.
+      else build.minify = config.build.minify !== "terser" && !!build.minify;
+
       root = config.root;
       folder = join(realpathSync(root), dir);
       main = entry && resolvePath(root, entry);

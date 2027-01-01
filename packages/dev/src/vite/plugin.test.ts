@@ -1612,7 +1612,9 @@ describe("vite host", { timeout: 30_000 }, () => {
     const server = quiet(serverBuild(root));
 
     await build(quiet(clientBuild(root)));
-    await build({ ...server, build: { ...server.build, minify, rollupOptions: { output: [server.build!.rollupOptions!.output as object] } } });
+    const late: Plugin = { name: "late", enforce: "post", configEnvironment: name => (name === "ssr" ? { build: { minify } } : undefined) };
+
+    await build({ ...server, plugins: [server.plugins, late], build: { ...server.build, rollupOptions: { output: [server.build!.rollupOptions!.output as object] } } });
 
     const { default: app } = await import(join(root, "dist/server/index.js"));
 

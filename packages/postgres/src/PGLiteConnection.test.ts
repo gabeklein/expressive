@@ -1025,6 +1025,12 @@ describe("plan", () => {
 
     await pg.exec('ALTER TABLE "event$1" RENAME TO "event"');
     await conn.sync();
+
+    class Mark extends Type { name = str(); }
+    class Kept extends Type { static table = "mark$1"; name = str(); }
+
+    await pg.exec('CREATE TABLE "mark$1" ("id" SERIAL PRIMARY KEY, "name" TEXT NOT NULL);');
+    expect((await PGLiteConnection.new([Mark, Kept], pg).plan()).problems).toEqual([]);
   });
 
   it("will list what sync would change", async () => {
