@@ -133,8 +133,8 @@ class Profile extends Model {
 
 ## Errors
 
-- **Initial** compute: `console.warn` `An exception was thrown while initializing {state}.{key}.`, then rethrown to the caller. A suspense rethrows without the warning.
-- **Later** compute (after a dependency change): reported with kind `getter` and its key - unhandled, it escapes uncaught ([lifecycle.md](lifecycle.md#error-handling)). The value becomes `undefined`; the read does not throw.
+- **No value yet:** every read throws the error until the getter computes - a change to what it read retries. A failed load it waited on throws here too, so a Component's `catch()` handles it. The first compute also warns `An exception was thrown while initializing {state}.{key}.`
+- **After a value:** reported with kind `getter` and its key - unhandled, it escapes uncaught ([lifecycle.md](lifecycle.md#error-handling)). The value becomes `undefined`; the read does not throw.
 - **Suspense** during refresh (a pending value read): not reported. A getter holding a value becomes `undefined`; one that never produced a value stays suspended. Either way it recomputes once the pending value settles.
 
 ## When to Promote a Derivation
