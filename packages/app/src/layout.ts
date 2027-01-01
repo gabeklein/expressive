@@ -130,6 +130,14 @@ class Flex extends FlexboxLayout {
     return start + line.itemCount;
   }
 
+  /** Keeps the width a child was given, where NativeScript's own goes back to what it had before it shrank. */
+  _stretchViewVertically(view: View, size: number) {
+    const { EXACTLY, makeMeasureSpec } = Utils.layout;
+    const height = Math.max(0, size - view.effectiveMarginTop - view.effectiveMarginBottom);
+
+    view.measure(makeMeasureSpec(view.getMeasuredWidth(), EXACTLY), makeMeasureSpec(height, EXACTLY));
+  }
+
   private gaps(line: Line, direction: string, padding: number, start: number) {
     if (direction.startsWith('column'))
       line._gapLengthInMainSize = this.shown(line, start).reduce((rest, child) => rest - child.getMeasuredHeight() - child.effectiveMarginTop - child.effectiveMarginBottom, line._mainSize - padding);

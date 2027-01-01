@@ -151,3 +151,11 @@ it('will count the gaps of a column', () => {
   parent._expandFlexItems(row, 'row', 100, 4, 0);
   expect(row._gapLengthInMainSize).toBe(0);
 });
+
+it('will stretch a child to the height of its row, at the width it has', () => {
+  const child = view(Label, 200, 20, { effectiveMarginTop: 4, effectiveMarginBottom: 6 });
+
+  child.measure(exactly(120), 0);
+  (box(Flex, {}, child) as unknown as Flex)._stretchViewVertically(child, 60);
+  expect(child.specs.at(-1)).toEqual([exactly(120), exactly(50)]);
+});
