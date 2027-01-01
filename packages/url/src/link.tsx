@@ -80,7 +80,7 @@ export class Link extends Component {
     this.route.go(this.href, this.replace);
   };
 
-  render({ children, to, replace, ...rest } = {} as Link.Props): Component.Node {
+  render({ children, to, replace, ...rest }: Link.Props = {}): Component.Node {
     return (
       <a {...rest} href={this.href} onClick={this.go}>
         {children}
