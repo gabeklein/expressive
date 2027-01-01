@@ -324,6 +324,40 @@ describe("reload", () => {
 
     expect([kept.at, word, kept.get(null)]).toEqual([1, "two", false]);
   });
+
+  it("will find the folder's index once a file of its name is gone", async () => {
+    const { load, emit, root } = await app({
+      "words.ts": `export const word = "file";`,
+      "words/index.ts": `export const word = "index";`,
+      "a.ts": `import { word } from "./words"; export const say = () => word;`,
+    });
+
+    expect((await load("a.ts")).say()).toBe("file");
+
+    rmSync(join(root, "words.ts"));
+    emit("words.ts", "unlink");
+    await vi.waitFor(async () => expect((await load("a.ts")).say()).toBe("index"));
+  });
+
+  it("will run a module again once a file it imports is there", async () => {
+    const { load, write, emit, root } = await app({
+      "a.ts": `import { word } from "./words"; export const say = () => word;`,
+    });
+
+    await expect(load("a.ts")).rejects.toThrow("./words");
+
+    write("words/index.ts", `export const word = "one";`);
+    emit("words/index.ts", "add");
+    await vi.waitFor(async () => expect((await load("a.ts")).say()).toBe("one"));
+
+    rmSync(join(root, "words/index.ts"));
+    emit("words/index.ts", "unlink");
+    await vi.waitFor(() => expect(load("a.ts")).rejects.toThrow("words"));
+
+    write("words/index.ts", `export const word = "two";`);
+    emit("words/index.ts", "add");
+    await vi.waitFor(async () => expect((await load("a.ts")).say()).toBe("two"));
+  });
 });
 
 it("will tell of a file saved again right after, which the watcher leaves out", async () => {
