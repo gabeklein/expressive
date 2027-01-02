@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will find the form upstream and lock its fields', async ({ page, open }) => {
   await open('instructions/get');

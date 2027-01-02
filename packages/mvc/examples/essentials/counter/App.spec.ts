@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will increment, decrement and reset', async ({ page, open }) => {
   await open('essentials/counter');

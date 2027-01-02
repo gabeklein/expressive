@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 const MOUNTED = ['new() · constructed', 'ref() · element attached', 'effect · committed'];
 const UNMOUNTED = ['ref() · element detached', 'effect cleanup · unmounted', 'new() cleanup · destroyed'];

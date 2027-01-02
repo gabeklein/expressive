@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 const random = (page: Page, value: number) =>
   page.addInitScript((value) => { Math.random = () => value; }, value);

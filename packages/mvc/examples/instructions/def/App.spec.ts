@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will clamp volume and slugify handle', async ({ page, open }) => {
   await open('instructions/def');

@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will queue one lookup with the latest query while one is in flight', async ({ page, open }) => {
   await page.clock.install({ time: 0 });

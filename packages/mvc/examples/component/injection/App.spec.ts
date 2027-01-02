@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will swap instances in place and keep their state', async ({ page, open }) => {
   await open('component/injection');

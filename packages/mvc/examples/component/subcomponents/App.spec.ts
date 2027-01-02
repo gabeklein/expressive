@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will select through overridden Item and Summary seams', async ({ page, open }) => {
   await open('component/subcomponents');

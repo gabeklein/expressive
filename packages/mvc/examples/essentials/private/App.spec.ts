@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will sign in, load notes with the private token, and sign out', async ({ page, open }) => {
   await page.clock.install({ time: 0 });

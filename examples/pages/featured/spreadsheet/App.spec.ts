@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will edit cells and recompute formulas', async ({ page, open }) => {
   await open('featured/spreadsheet');

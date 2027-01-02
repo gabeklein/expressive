@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will add, rename, reorder, move and remove cards', async ({ page, open }) => {
   await open('featured/kanban');

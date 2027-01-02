@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will autosave after a pause and save on demand', async ({ page, open }) => {
   await page.clock.install({ time: 0 });

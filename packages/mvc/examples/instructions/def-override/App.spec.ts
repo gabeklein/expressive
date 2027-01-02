@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will keep the peak however level is redeclared', async ({ page, open }) => {
   await open('instructions/def-override');

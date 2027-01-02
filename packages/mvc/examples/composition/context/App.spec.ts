@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will provide a root and its child and update each reader by field', async ({ page, open }) => {
   await open('composition/context');

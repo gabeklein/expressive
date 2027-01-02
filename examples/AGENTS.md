@@ -56,6 +56,6 @@ cd examples && bun run e2e                           # both hosts
 bunx playwright test examples/router/         # one group (trailing slash: exact folder)
 ```
 
-- Import `{ expect, test }` from `e2e.ts`. `open('<group>/<page>')` loads the page standalone on the project's host (`/?page=`, React and dom on a server each). Any `pageerror` or `console.error` fails the test.
+- Import `{ expect, test }` from `@examples/e2e` (`e2e.ts`). `open('<group>/<page>')` loads the page standalone on the project's host (`/?page=`, React and dom on a server each). Any `pageerror` or `console.error` fails the test.
 - Drive the page's own story, the one its copy states, with role and text locators and web-first assertions. Stub network with `page.route`. For time, install the clock before `open()`. Pause it (`install({ time: 0 })` then `pauseAt(1000)`) when the spec asserts exact readouts: an unpaused clock still follows real time, which flakes on slow runners. Router navigation flushes run on timers, so router specs keep the clock running and sample while holding.
 - A spec must pass on both projects without branching on `host`. The one intended exception is `component/boundary`'s nested-boundary rebuild.

@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will render a menu from the route tree and mark the active tab', async ({ page, open }) => {
   await open('router/nav');

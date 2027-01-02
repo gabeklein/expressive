@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will browse, fill and check out a keyed cart', async ({ page, open }) => {
   await open('featured/store');

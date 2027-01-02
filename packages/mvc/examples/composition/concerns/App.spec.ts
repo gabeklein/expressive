@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will filter, select and show detail across three classes', async ({ page, open }) => {
   await open('composition/concerns');

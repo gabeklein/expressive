@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will share owned children with descendants and drop them on close', async ({ page, open }) => {
   await open('composition/nested');

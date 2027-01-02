@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will swap params in place and remount on re-entry', async ({ page, open }) => {
   await open('router/params');

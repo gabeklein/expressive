@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will collect candidates below and vet write-ins', async ({ page, open }) => {
   await open('instructions/get-downstream');

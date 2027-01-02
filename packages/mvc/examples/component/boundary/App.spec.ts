@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 const RECOVERED = 'The widget failed to render.';
 const ESCALATED = 'The widget gave up.';

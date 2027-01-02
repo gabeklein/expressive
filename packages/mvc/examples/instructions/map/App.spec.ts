@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will select people and cycle status', async ({ page, open }) => {
   await open('instructions/map');

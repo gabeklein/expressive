@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will keep arc, slider and input in step', async ({ page, open }) => {
   await open('component/custom');

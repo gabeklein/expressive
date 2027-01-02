@@ -1,4 +1,4 @@
-import { expect, pause, test } from '../../../../../examples/e2e';
+import { expect, pause, test } from '@examples/e2e';
 
 test('will redirect, admit, hold, and cede to none', async ({ page, open }) => {
   await page.clock.install();

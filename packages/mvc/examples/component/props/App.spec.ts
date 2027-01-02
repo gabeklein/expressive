@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will reapply parent props and keep own seeded state', async ({ page, open }) => {
   await open('component/props');

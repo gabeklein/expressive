@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will bump, add and clamp entries', async ({ page, open }) => {
   await open('instructions/map-insert');

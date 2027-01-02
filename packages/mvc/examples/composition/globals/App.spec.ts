@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will reach app-wide state by type and update only the reader', async ({ page, open }) => {
   await open('composition/globals');

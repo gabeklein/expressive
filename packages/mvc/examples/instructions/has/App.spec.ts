@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will add, toggle, clear and remove pooled todos', async ({ page, open }) => {
   await open('instructions/has');

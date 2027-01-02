@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will wire every fader from the state keys', async ({ page, open }) => {
   await open('instructions/ref-multiple');

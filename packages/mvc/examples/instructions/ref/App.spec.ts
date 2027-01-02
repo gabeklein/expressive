@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will drag the box through its ref', async ({ page, open }) => {
   await open('instructions/ref');

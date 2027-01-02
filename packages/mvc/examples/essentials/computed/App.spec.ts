@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will recompute tip and total from bill and percent', async ({ page, open }) => {
   await open('essentials/computed');

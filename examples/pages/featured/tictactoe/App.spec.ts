@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will play to a win, reset and draw', async ({ page, open }) => {
   await open('featured/tictactoe');

@@ -1,4 +1,4 @@
-import { expect, test } from '../../../../../examples/e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will tick two scopes at their own rates', async ({ page, open }) => {
   await page.clock.install({ time: 0 });
