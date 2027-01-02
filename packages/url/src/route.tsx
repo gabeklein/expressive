@@ -1,4 +1,4 @@
-import { Component, Model, set, unbind } from '@expressive/mvc';
+import { Component, Context, Model, set, unbind } from '@expressive/mvc';
 import { childrenOf, Fragment, isElement, propsOf, typeOf } from '@expressive/jsx/jsx-runtime';
 import type { JSX } from '@expressive/jsx/jsx-runtime';
 
@@ -342,7 +342,7 @@ function frame(this: Route): Component.Node {
 
   let slot = SLOT.get(self);
 
-  if (!slot) SLOT.set(self, slot = Slot.new());
+  if (!slot) SLOT.set(self, slot = Context.get(self).push(Slot).get(Slot));
 
   return <Component for={slot}>{out}</Component>;
 }
