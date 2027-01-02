@@ -71,7 +71,7 @@ The page imports `Loan` from the server file. The button saves the row, and what
 
 Every added line is about loans, and that is all there is to review, whoever wrote it. The column is added when the app next starts; renaming one or changing its type still takes a migration.
 
-The same change [written by hand](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/due-date) on Hono, Zod, Drizzle and SWR is 13 lines added and 5 removed over three files, and a migration. Ten of those lines only let a button that sent one field send any. It is an illustration: when an agent made [three changes to a larger app](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md), the diff was about a quarter smaller on one, and about even on two.
+The same change [written by hand](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/due-date) on Hono, Zod, Drizzle and SWR is 13 lines added and 5 removed over three files, and a migration. Ten of those lines only let a button that sent one field send any. It is one small change chosen to show the shape, not a measurement.
 
 ## Let an agent use the running app
 
@@ -109,11 +109,11 @@ What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconf
 
 ## Reviewing what an agent wrote
 
-Someone still has to read the change. In the runs so far, changes that reach the database came out smaller on Expressive, and a row's access rules are in one place.
+Someone still has to read the change, so what it can touch is kept in few places.
 
-- **Smaller diffs, in fewer files.** An agent made the same three changes to [a Jira clone](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/RESULTS.md) on its original stack (React, Express, TypeORM) and on a port to Expressive. Leaving tests out, a checklist took 5 or 6 files and 193 to 229 added lines, against 14 to 16 files and 380 to 392. A change history took 3 or 4 files against 8 or 9, and 104 to 149 lines against 197 to 207. Filters kept in the address, which touch no table, came out even. Half of the checklist runs on each side failed one of that task's seven hidden tests. That is a handful of runs by one model, [counted after the fact](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/REVIEW.md), and the original is from 2019, so read it as a sign, not a proof.
+- **Less to hold against each other.** A page imports the class its rows are stored by. There is no schema copied for the client, route, fetch call or cache key to compare with it.
 - **One place for a rule.** Which rows a page may read or write is on the row's class, and a page can't widen it. A server function the app exports answers for itself.
-- **Checked while it runs.** The agent, or the reviewer, can [use the open page](#let-an-agent-use-the-running-app) by class and field name. Those runs didn't.
+- **Checked while it runs.** The agent, or the reviewer, can [use the open page](#let-an-agent-use-the-running-app) by class and field name.
 
 ### Your agent learns it from the package
 
