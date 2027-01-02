@@ -1,4 +1,15 @@
-const DAY = /^(\d{4})-(\d\d)-(\d\d)/;
+const DAY = /^\s*(\d{4})[-/](\d\d?)[-/](\d+)/;
+const MONTH = /^\d{4}(-\d\d)?$/;
+
+/** The day a string starts with, as `YYYY-MM-DD` - or the month or year it is. */
+function written(text: string){
+  const [, ...day] = DAY.exec(text) || [];
+
+  if (day.length)
+    return day.map(part => part.padStart(2, "0")).join("-");
+
+  return MONTH.test(text) ? text : undefined;
+}
 
 /** The local calendar day of a Date, as `YYYY-MM-DD`. */
 export function day(date: Date){
@@ -6,24 +17,24 @@ export function day(date: Date){
   return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Local midnight of the day a string starts with - none if it doesn't start with one. */
+/** Local midnight of the day a string starts with, the first for a month or year - none if it starts with neither. */
 export function midnight(text: string){
-  const found = DAY.exec(text);
+  const day = written(text);
 
-  if (found)
-    return new Date(+found[1], +found[2] - 1, +found[3]);
+  if (day)
+    return new Date(day + "T00:00");
 }
 
-/** Whether a string starts with a day the calendar doesn't have, such as `2027-02-30`, which `Date` may roll over. */
+/** Whether a string starts with a day the calendar doesn't have, such as `2027-02-30` or `2027/2/30`, which `Date` may roll over. */
 export function misdated(text: string){
-  const [given] = DAY.exec(text) || [];
+  const day = written(text);
 
-  if (!given)
+  if (!day)
     return false;
 
-  const date = new Date(given + "T00:00:00Z");
+  const date = new Date(day + "T00:00Z");
 
-  return isNaN(date.getTime()) || !date.toISOString().startsWith(given);
+  return isNaN(date.getTime()) || !date.toISOString().startsWith(day);
 }
 
 /** `value` as a calendar day if it is a Date. */
