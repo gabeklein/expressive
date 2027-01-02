@@ -1,39 +1,37 @@
 ---
 title: Getting Started
-description: Install it, write a first class, and see how the pieces fit
+description: Install it, write a first class, and share one between views
 ---
 
 ## Where to start
 
+`@expressive/mvc` is installed with the package that uses it:
+
 | You want | Install | Read |
 | --- | --- | --- |
-| A whole web app: pages, server calls, a build | `@expressive/web` | [Its README](https://github.com/gabeklein/expressive/tree/main/packages/web#readme), and [what an app looks like](https://github.com/gabeklein/expressive#a-whole-app) |
-| State for a React app you have | `@expressive/react` | This page |
-| To render without React, in a page or build of your own | `@expressive/dom` | [Its README](https://github.com/gabeklein/expressive/tree/main/packages/dom#readme) |
-| A database as classes, on a server | `@expressive/sql` | [The ORM guide](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md) |
+| A whole web app: pages, server calls, a build | `@expressive/web` | [Web](/web/getting-started) |
+| State for a React app you have | `@expressive/react` | [React](/react/getting-started) |
+| To render without React, in a page or build of your own | `@expressive/dom` | [DOM](/dom/getting-started) |
+| A database as classes, on a server | `@expressive/sql` | [ORM](/orm/getting-started) |
 
-Each is installed with `@expressive/mvc`. What follows sets up React; the classes are the same in all of them.
-
-## Install for React
+The classes are the same in all of them. This page uses React:
 
 ```bash
 npm install @expressive/mvc @expressive/react
 ```
 
-`@expressive/react` connects the classes to React. Import it once, in your entry module, before anything renders:
+Import the adapter once, in your entry module. Everything else is a named export of the core:
 
 ```ts
 // main.tsx
 import '@expressive/react';
 ```
 
-`Model`, `Component` and the instructions are named exports of the core, `@expressive/mvc`, whatever renders them:
-
 ```ts
 import { Model, Component, get, set, ref } from '@expressive/mvc';
 ```
 
-Routing is a separate package, `@expressive/url`. Styling is part of the adapter: `style()` from `@expressive/react`, with React 19 and `jsxImportSource` set to `@expressive/react`. To render without React, install [`@expressive/dom`](https://github.com/gabeklein/expressive/tree/main/packages/dom#readme) instead of the adapter.
+It needs TypeScript, or any build that compiles class fields. [React: Getting Started](/react/getting-started) covers versions, the React Compiler, hot reload, Next.js, Preact and React Native. For what it adds to a bundle, see [Bundle size](/mvc/guides/bundle-size).
 
 ### Agent skills
 
@@ -45,250 +43,66 @@ Before working with an `@expressive/*` package, read its skill at
 For an app on `@expressive/web`, read `app.md` in `expressive-web` alone instead.
 ```
 
-`expressive dev` offers to add these lines where nothing points to the guides yet. It asks at each start until the answer is yes or no. With no terminal, or no answer, it changes no file and prints which guide to read. A no stops both the question and that line, until the project's `node_modules` or Vite cache is cleared.
+`expressive dev` offers to add these lines where nothing points to the guides yet. It asks at each start until the answer is yes or no, and changes no file without a yes.
 
-Or install the same instruction as a skill with the [`skills`](https://github.com/vercel-labs/skills) CLI - `npx skills add gabeklein/expressive`. Either way the docs your agent reads always match the installed version, with nothing to re-run after an upgrade. Before the packages are installed, the skill reads them from expressive.dev instead.
-
-### Requirements
-
-React **18 or 19**, and TypeScript or any build that compiles class fields. React and `@expressive/mvc` are peer dependencies, which the app installs; `@expressive/jsx`, the shared JSX layer, comes with the adapter. React 16.14 and 17 install too, but the tests don't cover them.
-
-Preact 10 works through `@expressive/react/compat`, imported in place of `@expressive/react`, without `pending()` transitions and `style()`. Preact 11 is outside the supported range.
-
-In Next.js, or any setup with server components, the adapter is imported in each client file instead of once - see [Server rendering](/mvc/guides/server).
-
-### React Compiler
-
-The React Compiler and `Model.get()` do not work together yet. The compiler rewrites function components, takes `Player.get()` for an ordinary call and caches it, and the component **stops updating, with no error or warning**. It is off unless you turned it on.
-
-With it on, opt out each function component that calls `.get()`:
-
-```tsx
-function Title() {
-  'use no memo';
-  const { track } = Player.get();
-
-  return <h2>{track}</h2>;
-}
-```
-
-or set the compiler to `compilationMode: 'annotation'`, so that it compiles only what asks for it. `Component` classes are not compiled, and need nothing.
-
-### Size
-
-About **<Size of="react: typical app" />** gzip for a typical app, and <Size of="react: everything" /> with every export of both packages - see [Bundle size](/mvc/guides/bundle-size).
-
-### React Native
-
-The same two packages work under React Native and Expo, and Metro needs no extra configuration. Every release is installed into a new Expo app first, and checked to resolve for iOS and Android and to compile to Hermes bytecode. Three things differ:
-
-- `jest-expo` needs `@expressive` allowed in `transformIgnorePatterns` - see [Module format](/mvc/guides/packaging#module-format).
-- `BrowserRouter` reads `window.location`, which React Native does not have. Use `Router`, which keeps its path and history in memory.
-- `Link` and `NavLinks` render `<a>` and `<ul>`. Call `Router` from your own `Pressable` instead.
-
-### Hot reload (Vite)
-
-Add the adapter's Vite plugin beside React's:
-
-```ts
-// vite.config.ts
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
-import expressive from '@expressive/react/vite';
-
-export default defineConfig({ plugins: [react(), expressive()] });
-```
-
-Editing a method, getter, `render()` or subcomponent then updates the instances on the page, and they keep their values. Changing a field reloads the page. Changing `new()` does neither: instances already on the page do not run it again, so reload to see it.
-
-Declare the class as `class X`. A `const X = class` keeps its old code after an edit, without saying so.
+Or install the same instruction as a skill with the [`skills`](https://github.com/vercel-labs/skills) CLI - `npx skills add gabeklein/expressive`. Either way there is nothing to re-run after an upgrade. Before the packages are installed, the skill reads them from expressive.dev instead.
 
 ## Your first class
 
-Extend `Component`, give it the values and methods it needs, and write a `render()` that takes what it shows from `this`:
+Extend `Component`, give it values and methods, and write a `render()` that takes what it shows from `this`:
 
 ```tsx
 import { Component } from '@expressive/mvc';
 
 class Counter extends Component {
+  label = 'Clicked';
   count = 0;
 
   increment() {
     this.count++;
   }
 
-  decrement() {
-    this.count--;
-  }
-
   render() {
-    const { count, increment, decrement } = this;
+    const { label, count, increment } = this;
 
     return (
-      <div>
-        <button onClick={decrement}>-</button>
-        <span>{count}</span>
-        <button onClick={increment}>+</button>
-      </div>
+      <button onClick={increment}>
+        {label} {count} times
+      </button>
     );
   }
 }
 
-<Counter />;
+<Counter label="Pressed" />;
 ```
 
-Three things happen here:
+1. **The element owns the instance** - constructed when it first renders, destroyed on unmount.
+2. **Destructuring subscribes.** `render()` read `count`, so when `count` changes, this component re-renders. A value it does not read does not re-render it.
+3. **Methods come pre-bound**, so `increment` goes straight to an event handler, and is the same function on every render.
+4. **Fields are props**, optional and typed by the class. The parent's value is assigned on each of its renders, over anything the component wrote - see [Props](/mvc/guides/components#props).
 
-1. **`<Counter />` owns its instance** - constructed when the element first renders, destroyed on unmount. It is one object for the life of the component.
-2. **Destructuring subscribes.** `render()` grabbed `count`, so when `count` changes, this component (and only this component) re-renders. A value it does not read does not re-render it.
-3. **Methods come pre-bound.** `increment` and `decrement` can be passed straight to event handlers - `this` is always the instance, and the function is the same on every render.
-
-Here it is running:
+Here is one running:
 
 <Playground of="essentials/counter" />
 
-### Fields are props
+## Share state between views
 
-Every field doubles as an optional JSX prop, assigned on each render of the parent:
-
-```tsx
-class Greeter extends Component {
-  name = 'World';
-
-  get greeting() {
-    return `Hello, ${this.name}!`;
-  }
-
-  render() {
-    const { greeting } = this;
-
-    return <h1>{greeting}</h1>;
-  }
-}
-
-<Greeter name="React" />;
-```
-
-The class is also the props type. A prop the parent passes is assigned again on every render of the parent, over anything the component wrote, and one the parent stops passing becomes `undefined`. So pass the values the parent controls. To seed a value the user then edits, return it from `is`, which runs once:
-
-```tsx
-<Greeter is={() => ({ name: user.firstName })} />
-```
-
-## A more complete example
-
-A todo list with a computed value and local persistence:
-
-```tsx
-import { Component } from '@expressive/mvc';
-
-interface Todo {
-  id: number;
-  text: string;
-  done: boolean;
-}
-
-class TodoList extends Component {
-  items: Todo[] = [];
-  draft = '';
-  nextId = 1;
-
-  get remaining() {
-    return this.items.filter((i) => !i.done).length;
-  }
-
-  protected new() {
-    this.get(() => {
-      const saved = localStorage.getItem('todos');
-
-      if (saved) {
-        this.items = JSON.parse(saved);
-        this.nextId = Math.max(0, ...this.items.map((i) => i.id)) + 1;
-      }
-
-      return this.set('items', () => {
-        localStorage.setItem('todos', JSON.stringify(this.items));
-      });
-    });
-  }
-
-  add() {
-    const text = this.draft.trim();
-    if (!text) return;
-    this.items = [...this.items, { id: this.nextId++, text, done: false }];
-    this.draft = '';
-  }
-
-  toggle(id: number) {
-    this.items = this.items.map((i) =>
-      i.id === id ? { ...i, done: !i.done } : i
-    );
-  }
-
-  render() {
-    const { items, draft, remaining, add, toggle } = this;
-
-    return (
-      <div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            add();
-          }}>
-          <input
-            value={draft}
-            onChange={(e) => (this.draft = e.target.value)}
-            placeholder="What needs doing?"
-          />
-          <button type="submit">Add</button>
-        </form>
-        <p>{remaining} remaining</p>
-        <ul>
-          {items.map((item) => (
-            <li key={item.id} onClick={() => toggle(item.id)}>
-              {item.done ? <s>{item.text}</s> : item.text}
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  }
-}
-```
-
-`render()` holds no effects and no memoized values. The [effect in `new()`](/mvc/api/component#lifecycle-hooks) loads the list once the component is on the page, never on a server, so `localStorage` is safe there. `this.set('items', …)` then saves the list each time it changes, and `remaining` follows it.
-
-Note that `add()` and `toggle()` assign a new array. `items.push()` alone would not update anything - see [Arrays & Collections](/mvc/guides/collections) for lists you change in place.
-
-## The mental model
-
-With hooks, state lives inside function components. Here it lives in a class, and function components show it.
-
-When state belongs to one view, that class is the `Component` itself, as above. When several components share it, it's a plain `Model` - no `render()` - placed above them with `<Component for>`. Any function component below reads it with `.get()`:
+When several components need the same state, put it in a `Model` - no `render()` - above them with `<Component for>`. Any function component below reads it with `.get()`:
 
 ```tsx
 import { Component, Model } from '@expressive/mvc';
 
-// Data and behavior
 class SearchPage extends Model {
   query = '';
   results: string[] = [];
-  loading = false;
 
   async search() {
-    this.loading = true;
-
-    try {
-      const q = encodeURIComponent(this.query);
-      const res = await fetch(`/api/search?q=${q}`);
-      this.results = await res.json();
-    } finally {
-      this.loading = false;
-    }
+    const q = encodeURIComponent(this.query);
+    const res = await fetch(`/api/search?q=${q}`);
+    this.results = await res.json();
   }
 }
 
-// Views: each reads the part it shows
 function SearchBox() {
   const { is: page, query, search } = SearchPage.get();
 
@@ -302,9 +116,7 @@ function SearchBox() {
 }
 
 function SearchResults() {
-  const { results, loading } = SearchPage.get();
-
-  if (loading) return <p>Searching...</p>;
+  const { results } = SearchPage.get();
 
   return (
     <ul>
@@ -324,54 +136,30 @@ const App = () => (
 );
 ```
 
-`SearchResults` re-renders when `results` or `loading` change; typing in the box re-renders only `SearchBox`. Neither owns anything.
+Typing in the box re-renders only `SearchBox`. `SearchResults` waits for `results`.
 
-`.get()` is a hook, though its name does not start with `use`: call it at the top of the component, never in a branch or a loop, and do not expect the lint rule for hooks to remind you.
+- `.get()` is a hook, though its name does not start with `use`: call it at the top of the component, never in a branch or a loop, and do not expect the lint rule for hooks to remind you.
+- `is` is the instance itself. Assign through it, since `query = 'x'` only changes a local variable. Inside a Component's `render()`, assign to `this`.
+- Assign a new array rather than push to the old one. [Arrays & Collections](/mvc/guides/collections) has lists you change in place.
 
-### The `is` property
-
-After destructuring, you lose write access - `query = 'x'` just rebinds a local variable. Every instance has `is`, which is the instance itself. Take it first, and name it for what it is:
-
-```tsx
-const { is: page, query } = SearchPage.get();
-page.query = 'hello'; // updates state and re-renders
-```
-
-Inside a Component's `render()` you already have it - `this.draft = ...` writes directly.
-
-Reading through `is` does not subscribe, which is useful for a value you need without re-rendering when it changes. More in [Reactivity](/mvc/guides/reactivity).
-
-An instance is an ordinary object, so any code that holds it can change it, at any time: a timer, a socket, a method after an `await`. That has other uses too:
-
-- `SearchPage.new()` works outside React, so a test calls methods and reads fields.
-- One `Model` can serve several views: a sidebar, a modal, a page.
-- The class is the type, so everything you destructure is typed.
+An instance is an ordinary object, so a timer, a socket or a test can hold it and change it: `SearchPage.new()` needs no React.
 
 ## When to create a class
 
-Not every component needs one. Signs that a class will help:
+Signs that a class will help:
 
-- Three or more related pieces of state.
-- An effect that syncs two or more state values.
-- A handler that touches more than one state value.
-- State shared between components.
+- Three or more related pieces of state, or a handler that touches several.
+- An effect that syncs state values.
+- State shared between components, or props passed down mostly to share it.
 - A custom hook that returns an object.
 - Async logic - fetching, polling, websockets.
-- Props being passed down mostly to support state sharing.
 
-For one boolean or a bit of throwaway state, `useState` is enough.
-
-Then choose by who owns the state:
-
-- **`Component`** when the state is intrinsic to one rendered unit - a shell, tab panel, form input, media player, editor surface.
-- **`Model`** when the state is display-agnostic, shared across components, or worth testing without rendering. Place it with `<Component for>`, or hold it as a field of the Component that owns it (`page = new Pagination()`).
-
-A `Model` does not have to become a `Component` to be found through context: the fields of anything provided are found too. And avoid splitting into `FooState` plus `FooView` by default. If the behavior only exists for `Foo`'s own UI, `class Foo extends Component` is usually clearer.
+For one boolean or a bit of throwaway state, `useState` is enough. Whether it should be a `Component` or a `Model` depends on [who owns the state](/mvc/guides/components#when-to-reach-for-component).
 
 ## Next steps
 
 - [Why Classes?](/mvc/why-classes) - one feature written both ways, and what the class costs.
-- [Components](/mvc/guides/components) - the `Component` class, which lets state render itself.
-- [Context](/mvc/guides/context) - placing shared state with `<Component for>` and reading it with `.get()`.
 - [Model Classes](/mvc/guides/state-classes) - fields, methods, and lifecycle.
 - [Reactivity](/mvc/guides/reactivity) - how tracking, computed values, and batching work.
+- [Components](/mvc/guides/components) - the `Component` class, which lets state render itself.
+- [Context](/mvc/guides/context) - placing shared state and reading it.

@@ -5,10 +5,7 @@ description: State and behavior in plain classes, the core of every Expressive p
 
 Expressive is a full-stack framework made of classes, and `@expressive/mvc` is its core. Data, behavior and lifecycle live in **plain classes**, whether `@expressive/dom` renders them, React does, or nothing does.
 
-These docs cover that core, mostly as used from React. For the rest, see [where to start](/mvc/getting-started#where-to-start).
-
 ```tsx
-import '@expressive/react';
 import { Component } from '@expressive/mvc';
 
 class Counter extends Component {
@@ -18,20 +15,10 @@ class Counter extends Component {
     this.count++;
   }
 
-  decrement() {
-    this.count--;
-  }
-
   render() {
-    const { count, increment, decrement } = this;
+    const { count, increment } = this;
 
-    return (
-      <div>
-        <button onClick={decrement}>-</button>
-        <span>{count}</span>
-        <button onClick={increment}>+</button>
-      </div>
-    );
+    return <button onClick={increment}>{count}</button>;
   }
 }
 
@@ -40,7 +27,7 @@ class Counter extends Component {
 
 Fields are the state, methods are the handlers, `render()` is the view. Assign a field, and whatever read it updates. There are no reducers, selectors or dependency arrays to write.
 
-> Most of what these pages describe runs in the [Playground](/examples), beside its full source.
+These docs cover that core, mostly as used from React. Most of what they describe runs in the [Playground](/examples), beside its full source.
 
 ## Why it exists
 
@@ -66,7 +53,7 @@ The same classes extend to routing, whole apps, databases and multi-step process
   <Card
     title="Getting Started"
     href="/mvc/getting-started"
-    description="Install it, write a first class, and see how the pieces fit."
+    description="Install it, write a first class, and share one between views."
   />
   <Card
     title="Why Classes?"
@@ -85,4 +72,4 @@ The same classes extend to routing, whole apps, databases and multi-step process
   />
 </Cards>
 
-> Building with an agent? Models know little of Expressive from training, so each package has a guide for them embedded - see [Agent skills](/mvc/getting-started#agent-skills).
+> Building with an agent? Each package has a guide for them embedded - see [Agent skills](/mvc/getting-started#agent-skills).

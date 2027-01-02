@@ -3,39 +3,35 @@ title: Reactivity
 description: How tracking, computed values, effects, and batching work
 ---
 
-Assign to a property, and whatever read that property updates. There is no setter to call and no dependency list to keep.
-
-This guide covers what counts as a read, when updates run, and how to stay out of it. A running example is at [essentials/computed](/examples/essentials/computed).
+Assign to a property, and whatever read that property updates. This guide covers what counts as a read, when updates run, and how to stay out of it. A running example is at [essentials/computed](/examples/essentials/computed).
 
 ## Tracking
 
-Whenever you read a property inside a **tracking context**, you subscribe to it. A tracking context is one of:
+Reading a property subscribes to it when the read goes through a **tracking proxy**. These give you one:
 
-- A Component's `render()`, or a component which calls `Model.get()`.
-- An effect passed to `state.get(effect)`.
+- A Component's `render()`, as `this`, and `Model.get()` in a function component.
+- An effect passed to `state.get(effect)`, as its argument.
 - A computed: a getter on a Model subclass, or `set((self) => ...)`.
 
-Reads through a **tracking proxy** subscribe. Reads through the plain instance do not.
+Reads through the plain instance do not subscribe:
 
 ```ts
 state.get((current) => {
   console.log(current.value); // subscribes to `value`
-  console.log(state.value); // does NOT subscribe (outside the proxy)
-  console.log(current.is.other); // does NOT subscribe (silent read)
+  console.log(current.is.other); // does not - `is` is the instance
+  console.log(state.other); // does not
 });
 ```
 
-A method runs against the instance, not the proxy, so what it reads is not tracked. For an effect to depend on a value, read it through the proxy in the effect itself.
+A method runs against the instance, so what it reads is not tracked either.
 
-- Nested child-instance reads track deeply (`current.child.value`).
-- Replacing a child re-subscribes to the new one automatically.
-- Several tracked properties changing in one batch means one re-run, not several.
-
-> Properties are the unit of tracking, so mutating an array in place (`items.push(...)`) goes unseen - the property was never assigned. See [Arrays & Collections](/mvc/guides/collections) for what to do instead, including `has()` for per-index tracking.
+- Reads through a child instance track too (`current.child.value`), and follow the field if the child is replaced.
+- Only the last run counts: a value read inside a branch is followed when that branch ran.
+- Properties are the unit of tracking, so mutating an array in place (`items.push(...)`) goes unseen - the property was never assigned. See [Arrays & Collections](/mvc/guides/collections).
 
 ### Components
 
-A Component's `render()` tracks what it reads from `this`; a function component tracks what it reads from `Model.get()`. Destructure at the top, so the first line shows what the view depends on:
+Destructure at the top, so the first line shows what the view depends on:
 
 ```tsx
 function CartSummary() {
@@ -56,24 +52,6 @@ State re-renders this component only when `total` or `count` changes value. A wr
 A computed is a property derived from other properties. Use a normal class getter:
 
 ```ts
-class Cart extends Model {
-  items: Item[] = [];
-  get total() { return this.items.reduce((s, i) => s + i.price * i.qty, 0); }
-  get count() { return this.items.reduce((s, i) => s + i.qty, 0); }
-}
-```
-
-`this` inside the getter is a tracking proxy, so the computed depends on every managed property it reads.
-
-- Read-only and enumerable.
-- It first runs when something reads it. The result is cached, and recomputed when a dependency changes - in the next flush, or at once if it is read before that.
-- When the value changes, an update event fires under the computed's own name - `state.set('total', callback)` works on it like on any field. If it recomputes to the same value, nothing re-runs.
-- To opt a single read out of tracking, go through `this.is` instead.
-- One computed may read another.
-- A computed which reads itself gets its previous value, `undefined` the first time.
-- Subclasses can override a getter; `super.foo` composes with the parent's, and dependencies from both are picked up.
-
-```ts
 class Stats extends Model {
   values: number[] = [];
   get count() { return this.values.length; }
@@ -82,20 +60,24 @@ class Stats extends Model {
 }
 ```
 
-> There's also an instruction form, `full = set(self => ...)` - same semantics as a getter, but a subclass can narrow its type with `declare`, which TypeScript does not allow for a getter. See [API: Instructions](/mvc/api/instructions).
+- It is read-only, and first runs when something reads it. The result is cached, and recomputed when a dependency changes - in the next flush, or at once if it is read before that.
+- When the value changes, an update event fires under its own name, so `state.set('sum', callback)` works on it. If it recomputes to the same value, nothing re-runs.
+- To leave one read out of tracking, go through `this.is`.
+- One which reads itself gets its previous value, `undefined` the first time.
+- Subclasses can override a getter; `super.foo` composes with the parent's, and dependencies from both are picked up.
 
-### When a getter is not a computed
+The instruction form is [`full = set(self => ...)`](/mvc/api/instructions#setcompute---reactive-computed).
 
-Not every accessor gets promoted. A getter stays a plain JS accessor (no tracking, no caching) when:
+A getter stays a plain accessor, with no tracking or caching, when:
 
 - it has a paired setter: `get foo() {}` + `set foo(v) {}`
 - it was added with `Object.defineProperty` and is not `configurable`
-- its name starts with `_` - see [unmanaged properties](/mvc/guides/state-classes#unmanaged-properties); it also runs against the real instance, so it can read `#private` fields
+- its name starts with `_` - see [unmanaged properties](/mvc/guides/state-classes#unmanaged-properties)
 
 ### Errors in getters
 
 - **Before it has had a value**, every read throws the error, until a change to what it read lets it compute. The first compute also logs a warning naming the property. A failed load it waited on is thrown here too, so a component's `catch()` handles it.
-- **After that**, the error goes to the class's [`catch` handlers](/mvc/guides/state-classes#class-level-setup-with-modelon) with kind `getter` and the property's key - unhandled, it escapes uncaught. The value becomes `undefined`; readers don't throw.
+- **After that**, the error goes to the class's [`catch` handlers](/mvc/api/state#error-handling) with kind `getter` - unhandled, it escapes uncaught. The value becomes `undefined`; readers don't throw.
 
 ## Effects
 
@@ -108,47 +90,55 @@ const stop = state.get((current, changed) => {
 });
 ```
 
-The effect runs immediately, then re-runs whenever a tracked property changes. It returns a function to stop it, which can also be awaited: `await stop` ends the effect once it settles.
+It runs immediately, then once per batch in which a property it read changed. `changed` is an array of the keys which did, empty on the first run.
 
-The callback receives two arguments:
-
-- `current` - a tracking proxy of the instance. Reads subscribe.
-- `changed` - an array of the keys which changed since the last run. Empty on the first run.
+It returns a function to stop it, which can also be awaited: `await stop` ends the effect once it settles, and gives the value of an async effect's last run.
 
 An effect registered before the instance is ready - in `new()`, say - waits for it, including an `async new()`. In a Model a component owns, it waits for that component to commit.
 
 ### What the effect can return
 
-- **`() => void`** - a cleanup function. Called on re-run, unsubscribe, or destruction. Its argument tells you which:
+- **`() => void`** - a cleanup function. Its argument tells you why it runs:
   - `true` - about to re-run (a dependency changed)
   - `false` - stopped, by the returned function or with the scope it was registered in
   - `null` - instance destroyed
 - **`null`** - cancel the effect after one run.
-- **a promise** - holds the effect until it settles, so runs never overlap. Changes meanwhile cause one re-run after. `await stop` gives the value of the last run. A rejection goes to [`catch` handlers](/mvc/guides/state-classes#class-level-setup-with-modelon) with kind `effect`, or to whoever awaits `stop`.
+- **a promise** - holds the effect until it settles, so runs never overlap. Changes meanwhile cause one re-run after. A rejection goes to [`catch` handlers](/mvc/api/state#error-handling) with kind `effect`, or to whoever awaits `stop`.
 - **`void`** - no cleanup.
 
 > An effect which writes to a property it also reads does not re-run for its own write, so it can normalize a value in place. Other readers do see the write. This covers writes made before the effect's first `await`; one made after it does re-run the effect, and can loop.
 
 ### Effects in `new()`
 
-```ts
-class Session extends Model {
-  userId = set<string>();
-  activity: string[] = [];
+An effect declared in `new()` ends with the instance; there is nothing to return. Here one loads a saved list once the component is on the page, then saves each change:
 
-  new() {
-    this.get(({ userId, activity }) => {
-      log(`user ${userId} activity:`, activity);
+```ts
+class TodoList extends Component {
+  items: string[] = [];
+
+  protected new() {
+    this.get(() => {
+      const saved = localStorage.getItem('todos');
+
+      if (saved) this.items = JSON.parse(saved);
+
+      return this.set('items', () => {
+        localStorage.setItem('todos', JSON.stringify(this.items));
+      });
     });
   }
 }
 ```
 
-It ends with the instance; there is nothing to return. This one does not log until `userId` is assigned, because reading it suspends the effect.
+It reads nothing from its argument, so it runs once. An instance's effects never run on a server, so `localStorage` is safe there.
+
+### Suspense
+
+Reading a value which is not there yet - an unset `set<T>()`, a pending async factory - throws a promise. A component shows its `fallback`. An effect pauses, and runs again when the value arrives; meanwhile, changes to anything else it read do not re-run it. See [Async](/mvc/guides/async).
 
 ## Listening for a single key
 
-If you only care about one property, `set` takes a key and a callback:
+To watch one property, `set` takes a key and a callback:
 
 ```ts
 state.set('count', (key, state) => {
@@ -156,7 +146,7 @@ state.set('count', (key, state) => {
 });
 ```
 
-It runs at once on every assignment which changes the value, twice for two writes in a row, and on `state.set('count')`. It does not run on registration. Return `null` to unsubscribe, or a function to run once when the batch settles.
+It runs at once on every assignment which changes the value, twice for two writes in a row. Return `null` to unsubscribe, or a function to run once when the batch settles. [More](/mvc/api/state#setevent-callback---watch-a-key-or-event).
 
 ## Events
 
@@ -169,11 +159,9 @@ Everything above rests on one stream of events:
 | `false`                      | Update flush completed               |
 | `null`                       | Destroyed - terminal                 |
 
-`state.set(callback)` hears the key events; `state.set(null, callback)` hears destruction. The bare `true`/`false` signals belong to the observable layer beneath - [`listener`](/mvc/api/utilities#listenertarget-callback-select) receives them raw.
+`state.set(callback)` hears the keys; `state.set(null, callback)` hears destruction. [`listener`](/mvc/api/utilities#listenertarget-callback-select) receives all of them raw.
 
-### Custom events
-
-Dispatching a key that isn't a property is a custom event. Pair `set(event)` with `set(event, callback)`:
+Dispatching a key that isn't a property is a custom event:
 
 ```ts
 class Uploader extends Model {
@@ -192,11 +180,11 @@ upload.set('!finished', () => {
 });
 ```
 
-Symbols work too, and can't collide with property names. If you use strings, a prefix (`'!finished'`) or dash-case (`'my-event'`) keeps you out of the property namespace.
+Symbols can't collide with property names. For strings, a prefix (`'!finished'`) or dash-case (`'my-event'`) avoids it.
 
 ## Batching
 
-All writes in a synchronous block coalesce into a single flush:
+All writes in a synchronous block coalesce into a single flush, a microtask:
 
 ```ts
 submit() {
@@ -207,54 +195,4 @@ submit() {
 }
 ```
 
-The flush is a microtask. To wait for it:
-
-```ts
-await state.set();
-// All pending updates have flushed.
-// The resolved value is an array of keys that changed.
-```
-
-Writing a value `===` to the current one does nothing.
-
-## Suspense
-
-When a tracked read hits a property that hasn't resolved yet (an unset `set<T>()` placeholder, a pending async factory), the read throws a promise. A component shows the nearest `fallback`; an effect pauses. Both try again when the value arrives.
-
-```ts
-class UserProfile extends Model {
-  userId = set<string>(); // required - throws until assigned
-  user = set(async () => {
-    const { userId } = this;
-    const res = await fetch(`/api/users/${userId}`);
-    return res.json();
-  });
-}
-
-function Profile() {
-  const { user } = UserProfile.get(); // suspends until loaded
-  return <h1>{user.name}</h1>;
-}
-```
-
-While an effect is paused, updates to other properties it read do not re-run it.
-
-See [Async](/mvc/guides/async) for the full story.
-
-## Silent reads
-
-To use a value without re-running when it changes, read it through `is`:
-
-```ts
-state.get((current) => {
-  const { is: feed, query } = current; // subscribes to query
-
-  log(query, feed.timestamp); // does not subscribe to timestamp
-});
-```
-
-## Next
-
-- [Arrays & Collections](/mvc/guides/collections) - mutation, `has()`, `map()`, and per-index tracking.
-- [Async](/mvc/guides/async) - async factories, Suspense, error handling.
-- [Components](/mvc/guides/components) - the `Component` class, a Model which renders.
+`await state.set()` waits for it, and gives an array of the keys that changed.

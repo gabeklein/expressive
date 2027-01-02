@@ -38,27 +38,25 @@ A running version is at [composition/context](/examples/composition/context).
 
 ## Providing with `<Component for>`
 
-The bare `Component` class - not a subclass - given a `for` attribute puts one instance into context for its children.
-
-### Providing a class
+The bare `Component` class - not a subclass - given a `for` attribute puts one instance into context for its children. A `Component` subclass needs none: it [provides itself](/mvc/guides/components#children-and-context) to what it renders.
 
 ```tsx
-<Component for={Theme}>
+<Component
+  for={Theme}
+  color="red"
+  is={(theme) => void theme.loadFromStorage()}>
   <App />
 </Component>
 ```
 
-The element constructs an instance, owns it, and destroys it on unmount. Its effects wait for the element's commit. Other attributes are typed from the provided instance and assigned to it on every render:
+- The element constructs the instance, owns it, and destroys it on unmount.
+- Other attributes are typed from the class, and assigned on every render.
+- `is` receives the instance once, before its `new()` runs. A plain object it returns is assigned.
+- There is no boundary unless you ask for one. `fallback` adds a Suspense boundary, needed [where the instance loads something](/mvc/guides/components#suspense); `catch` handles errors thrown by children.
 
-```tsx
-<Component for={Theme} color="red">
-  <App />
-</Component>
-```
+Each in full, and what happens when `for` changes: [API: Component](/mvc/api/component#providing-an-instance-component-for).
 
-Changing `for` to another class releases the previous instance and provides a new one.
-
-### Providing an existing instance
+### An existing instance
 
 Pass an instance only when something else owns it - for example, documents created with `Doc.new()` and shown by whichever pane is pointed at them:
 
@@ -75,19 +73,24 @@ function Pane({ index }: { index: number }) {
 }
 ```
 
-`Toolbar` and `Canvas` call `Doc.get()` and see the pane's document; changing `index` swaps what they read.
+`Toolbar` and `Canvas` call `Doc.get()` and see the pane's document; changing `index` swaps what they read. Unmounting does not destroy it.
 
-An instance which is already active is not destroyed when the element unmounts. One made with plain `new Doc()` is activated by the element, and destroyed with it.
+### Several instances
 
-### Providing several instances
-
-An element provides one instance. For several, make them fields of one Model:
+An element provides one instance, and the instances in its fields. So for several, make them fields of one Model:
 
 ```tsx
+class Auth extends Model {
+  token = '';
+}
+
+class Api extends Model {
+  auth = get(Auth);
+}
+
 class Root extends Model {
-  theme = new Theme();
-  auth = new AuthService();
-  cart = new Cart();
+  auth = new Auth();
+  api = new Api();
 }
 
 <Component for={Root}>
@@ -95,54 +98,28 @@ class Root extends Model {
 </Component>;
 ```
 
-Descendants find `Theme.get()`, `AuthService.get()` and `Cart.get()` directly, and the three can `get()` each other. With nested `<Component for>` elements the inner instance finds the outer, not the reverse.
+Descendants call `Auth.get()` and `Api.get()` directly, and the two can `get()` each other, in whatever order they are declared. With nested `<Component for>` elements the inner instance finds the outer, not the reverse.
 
-### Creation callback
+### Scoped overrides
 
-```tsx
-<Component for={Theme} is={(theme) => void theme.loadFromStorage()}>
-  <App />
-</Component>
-```
-
-`is` receives each instance the element constructs, before its `new()` runs. A plain object it returns is assigned. It is only accepted with a class.
-
-### Suspense and errors
+A nearer provider overrides lookups beneath it:
 
 ```tsx
-<Component for={UserProfile} fallback={<Spinner />}>
-  <ProfileView />
+<Component for={Theme} color="light">
+  <Section />
+  <Component for={Theme} color="dark">
+    <Section /> {/* resolves the inner Theme */}
+  </Component>
 </Component>
 ```
-
-`<Component for>` adds no boundary of its own. Pass `fallback` to wrap children in a Suspense boundary, which shows while a child reads a value the instance is still loading. Pass `catch` to handle errors thrown by children - see [error boundaries](/mvc/guides/components#error-boundaries).
 
 ## Consuming from context
 
-### `Model.get()`
+`Theme.get()` finds an instance while a component renders, and subscribes the component to the properties it reads. It re-renders when one of those changes, or when a different instance is provided.
 
-`Model.get()` finds an instance while a component renders, and subscribes the component to the properties it reads:
-
-```tsx
-function ThemeToggle() {
-  const { color, toggle } = Theme.get();
-  return (
-    <button style={{ color }} onClick={toggle}>
-      Toggle
-    </button>
-  );
-}
-```
-
-- Throws `Could not find Theme in context.` if nothing above provides one.
-- Re-renders when a property it read changes, or when a different instance is provided.
-- Belongs in render. In an event handler it looks in the root context and usually throws; take `is` from the render instead.
-
-### Optional lookup
-
-```tsx
-const theme = Theme.get(false); // Theme | undefined
-```
+- It throws `Could not find Theme in context.` if nothing above provides one. `Theme.get(false)` returns `undefined` instead.
+- It belongs in render. In an event handler it looks in the [root context](#app-wide-state-and-the-root-context) and usually throws; take `is` from the render instead: `const { is: theme } = Theme.get()`.
+- A class may take its own arguments, `User.get(id)`, by [overriding `get`](/mvc/api/state#overriding-get).
 
 ### Values that may be unset
 
@@ -170,24 +147,6 @@ function Editor() {
 
 If the value has a single view of its own, make it a `Component` and place it directly: `if (draft) return <>{draft}</>`.
 
-### Deriving values
-
-Derive in render from what was destructured, or put a getter on the Model, which is cached and shared:
-
-```tsx
-function CartSummary() {
-  const { items, total } = Cart.get();
-
-  if (items.length) return <p>{items.length} items - ${total}</p>;
-
-  return <p>Cart is empty</p>;
-}
-```
-
-### Custom lookup
-
-A class may override static `get` with its own arguments - `User.get(id)` - and keep context and render tracking. See the [Model.get reference](/mvc/api/state#overriding-get) for how an override delegates to `super.get` and calls `Context.get`.
-
 ## The `get` instruction
 
 Inside a Model class, the `get` instruction declares a context dependency as a field:
@@ -201,24 +160,13 @@ class Panel extends Model {
 }
 ```
 
-It resolves when the instance activates: from its owner first, then the owner's other children, then the context around it. A missing required one throws `Required Theme not found in context for Panel-….`
+It looks at its owner first, then the owner's other children, then the context around it. The field follows context: if a nearer provider appears later, it takes that one. If the provider leaves, an optional field becomes `undefined`, and reading a required one suspends until another arrives.
 
-The field follows context. If a nearer provider appears later, it takes that one. If the provider leaves, an optional field becomes `undefined`, and reading a required one suspends until another arrives.
+A callback in place of `false` runs with each instance found, and may return a cleanup. [Every form, and the order of lookup](/mvc/api/instructions#get).
 
-### Upstream with callback
+### Collecting from below
 
-```tsx
-class Panel extends Model {
-  theme = get(Theme, (theme, self) => {
-    console.log('found theme:', theme);
-    return () => console.log('detached');
-  });
-}
-```
-
-The callback runs when an instance is found, and again if another takes its place. The function it returns runs when that instance is replaced or removed, and when the panel is destroyed. The callback does not re-run when the theme's own values change.
-
-### Downstream collection
+`true` collects the instances of a type **below**. The field gets a new array as they arrive and leave:
 
 ```tsx
 class TabGroup extends Model {
@@ -230,49 +178,18 @@ class Tab extends Model {
   label = '';
   group = get(TabGroup);
 }
-```
 
-`true` collects the instances of a type **below**. The field gets a new array as they arrive and leave. Subclasses match; superclasses do not.
-
-```tsx
 <Component for={TabGroup}>
   <Component for={Tab} label="Home"><HomeTab /></Component>
   <Component for={Tab} label="Profile"><ProfileTab /></Component>
-  <Component for={Tab} label="Settings"><SettingsTab /></Component>
-</Component>
+</Component>;
 ```
 
-### Downstream with callback
-
-```tsx
-class Registry extends Model {
-  items = get(Item, true, (item, self) => {
-    console.log('registered:', item);
-    return () => console.log('unregistered');
-  });
-}
-```
-
-Return `false` to leave an instance out. Return a function to run when it is removed, or when the registry is destroyed.
-
-### Downstream single
-
-For one instance rather than an array:
-
-```tsx
-class Container extends Model {
-  form = get(FormState, true, true); // reading it suspends until one arrives
-  draft = get(DraftState, true, false); // DraftState | undefined
-}
-```
-
-### Owner
-
-`get(Model)` is the instance which owns this one, whatever its class, and `get(Model, true)` lists the ones this instance owns. See [API: Instructions](/mvc/api/instructions#getmodel---owner).
+A callback after `true` hears each arrival, and may return `false` to leave it out. `get(Tab, true, true)` holds one instance rather than an array.
 
 ## App-wide state and the root context
 
-State which belongs to the whole app - the session, the viewport, settings - goes in a component at the top. It needs no `render()`; without one it renders its children:
+State which belongs to the whole app - the session, the viewport, settings - goes in a component at the top. It needs no `render()`:
 
 ```tsx
 // app.tsx
@@ -290,40 +207,19 @@ export default () => (
 );
 ```
 
-A component provides itself and what it owns to everything below, so any component there can call `Session.get()`:
+Any component below can call `Session.get()`. Ask for `Session`, not for `Global` and then its `session`; then it can move without its readers changing. A full app built this way is at [composition/globals](/examples/composition/globals).
 
-```tsx
-function Avatar() {
-  const { user } = Session.get(); // found through Global
-  return <img src={`/avatars/${user}.png`} />;
-}
-```
-
-Ask for `Session`, not for `Global` and then its `session`; then it can move without its readers changing.
-
-Every context descends from `Context.root`. An instance made with `Session.new()` looks things up there, but is not in it, so nothing finds it. To provide one to the whole process, with no element, pass root. It leaves root when destroyed:
-
-```ts
-Session.new(Context.root);
-```
-
-Root is shared by everything in the process, so on a server it is shared between requests.
-
-A full app built the provided way (viewport, session, and theme) is at [composition/globals](/examples/composition/globals).
+Every context descends from `Context.root`. To provide an instance to the whole process, with no element, pass root: `Session.new(Context.root)`. It leaves root when destroyed. Plain `Session.new()` is not in it, so nothing finds it. Root is shared by everything in the process, so on a server it is shared between requests.
 
 ## Placing instances
 
-An instance's own `get` lookups start at its *home context*. Usually that is settled by where it is rendered, or by its owner. In tests, and in code which prepares an instance before showing it, choose it:
+An instance's own `get` lookups start at its *home context*. Usually that is settled by where it is rendered, or by its owner. In tests, and in code which prepares an instance before showing it, choose it. Either form places it before its setup runs:
 
 ```ts
-const cart = Cart.new(context); // in context, before its setup runs
-```
+const cart = Cart.new(context);
 
-Or construct without activating, and let the context do it:
-
-```ts
-const cart = new Cart();
-new Context(cart);
+const other = new Cart(); // constructed, not active
+new Context(other); // activates it here
 ```
 
 `Cart.new()` on its own runs its setup against root. A context which takes it later becomes its home, but too late for its `get` fields and `new()`.
@@ -335,75 +231,4 @@ The first claim wins:
 
 In a field, `session = new Session()` is owned. `session = Session.new(context)` is only held: nothing destroys it with its owner.
 
-Popping a context removes an instance given to it, but does not destroy it; call `set(null)` on it. Constructor forms, `add`, `push` and `pop` are in [API: Utilities](/mvc/api/utilities#context).
-
-## Composition patterns
-
-### Services which use each other
-
-```tsx
-class Auth extends Model {
-  /* ... */
-}
-class Api extends Model {
-  auth = get(Auth);
-  // ...
-}
-class App extends Model {
-  auth = new Auth();
-  api = new Api();
-}
-
-<Component for={App}>
-  <View />
-</Component>;
-```
-
-`api` finds `auth` because both belong to `App`, in whatever order they are declared. Components below call `Auth.get()` or `Api.get()`.
-
-### Scoped overrides
-
-A nearer provider overrides lookups beneath it:
-
-```tsx
-<Component for={Theme} color="light">
-  <Section />
-  <Component for={Theme} color="dark">
-    <Section /> {/* resolves the inner Theme */}
-  </Component>
-</Component>
-```
-
-### Feature boundaries
-
-A `Component` subclass provides itself to what it renders:
-
-```tsx
-class Dashboard extends Component {
-  filter = '';
-  items = set(async () => loadItems());
-}
-
-function FilterBar() {
-  const { is: dashboard, filter } = Dashboard.get();
-  return (
-    <input
-      value={filter}
-      onChange={(e) => (dashboard.filter = e.target.value)}
-    />
-  );
-}
-
-<Dashboard>
-  <FilterBar />
-  <ItemList />
-</Dashboard>;
-```
-
-Extend `Model` for state with no place in the tree, such as a session or an API client. Extend `Component` for state which belongs to a part of it: a layout, a dashboard, a wizard.
-
-## Next
-
-- [Async](/mvc/guides/async) - async factories, Suspense, and error recovery.
-- [API: Utilities](/mvc/api/utilities) - `Context` in full.
-- [API: Instructions](/mvc/api/instructions) - every overload of `get`, `set`, `ref`, and `def`.
+Popping a context removes an instance given to it, but does not destroy it; call `set(null)` on it. The `Context` class itself is in [API: Utilities](/mvc/api/utilities#context).

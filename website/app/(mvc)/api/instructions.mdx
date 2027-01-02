@@ -3,23 +3,17 @@ title: Instructions
 description: Field initializers - set, get, ref, def, has, map - with every overload
 ---
 
-An instruction is a value given to a class field which decides how that field behaves: where its value comes from, what happens on a write, who owns it.
+An instruction is a value given to a class field which decides how that field behaves: where its value comes from, what a write does, who owns it.
 
 ```ts
 import { set, get, ref, def, has, map } from '@expressive/mvc';
 ```
 
-Each returns a placeholder which becomes the real property when the instance activates, so it works only in a field of a Model - called anywhere else it throws. In a constructor body the placeholder is still there; read the field from `new()` on.
-
-A `_` field cannot hold an instruction: activation throws `{state}.{key} is unmanaged - instructions cannot apply to _ keys.`
+Each returns a placeholder which becomes the real property when the instance activates, so it works only in a field of a Model and throws anywhere else. A constructor body still sees the placeholder; read the field from `new()` on. A `_` field cannot hold one: activation throws.
 
 ## `set`
 
-Defaults, required values, lazy and async factories, write callbacks, and computed values.
-
-### Forms
-
-| Form | Enumerable | Writable | Notes |
+| Form | Enumerable | Writable | Value |
 | --- | --- | --- | --- |
 | `= "foo"` (plain) | yes | yes | |
 | `get foo() { ... }` | yes | no | Computed |
@@ -32,7 +26,7 @@ Defaults, required values, lazy and async factories, write callbacks, and comput
 | `= set(() => "foo", false)` | no | yes | Factory, `undefined` while pending |
 | `= set(() => "foo", cb)` | no | yes | Factory at activation, calls back on write |
 
-Enumerable means listed by `Object.keys()`, a spread, and `ref(this)`. Snapshots and iteration include both kinds; a computed or a factory shows up in a snapshot once it has a value, see [`get()`](/mvc/api/state#get---export-all-values).
+Enumerable means listed by `Object.keys()`, a spread and `ref(this)`. Snapshots and iteration include both kinds - see [`get()`](/mvc/api/state#get---export-all-values) for when a computed or a factory appears.
 
 ### `set<T>()` - placeholder
 
@@ -40,23 +34,7 @@ Enumerable means listed by `Object.keys()`, a spread, and `ref(this)`. Snapshots
 userId = set<string>();
 ```
 
-A required value. Reading it suspends until something assigns it: the read throws a promise which resolves on assignment, and rejects if the instance is destroyed first.
-
-With a callback:
-
-```ts
-userId = set<string>(undefined, (next, prev) => {
-  /* ... */
-});
-```
-
-### `set(value)` - default value
-
-```ts
-name = set('untitled');
-```
-
-Like `name = 'untitled'`, but not enumerable. Snapshots still include it.
+A required value. Reading it throws a promise which resolves on assignment, and rejects if the instance is destroyed first. It takes a callback as `set<string>(undefined, callback)`.
 
 ### `set(value, callback)` - default with a write guard
 
@@ -66,39 +44,29 @@ bio = set('', (next, prev) => {
 });
 ```
 
-Reject only what should never be stored. Input that isn't valid *yet* - a half-typed email - should land, with a getter reporting on it ([Validation](/mvc/guides/forms-and-refs#validation)).
-
-Callback behaviors:
+The callback is optional. It runs before the value is stored, so `this.bio` inside it is still the previous one, and does not run for a value equal to the current one. It can:
 
 - `throw false` - reject. The value does not change, and there is no event.
-- `throw true` - accept silently. The value changes without an event: effects do not re-run, and a computed already read keeps its old value.
+- `throw true` - accept silently. Effects do not re-run, and a computed already read keeps its old value.
 - Throw an `Error` - the write is rejected and the error reaches whoever assigned.
-- Return a function - cleanup, called with the new value after the next accepted write's callback, and with `null` when the instance is destroyed. It does not run on a rejected write.
-- Return anything else - ignored. To transform a value on the way in, use [`def`](#def).
+- Return a function - a cleanup, for work the next write should cancel. It runs with the new value, after the callback for the next accepted write, and with `null` when the instance is destroyed. Effects started in the callback stop then too.
+- Return anything else, `false` included - ignored. To transform a value on the way in, use [`def`](#def).
 
-The callback runs before the value is stored, so `this.bio` inside it is still the previous one. It does not run for a value equal to the current one.
-
-Return a cleanup for work the next write should cancel, such as a timer or a request. It ends with the instance too:
-
-```ts
-query = set('', (value) => {
-  const timer = setTimeout(() => this.run(value), 300);
-  return () => clearTimeout(timer);
-});
-```
+Reject only what should never be stored. Input that isn't valid *yet* should land, with a getter reporting on it - see [Validation](/mvc/guides/forms-and-refs#validation).
 
 ### `set(factory)` - lazy factory
 
 ```ts
 config = set(() => loadConfig());
-data = set(async () => fetchData()); // async, suspends on access
+data = set(async () => fetchData()); // suspends on access
 ```
 
 A function with no parameters. Runs once, on first read. A write before that skips it, and a write while it is pending discards its result.
 
-An error thrown synchronously reaches the reader, and the next read tries again. A rejected promise is kept: every later read throws the same error until the field is assigned.
-
-Declare the field `readonly` to have TypeScript reject assignment; at runtime it stays writable.
+- An error thrown synchronously reaches the reader, and the next read tries again.
+- A rejected promise is kept: every later read throws the same error until the field is assigned.
+- `readonly` on the field has TypeScript reject assignment; at runtime it stays writable.
+- A promise itself, `set(somePromise)`, throws a `TypeError` at activation: it would start work for an instance which may never be used.
 
 ### `set(factory, true)` - eager factory
 
@@ -110,26 +78,23 @@ Runs during activation, after `new()` - reading the field inside `new()` suspend
 
 A synchronous throw fails activation. A rejection goes to [`catch` handlers](/mvc/api/state#error-handling) with kind `setup` and the field's key; the instance then becomes ready, and reading the field throws the error.
 
-### `set(factory, false)` - lazy factory, no suspense
+### `set(factory, false)` - no suspense
 
 ```ts
 avatar = set(async () => loadAvatar(), false);
 ```
 
-Returns `undefined` while pending instead of suspending.
+Lazy, and `undefined` while pending instead of suspending.
 
 ### `set(factory, callback)` - factory with setter
 
 ```ts
-config = set(
-  () => loadDefaults(),
-  (next, prev) => {
-    /* ... */
-  }
-);
+config = set(() => loadDefaults(), (next, prev) => {
+  /* ... */
+});
 ```
 
-The factory runs during activation, like an eager one, not on first read. The callback runs with its result, then on each assignment.
+The factory runs at activation, like an eager one. The callback runs with its result, then on each assignment.
 
 ### `set(compute)` - reactive computed
 
@@ -137,151 +102,86 @@ The factory runs during activation, like an eager one, not on first read. The ca
 class Person extends Model {
   first = 'John';
   last = 'Doe';
-  full = set((self) => `${self.first} ${self.last}`);
+  full = set((self: this) => `${self.first} ${self.last}`);
 }
 ```
 
-The instruction form of a getter. A function which **declares a parameter** is a computed: it re-runs when a field it read through that parameter changes. An arrow must read through the parameter - `this` in it is the plain instance, which does not track.
+The instruction form of a [getter](/mvc/guides/reactivity#computed-values), with the same rules. Two differences: a subclass may narrow its type with `declare`, which TypeScript does not allow for a getter, and an arrow must read through the parameter, since its `this` does not track.
 
-> The parameter is what tells the two apart. `set(() => this.x)` is a factory: it runs once and never updates.
+> The parameter is what makes it a computed. `set(() => this.x)` is a factory: it runs once and never updates.
 
-- Enumerable and read-only, exactly like a prototype getter. Computes lazily on first access.
-- It can't be async: returning a promise throws. Use a factory, or an effect.
-- A subclass may narrow its type with `declare`, which TypeScript does not allow for a getter.
-
-### Reactive computed (getters)
-
-```ts
-class Cart extends Model {
-  items: Item[] = [];
-  get total() {
-    return this.items.reduce((s, i) => s + i.price, 0);
-  }
-}
-```
-
-A getter on a Model subclass is a computed. Its value is cached, and refreshed when something it read changes.
-
-- `this` is a tracking proxy, so every field read subscribes. Read through `this.is` to leave one out. A proxy cannot read `#private` fields.
-- It runs on first read. Once read, it refreshes as its inputs change, whether or not anyone is watching.
-- One computed may read another.
-- Reading itself, `this.total` inside `get total()`, gives the previous value - `undefined` the first time.
-- Subclasses can override a getter; `super.foo` composes with the parent.
-- A getter with a paired setter (`get foo() {} set foo(v) {}`) is not promoted; it stays a plain accessor.
-- Included in snapshots once read, and in `ref(this)`.
-
-### Direct promises throw
-
-```ts
-data = set(somePromise); // TypeError during activation
-```
-
-The error is `TypeError: Direct promises and thenables are not supported in set({state}.{key}). Use a factory - its result is awaited.` A promise made in a field initializer would start work for an instance which may never be activated.
+It can't be async: returning a promise throws. Use a factory, or an effect.
 
 ## `get`
 
-Finds another instance, by its class: the owner, its other children, then [context](/mvc/guides/context).
+Finds another instance by its class: the owner, its other children, then [context](/mvc/guides/context).
 
-### `get(Type)` - required upstream
+- `get(Type)` - nearest upstream instance. Throws `Required {Type} not found in context for {subject}.` if missing
+- `get(Type, false)` - the same, or `undefined`
+- `get(Type, callback)` - as `get(Type)`, and calls back with each instance found
+- `get(Type, true)` - `Type[]` - every instance below in context, those this one owns included
+- `get(Type, true, callback)` - the same, and calls back with each arrival
+- `get(Type, true, true)` - one instance below. Reading it suspends until one arrives
+- `get(Type, true, false)` - one instance below, or `undefined`
+- `get(Type, key, ...)` - `Type.get(key, ...)`, for a class which [overrides static `get`](/mvc/api/state#overriding-get). Resolved once; not reactive
 
-```ts
-parent = get(Parent);
-```
-
-Throws `Required {Type} not found in context for {subject}.` if missing.
-
-### `get(Type, false)` - optional upstream
-
-```ts
-maybe = get(OptionalSvc, false); // T | undefined
-```
-
-### `get(Type, callback)` - upstream with lifecycle
+### Callbacks
 
 ```ts
 parent = get(Parent, (parent, self) => {
-  console.log('attached:', parent);
   return () => console.log('detached');
 });
-```
 
-Runs when an instance is found, and again when a different one takes its place. The function it returns runs when that instance is replaced or removed, and when this one is destroyed.
-
-### `get(Type, true)` - downstream collection
-
-```ts
-tabs = get(Tab, true); // Tab[]
-```
-
-Collects every instance of `Type` below in context, including those this one owns. Each arrival or removal assigns a new array, so treat it as read-only. Subclasses match; superclasses do not.
-
-### `get(Type, true, callback)` - downstream with lifecycle
-
-```ts
 items = get(Item, true, (item, self) => {
-  console.log('registered:', item);
   return () => console.log('removed');
 });
 ```
 
-Return `false` to leave the instance out. Return a function to run once, when it is removed or when the collecting instance is destroyed.
+An upstream callback runs when an instance is found, and again when a different one takes its place, but not when that instance's own values change. Its cleanup runs when the instance is replaced or removed, and when this one is destroyed.
 
-### `get(Type, true, true)` - downstream single (required)
-
-```ts
-form = get(FormState, true, true);
-```
-
-Reading it suspends until one arrives; it does not throw for being missing. With several below, the latest to arrive is held.
-
-### `get(Type, true, false)` - downstream single (optional)
-
-```ts
-form = get(FormState, true, false); // T | undefined
-```
-
-### `get(Type, key, ...)` - custom lookup
-
-```ts
-buyer = get(User, 5); // User.get(5)
-```
-
-For a class which [overrides static `get`](/mvc/api/state#overriding-get). Resolved once, from this instance's context; not reactive.
+A downstream callback may return `false` to leave the instance out. Its cleanup runs once, when the instance is removed or the collector is destroyed.
 
 ### `get(Model)` - owner
 
 ```ts
-owner = get(Model); // the Model which owns this one
+owner = get(Model); // the Model which owns this one - throws if none
 maybe = get(Model, false); // undefined at the root
 owned = get(Model, true); // every Model this one owns
 ```
 
-`Model` reads ownership instead of context - see [`state.get(Model)`](/mvc/api/state). Downstream forms collect owned instances rather than context descendants.
+`Model` reads ownership instead of context - see [`state.get(Model)`](/mvc/api/state#getmodel---owner).
 
-### Behavior notes
+### How it resolves
 
-- Not enumerable, so `Object.keys()` and a spread leave it out. A snapshot includes it, and one holding the instance's owner is circular.
-- An upstream lookup walks owners: each owner, then that owner's other children, then the next owner up. The nearest match wins, and an owner beats a sibling at its own level. If none match, it walks context. A context layer between the instance and its owner comes before the owner.
-- Among several matching siblings the last one wins. `Context.get()` treats the same case as [ambiguous](/mvc/api/utilities#ambiguity).
+- **Upstream**, owners are walked first: each owner, then that owner's other children, then the next owner up. The nearest match wins, and an owner beats a sibling at its own level. Context is next. A context layer between the instance and its owner comes before the owner.
+- Siblings resolve each other regardless of field order - a required lookup waits for the parent to finish activating before throwing. Among several matching siblings the last one wins; `Context.get()` calls that [ambiguous](/mvc/api/utilities#ambiguity).
 - A match from context is followed: the field takes a nearer provider added later, and when its provider leaves, a required field suspends and an optional one becomes `undefined`. An owner is fixed.
-- Siblings under one parent resolve each other regardless of field order - a required lookup waits for the parent to finish activating before throwing.
-- An instance does not resolve itself.
-- Upstream callbacks are not reactive - the upstream's own value changes do not re-run them.
-- An instance counts once in a downstream collection.
+- **Downstream**, subclasses match; superclasses do not. Each arrival or removal assigns a new array, so treat it as read-only. A single holds the latest to arrive.
+- An instance never resolves itself, and counts once in a collection.
+- Not enumerable. A snapshot includes it, and one holding the instance's owner is circular.
 
 ## `ref`
 
 A holder for a DOM element or another mutable value. Assigning it is an event, so an effect which read the field re-runs.
 
-### `ref<T>()` - basic ref
-
 ```ts
 element = ref<HTMLDivElement>();
-element.current; // the element, or null at runtime
-element.current = div;
 ```
 
-The field is a [`ref.Object<T>`](#refobjectt-shape): a function which stores what it is called with, and an object with `current`. Pass it as an element's `ref`. It is read-only, and does not suspend - `current` is `null` until assigned, although typed `T`. Where that matters, use `element.get()`, typed `T | null`.
+The field is read-only, and holds a `ref.Object<T>`: a function which stores what it is called with, so it can be passed as an element's `ref`.
+
+```ts
+interface ref.Object<T> {
+  (value: T | null): void;
+  current: T; // null until assigned, whatever the type says
+  is: Model; // the instance the field belongs to
+  key: string;
+  get(): T | null;
+  get(callback: (value: T) => void): () => void; // on each assignment
+}
+```
+
+It never suspends. Use `element.get()` where the `null` matters to the type.
 
 ### `ref<T>(callback)` - ref with callback
 
@@ -292,15 +192,7 @@ node = ref<HTMLElement>((el) => {
 });
 ```
 
-Runs when a value is set, but not for `null`. The function it returns runs when the value changes, `null` included, with the new value. It also runs when the instance is destroyed, with `null`.
-
-### `ref<T>(callback, false)` - callback includes null
-
-```ts
-node = ref<HTMLElement>((el) => {
-  console.log('value is:', el); // fires for null too
-}, false);
-```
+Runs when a value is set, but not for `null` - pass `false` as the second argument to include it. The function it returns runs when the value changes, `null` included, with the new value, and with `null` when the instance is destroyed.
 
 ### `ref(this)` - ref proxy
 
@@ -309,111 +201,49 @@ class Form extends Model {
   name = '';
   email = '';
   refs = ref(this);
+  inputs = ref(this, (key) => createInput(key));
 }
 
-form.refs.name; // ref.Object<string>
-form.refs.name.current; // current value of form.name
+form.refs.name.current; // form.name
 form.refs.name.current = 'new'; // updates form.name
 ```
 
-One ref per enumerable field. Takes a Model instance - normally `this`; a plain object throws.
+One ref per enumerable field: computeds are included, and read-only; fields holding an instruction are not, apart from `set(self => ...)`. Takes a Model instance, normally `this`.
 
-- Computeds are included, and read-only.
-- Fields holding an instruction are left out, apart from a computed `set(self => ...)`.
-- Left out of snapshots.
+With a function, each key holds what it returns. It runs once per key, on first use, with the instance as `this` and second argument.
 
-### `ref(this, mapFn)` - custom ref proxy
-
-```ts
-class Form extends Model {
-  name = '';
-  inputs = ref(this, (key) => createInput(key));
-}
-```
-
-Map function runs lazily once per key, with the instance as `this` and second argument; return value is cached.
-
-### `ref.Object<T>` shape
-
-```ts
-interface ref.Object<T> {
-  (value: T | null): void;
-  current: T; // null until assigned
-  is: Model;
-  key: string;
-  get(): T | null;
-  get(callback: (value: T) => void): () => void;
-}
-```
-
-`get(callback)` calls back on each assignment. `is` is the instance the field belongs to.
+Both are left out of snapshots. For use with inputs, see [Binding inputs](/mvc/guides/forms-and-refs#binding-inputs).
 
 ## `def`
 
 What every other instruction is built on. Use it to write your own.
 
 ```ts
-custom = def((key, subject, state) => ({
-  value: 'initial',
-  enumerable: true,
-  get: (source) => computedValue,
-  set: (next, prev) => {
-    /* ... */
-  },
-  init: () => {
-    /* after new() */
-  },
+custom = def<number>((key, subject, state) => ({
+  value: 0,
+  set: (next, prev) => Math.max(0, next),
   destroy: () => {
     /* cleanup */
   }
 }));
 ```
 
-The factory runs during activation, before constructor arguments apply. `key` is the field's name, `subject` the instance, `state` its stored values. It can return:
+The factory runs during activation, before constructor arguments apply, and the property does not exist until it returns. `key` is the field's name, `subject` the instance, `state` its stored values. It returns a config, a cleanup for destruction, or nothing; without a config, no property is defined.
 
-- Nothing - no property is defined.
-- `() => void` - the same, with a cleanup for destruction.
-- A `def.Config<T>` object - full property configuration.
-
-> The property does not exist while the factory runs; what it returns defines it.
-
-### Config fields
-
-| Field        | Type                                       | Description                                |
-| ------------ | ------------------------------------------ | ------------------------------------------ |
-| `value`      | `T`                                        | Initial value                              |
-| `enumerable` | `boolean`                                  | Appear in `Object.keys()` (default `true`) |
-| `get`        | `((source: Model, read: () => T) => T) \| boolean` | Custom getter: `source` is who reads, a proxy in an effect; `read()` reads the stored value, suspending until there is one. `true` suspends while the value is `undefined`; `false` never suspends |
-| `set`        | `((next: T, prev: T) => T \| void) \| boolean` | Runs on write; may return a replacement value. `false` makes the field read-only |
-| `init`       | `() => void \| Promise<void>`              | Runs after `new()`; a promise holds `ready` |
-| `destroy`    | `() => void`                               | Cleanup on destruction                     |
-
-Without `value` or a `get`, reading the field suspends until it is assigned. A `set` function may throw `false` or `true` as a [`set()` callback](#setvalue-callback---default-with-a-write-guard) does; unlike there, what it returns is stored.
+- `value`: `T` - Initial value. Without it or a `get`, reads suspend until the field is assigned.
+- `enumerable`: `boolean` - Appear in `Object.keys()` (default `true`).
+- `get`: `((source: Model, read: () => T) => T) | boolean` - `source` is who reads, a proxy in an effect; `read()` reads the stored value, suspending until there is one. `true` suspends while the value is `undefined`; `false` never suspends.
+- `set`: `((next: T, prev: T) => T | void) | boolean` - Runs on write. What it returns is stored instead, and it may throw `false` or `true` as a [`set()` callback](#setvalue-callback---default-with-a-write-guard) does. `false` makes the field read-only.
+- `init`: `() => void | Promise<void>` - Runs after `new()`; a promise holds `ready`.
+- `destroy`: `() => void` - Cleanup on destruction.
 
 ### `def(this)` - keep instructions a subclass redeclares
 
-A subclass field replaces a base class's instruction of the same name before it ever runs. Call `def(this)` in the constructor of the class that declares them, and they stay in charge:
+A subclass field replaces a base class's instruction of the same name. Call `def(this)` in the constructor of the class which declares them, and they stay in charge. A plain value becomes the instruction's starting value, which its factory finds in `state[key]`; another instruction defines the field, and the original's `set` is called with each value it holds. [Base Classes](/mvc/guides/base-classes) shows how.
 
-```ts
-class Player extends Model {
-  volume = clamped(50, 0, 100);
+### `def(factory, options)`
 
-  constructor(...args: Model.Args) {
-    super(...args);
-    def(this);
-  }
-}
-
-class Loud extends Player {
-  volume = 80; // a new default - still clamped
-}
-```
-
-A plain value becomes the instruction's starting value, which its factory finds in `state[key]`. If the subclass uses another instruction, that one defines the field and the original's `set` is called with each value it holds.
-
-### `def(factory, { overridden })`
-
-Decide what happens instead. `overridden(key, next)` runs when a claimed field was redeclared, with the plain value or a symbol standing for an instruction.
+`options` holds one function, `overridden(key, next)`, which decides what happens instead. It runs when a claimed field was redeclared, with the plain value or a symbol standing for an instruction.
 
 | Return       | Outcome                                       |
 | ------------ | --------------------------------------------- |
@@ -422,158 +252,33 @@ Decide what happens instead. `overridden(key, next)` runs when a claimed field w
 | `false`      | the override wins, this instruction never runs |
 | throws       | activation fails                              |
 
-See [Base Classes](/mvc/guides/base-classes) for the full picture and recipes.
-
-> Nesting instances needs no instruction at all. `child = new Child()` is auto-parented, activated, and destroyed with its parent.
+Where several classes claim the same field, the most derived is asked first and the base class last, so its answer stands.
 
 ## `has`
 
-A reactive collection: an ordered list of values, or a pool of members the instance creates and owns.
+A reactive collection, read-only as a field. [Arrays & Collections](/mvc/guides/collections#has) shows each kind in use, and who owns a member.
 
-```ts
-import { Model, has } from '@expressive/mvc';
+- `has<T>()` / `has(values)` gives a `has.List<T>`, an ordered list. Insert with `push`, `put` or `set(index)`.
+- `has(Type)` gives a `has.Create<T>`, a pool. `add(...args)` constructs, `add(instance)` admits.
+- `has(Type, 'id')` gives a `has.From<T, K>`. `add(id)` constructs `new Type({ id })`, `add(instance)` admits.
+- `has(factory)` gives a `has.Pool<T, A>`. `add(...args)` calls the factory; `undefined` or `null` adds nothing.
 
-class Game extends Model {
-  board = has<string>(Array(9).fill(''));
+`null` and `false` make an empty list. A pool of a class admits an instance only when it is the sole argument; with more, it constructs. A factory can admit one itself: `has((item?: Item) => item || new Item())`.
 
-  play(index: number) {
-    this.board.set(index, 'X');
-  }
-}
-```
+- Lists are positional: `get(index)` (negative counts from the end), `get(start, end)`, `set(index, value)`, `put(index, ...values)`, `push`, `pop(index?, count?)`.
+- Pools address the member: `add`, `has(value)`, `delete(value)`. Adding one it already has does nothing.
+- Both have `size`, iteration, `get(predicate)` for the first match, `map(fn)`, `filter(fn)`, `any(fn)`, `all(fn)`, and `get()`, a shallow array.
+- `get(index)` subscribes to that index, `size` to the length, and iterating to the length and each index visited. Inserting or removing re-runs readers of the length and of every index which shifted.
 
-The field is read-only: assigning over it throws. The argument decides what it holds:
-
-| call                       | type             | insert                                              |
-| -------------------------- | ---------------- | --------------------------------------------------- |
-| `has<T>()` / `has(values)` | `has.List<T>`    | `push`, `put`, `set(index)`                         |
-| `has(Type)`                | `has.Create<T>`  | `add(...args)` spawns, `add(instance)` admits       |
-| `has(Type, 'id')`          | `has.From<T, K>` | `add(id)` spawns `new Type({ id })`, `add(instance)` admits |
-| `has(factory)`             | `has.Pool<T, A>` | `add(...args)` calls the factory                    |
-
-`null` and `false` make an empty list. A pool of a class takes in an existing instance when that is the only argument; with more, it constructs. A factory pool always calls the factory, which can take in an instance itself: `has((item?: Item) => item || new Item())`.
-
-```ts
-class Store extends Model {
-  items = has(Item);
-  selected = has(Item);
-}
-
-store.items.add({ value: 1 });      // created - owned
-store.items.add(new Item(fetched)); // not active yet - owned
-store.selected.add(item);           // already active - guest
-```
-
-A factory which returns `undefined` or `null` adds nothing, and `add` returns that value:
-
-```ts
-class Inbox extends Model {
-  messages = has((dto: MessageDto) =>
-    dto.deleted ? undefined : new Message({ info: dto, id: dto.id })
-  );
-}
-```
-
-A pool takes no initial members. Fill it from `new()`:
-
-```ts
-class Board extends Model {
-  columns = has(Column);
-
-  protected new() {
-    for (const column of LAYOUT) this.columns.add(column);
-  }
-}
-```
-
-A member not yet active when it joins is owned: it activates in the owner's context, and is destroyed when deleted, cleared, or when the owner is. One already active (`Item.new()`) is a guest, and only held. Either way, a destroyed member leaves the collection. The same goes for Models held by a list or a `map()`.
-
-- Lists are positional: `get(index)` (negative counts from the end), `get(start, end)`, `get(predicate)`, `set(index, value)`, `put(index, ...values)`, `push`, `pop(index?, count?)`.
-- Pools address the member itself: `add`, `has(value)`, `delete(value)` - no index reads, no `push`. Adding a member it already has does nothing.
-- `get(index)` on a list subscribes to that index. `size` subscribes to the length. Iterating, `map(fn)`, `filter(fn)`, `any(fn)` and `all(fn)` subscribe to the length and to each index they visit.
-- Replacing one index re-runs readers of that index. Inserting or removing re-runs readers of the length and of every index which shifted.
-- `get()` with no arguments returns a shallow snapshot array.
-- Shallow - a plain object inside is not tracked. A Model inside tracks its own fields.
-
-```ts
-function has<T>(initial?: Iterable<T> | false | null): has.List<T>;
-function has<T extends Model>(Type: new (...args: Model.Args<T>) => T): has.Create<T>;
-function has<T extends Model, K extends Model.Field<T>>(Type: new (...args: Model.Args<T>) => T, fromKey: K): has.From<T, K>;
-function has<R, A extends unknown[]>(make: (...args: A) => R): has.Pool<Exclude<R, null | undefined>, A, R>;
-
-interface has.Create<T extends Model> extends has.Pool<T, Model.Args<T>> {
-  add(...args: Model.Args<T>): T; // spawn
-  add(instance: T): T;            // admit
-}
-
-interface has.From<T extends Model, K extends Model.Field<T>> extends has.Pool<T, [from: T[K]]> {
-  add(from: T[K]): T;             // spawn
-  add(instance: T): T;            // admit
-}
-```
-
-`has.List` and `has.Pool` are classes; `new has.List(values)` works outside a Model, with no owner. A collection of Components renders directly: `<ul>{this.todos}</ul>`.
-
-See [Arrays & Collections](/mvc/guides/collections) for when to use which.
+`has.List` and `has.Pool` are classes; `new has.List(values)` works outside a Model, with no owner.
 
 ## `map`
 
-A `Map` whose readers follow single keys.
+A `Map` whose readers follow single keys, read-only as a field. It extends the native `Map`. [In use](/mvc/guides/collections#map).
 
-```ts
-import { Model, map } from '@expressive/mvc';
+- `map<K, V>()` / `map(entries)` gives a `map.Insert<K, V>`. Insert with `set(key, value)`.
+- `map(factory)` gives a `map.Create<A, V>`. `set(key, ...rest)` calls the factory with those arguments and stores the result at `key`, replacing what was there.
 
-class Catalog extends Model {
-  products = map<string, Product>();
-
-  add(product: Product) {
-    this.products.set(product.id, product);
-  }
-}
-```
-
-The field is read-only. With nothing, a falsy value, or an iterable of entries, it is a plain keyed map: insert with `set(key, value)`. With a factory, `set(key, ...rest)` calls the factory with those arguments and stores the result at `key`, replacing what was there.
-
-Ownership is as for [`has()`](#has): a value not yet active is owned, and destroyed when its entry is deleted, cleared or replaced; one already active is a guest. That includes an instance a factory was given and only returns.
-
-`keys(fn)`, `values(fn)` and `entries(fn)` return iterables of transformed results, which read the live map each time they are iterated. `throw false` in the callback skips an entry.
-
-```ts
-class Cart extends Model {
-  items = map((id: string) => new Line({ id }));
-
-  add(id: string) {
-    this.items.set(id);           // creates a Line at id
-    return this.items.get(id)!;
-  }
-}
-```
-
-- `get(key)` and `has(key)` track that key only.
-- `size`, `keys()`, `values()`, `entries()`, `forEach()`, and `for...of` track collection shape.
-- `values()`, `entries()`, `forEach()`, and `for...of` also track visited values.
-- `set`, `delete`, and `clear` notify affected keys; adding or removing keys also notifies shape.
+- `get(key)` and `has(key)` track that key only. `size`, `keys()` and iteration track which keys there are; iteration, `values()`, `entries()` and `forEach()` also the values visited.
+- `keys(fn)`, `values(fn)` and `entries(fn)` return iterables of transformed results, which read the live map each time they are iterated. `throw false` in the callback skips an entry.
 - `get()` with no key returns a shallow `ReadonlyMap` snapshot.
-- Shallow, like `has()`.
-
-```ts
-function map<K, V>(entries?: Iterable<readonly [K, V]> | false | null): map.Insert<K, V>;
-function map<A extends [unknown, ...unknown[]], V>(make: (...args: A) => V): map.Create<A, V>;
-
-class map.Managed<K, V> extends Map<K, V> {
-  get(): ReadonlyMap<K, Model.Export<V>>;
-  get(key: K): V | undefined;
-  set(key: K, ...rest: unknown[]): this;
-  // has, delete, clear, keys/values/entries (with optional fn), forEach, size
-}
-
-interface map.Create<A extends [unknown, ...unknown[]], V> extends map.Managed<A[0], V> {
-  set(...args: A): this; // the factory's own signature; A[0] is the key
-}
-
-interface map.Insert<K, V> extends map.Managed<K, V> {
-  set(key: K, value: V): this;
-}
-```
-
-`map.Managed` extends the native `Map`. A map of Components renders directly, values in order: `<ul>{this.items}</ul>`.

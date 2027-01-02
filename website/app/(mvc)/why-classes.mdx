@@ -109,11 +109,9 @@ function UserSettings({ userId }: { userId: string }) {
 
 </Compare>
 
-What moved:
-
-- **Five `useState` calls became fields**, together at the top of the class.
+- **The `useState` calls became fields**, together at the top of the class.
 - **The fetch effect became an async `set()`.** The view suspends until it loads. The factory runs once per instance, StrictMode included.
-- **`dirty` became a getter.** It follows `name`, `email` and `initial` because it reads them.
+- **`dirty` became a getter.** It follows the fields it reads, with no list to keep.
 - **`save` became a method.** It reads the current values when it runs, so it cannot hold on to old ones.
 
 The React Compiler removes the need for `useMemo` and `useCallback` in the hooks version. The state, the effect, its `cancelled` flag and its dependency on `userId` stay.
@@ -132,49 +130,31 @@ const UserSettingsPage = ({ userId }: { userId: string }) => (
 );
 
 function UserSettingsForm() {
-  const { is: settings, name, email, dirty, saving, error, save } =
-    UserSettings.get();
+  const { is: settings, name, dirty, saving, save } = UserSettings.get();
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        save();
-      }}>
+    <>
       <input
         value={name}
         onChange={(e) => (settings.name = e.target.value)}
       />
-      <input
-        value={email}
-        onChange={(e) => (settings.email = e.target.value)}
-      />
-      <button disabled={!dirty || saving}>Save</button>
-      {error && <p className="error">{error}</p>}
-    </form>
+      <button disabled={!dirty || saving} onClick={save}>Save</button>
+    </>
   );
 }
 ```
 
 Without the `key`, the new `userId` is assigned to the old instance: the page keeps showing the first user, and `save()` writes that data to the second.
 
-The form owns nothing. A second view of the same feature is a second function under the same element.
-
-When the form *is* the feature, the class can render it instead: `class UserSettings extends Component` with a `render()`. A Component provides itself to everything it renders, so pieces of the form split out as functions calling `UserSettings.get()`.
+The form owns nothing, so a second view of the same feature is a second function under the same element. When the form *is* the feature, the class can render it instead: `class UserSettings extends Component` with a `render()`.
 
 ## What this buys you
 
-### Cohesion
+### One place to look
 
-"How does saving work?" is answered by one method. The data, what follows from it and what changes it are in one place, and an editor's outline lists them.
+"How does saving work?" is answered by one method. The data, what follows from it and what changes it are in one place, and typed by the class: what you destructure, and what context returns.
 
-### No dependency arrays
-
-A computed value or an effect depends on what it read the last time it ran. There is no list to keep. A value read only inside a branch counts only when that branch runs.
-
-### Testability without a renderer
-
-Test the class directly:
+### Tests without a renderer
 
 ```ts
 test('marks form dirty after edit', async () => {
@@ -187,20 +167,16 @@ test('marks form dirty after edit', async () => {
 });
 ```
 
-There is no render, no `act()` and no DOM. More in [Testing](/mvc/guides/testing).
+More in [Testing](/mvc/guides/testing).
 
 ### It runs without React
 
 Nothing in a `Model` imports React. The same class runs in a script or a test with `App.new()`, under React, and under `@expressive/dom`. A `Component` moves too, as long as its `render()` calls no hooks and uses markup both understand: on dom, `onChange` is the browser's own `change` event, so a text field needs `onInput`.
 
-### Types come from the class
-
-Fields, what you destructure and what context returns are typed by the class. There is no `createContext<T>()` to write, and no separate type for the state.
-
 ## What you give up
 
 - **Function style.** State is written with classes and `this`. A codebase that rules those out rules this out.
-- **The React Compiler, in function components that call `.get()`.** They have to opt out of it, or they stop updating - see [Getting started](/mvc/getting-started#react-compiler).
+- **The React Compiler, in function components that call `.get()`.** They have to opt out of it, or they stop updating - see [React Compiler](/react/getting-started#react-compiler).
 - **Reactions to props.** A changed prop is assigned, and nothing else happens. Use a `key` for a new instance, or an effect in `new()` that reads the field.
 - **Bytes.** <Size of="react: typical app" /> gzip for a typical React app. The adapter does not tree-shake: importing it costs <Size of="react: Model only" /> before your first field. The core does (<Size of="mvc: Model only" /> for `Model` alone) - see [Bundle size](/mvc/guides/bundle-size).
 - **Proxy reads.** Reads during a render go through a proxy, to be tracked. Reads in handlers and methods do not.
