@@ -41,10 +41,34 @@ It renders nested `<ul>` lists, with a `Link` for each page and `aria-current` o
 | --- | --- |
 | with `as` | A link |
 | with only routes inside, such as `guides` here | A group around them, with no heading unless you write `Group` |
-| with a `:param` or `*` in its path | Left out. Its address needs data, so write that link yourself |
+| with a `:param` or `*` in its path | Left out, as its address needs data. [Inside it](#a-menu-within-a-page) its pages are listed |
 | with `none`, or a `redirect` to a fixed path | Left out |
 
+There is no second list to keep in step: no array of links, no check for which is current, no prefix to build. Move a section, and its links move with it.
+
 It reads the JSX, so it can stand before the routes it lists. Routes rendered inside another component join once they mount.
+
+## A menu within a page
+
+`NavLinks` starts from the route it is in. In a layout inside the app, it lists that section and no more:
+
+```tsx
+<Route to="projects/:id" as={Project}>
+  <Route as={Overview} label="Overview" />
+  <Route to="tasks" as={Tasks} label="Tasks" />
+</Route>;
+
+const Project = ({ children }: { children?: Component.Node }) => (
+  <>
+    <nav className="tabs">
+      <NavLinks />
+    </nav>
+    {children}
+  </>
+);
+```
+
+At `/projects/42` those are tabs which link to `/projects/42` and `/projects/42/tasks`. The param is filled from the address, so they are right for whichever project is open. [A Whole App](/url/whole-app) has a menu, tabs and breadcrumbs from one set of routes.
 
 ## Your own markup
 
@@ -91,6 +115,32 @@ Write the ones you need. `children` is the list of pages below, which are hidden
 ```tsx
 <Route to="team" as={Team} label="Team" meta={{ icon: "people" }} />
 ```
+
+`null` from `Item` leaves an entry out, as for a page people reach another way:
+
+```tsx
+Item({ path, label, meta, children }: Entry) {
+  if (meta?.hidden) return null;
+
+  return <li><Link to={path}>{label}</Link>{children}</li>;
+}
+```
+
+## Steps, and anything else
+
+A menu is one way to draw the routes. They are also there to read: `inner` has the routes inside this one, in order, and `active` the one showing. A form in steps can take its progress from them:
+
+```tsx
+function Progress() {
+  const { active, inner } = Route.get();
+  const steps = inner.filter((step) => step.label);
+  const at = steps.findIndex((step) => step.path === active?.path);
+
+  return <p>Step {at + 1} of {steps.length}: {active?.label}</p>;
+}
+```
+
+The [wizard](/url/examples/wizard) does this, with Back and Continue as well.
 
 ## Links
 
