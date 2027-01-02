@@ -45,7 +45,7 @@
   },
   "peerDependencies": {
     "@expressive/dom": "^0.15.1",
-    "@expressive/mvc": "^0.102.0"
+    "@expressive/mvc": "^0.102.1"
   },
   "devDependencies": {
     "@expressive/dom": "workspace:*",

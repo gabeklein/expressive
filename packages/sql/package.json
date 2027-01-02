@@ -1,6 +1,6 @@
 {
   "name": "@expressive/sql",
-  "version": "0.23.1",
+  "version": "0.23.2",
   "description": "Expressive ORM on SQL: entities, Query and an embedded SQLite store from one import.",
   "keywords": [
     "orm",
@@ -65,7 +65,7 @@
   },
   "dependencies": {
     "@expressive/cli": "^0.5.2",
-    "@expressive/orm": "^0.33.0",
+    "@expressive/orm": "^0.34.0",
     "sql-formatter": "^10.7.2"
   },
   "devDependencies": {
@@ -73,7 +73,7 @@
     "tsdown": "^0.20.1"
   },
   "peerDependencies": {
-    "@expressive/mvc": "^0.102.0",
+    "@expressive/mvc": "^0.102.1",
     "better-sqlite3": ">=11.0.0",
     "sqlite3": ">=5.0.0"
   },

@@ -1,5 +1,13 @@
 # @expressive/steps
 
+## 0.1.12
+
+### Patch Changes
+
+- [#1166](https://github.com/gabeklein/expressive/pull/1166) [`f3997b4`](https://github.com/gabeklein/expressive/commit/f3997b492a7627d17136c2e6387e3d7470f0b60f) JSDoc and the skill now carry what only the repository's reference pages said: pending values, steering a run in progress, gate re-entry, which hooks fire. `then.signal` is documented as it behaves - an outside `then.end()` does not abort it.
+- Updated dependencies [[`bfe3e21`](https://github.com/gabeklein/expressive/commit/bfe3e21f392d83fc80ea65be789608fc7659f43c)]:
+  - @expressive/mvc@0.102.1
+
 ## 0.1.11
 
 ### Patch Changes

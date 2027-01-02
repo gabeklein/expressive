@@ -1,5 +1,13 @@
 # @expressive/url
 
+## 0.15.1
+
+### Patch Changes
+
+- [#1184](https://github.com/gabeklein/expressive/pull/1184) [`0ee27e1`](https://github.com/gabeklein/expressive/commit/0ee27e1e0ab68e9f565181625bef8300c80313d2) `NavLinks` inside a section with a `:param` links its pages to the param's value in the current URL. The links kept the literal `:id`, and led nowhere.
+- Updated dependencies [[`bfe3e21`](https://github.com/gabeklein/expressive/commit/bfe3e21f392d83fc80ea65be789608fc7659f43c)]:
+  - @expressive/mvc@0.102.1
+
 ## 0.15.0
 
 ### Minor Changes
