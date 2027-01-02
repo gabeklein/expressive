@@ -173,7 +173,7 @@ const BlogPost = () => {
 
 | Member            | Type                              | Meaning                                                                 |
 | ----------------- | --------------------------------- | ----------------------------------------------------------------------- |
-| `route.match`     | `Record<string,string> \| undefined` | Captured params from the current match (`undefined` when unmatched). Each `:name` is decoded (`a%20b` is `"a b"`), or as written when it doesn't decode; `*` stays as in the URL - split it on `/`, then `decodeURIComponent` each part. Stable identity across reads when captures are unchanged. |
+| `route.match`     | `Record<string,string> \| undefined` | Captured params from the current match (`undefined` when unmatched). A route with child routes has its own params while one of them matches. Each `:name` is decoded (`a%20b` is `"a b"`), or as written when it doesn't decode; `*` stays as in the URL - split it on `/`, then `decodeURIComponent` each part. Stable identity across reads when captures are unchanged. |
 | `route.matched`   | `boolean`                         | Whether this route is active. Read this in render (not `match`) so same-pattern navigations reconcile in place instead of remounting. |
 | `route.path`      | `string`                          | This route's own absolute path (base + segment).                        |
 | `route.query`     | `map.Insert<string,string>`       | Live query map from the active Router (global, not route-scoped - see below). |

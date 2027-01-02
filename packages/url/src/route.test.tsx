@@ -1154,6 +1154,81 @@ describe('active and matches', () => {
   });
 });
 
+describe('a layout over nested routes', () => {
+  const Trail = () => {
+    const trail: string[] = [];
+
+    for (let at = Route.get().active; at; at = at.parent)
+      if (at.label) trail.unshift(at.label);
+
+    return <nav>{trail.join('/')}</nav>;
+  };
+
+  const Frame = ({ children }: { children?: Component.Node }) => (
+    <><Trail /><main>{children}</main></>
+  );
+
+  const Item = ({ children }: { children?: Component.Node }) => (
+    <>{Route.get().match?.id}:{children}</>
+  );
+
+  const app = (
+    <Route as={Frame}>
+      <Route as={text('home')} label="Home" />
+      <Route to="items" label="Items">
+        <Route as={text('list')} />
+        <Route to=":id" as={Item}>
+          <Route as={text('about')} />
+          <Route to="tasks" as={text('tasks')} label="Tasks" />
+        </Route>
+        <Route none as={text('no item')} />
+      </Route>
+    </Route>
+  );
+
+  it.each([
+    ['/items', 'Items', 'list'],
+    ['/items/1', 'Items', '1:about'],
+    ['/items/1/tasks', 'Items/Tasks', '1:tasks']
+  ])('will give its params and the active route on a cold load of %s', async (path, trail, main) => {
+    location(path);
+    const { container } = await renderAct(app);
+
+    expect(container.querySelector('nav')!.textContent).toBe(trail);
+    expect(container.querySelector('main')!.textContent).toBe(main);
+  });
+
+  it('will give no params for a page inside it whose path is elsewhere', async () => {
+    location('/login');
+    const { container } = await renderAct(
+      <Route>
+        <Route to="items/:id" as={Item}>
+          <Route to="/login" as={text('login')} />
+        </Route>
+      </Route>
+    );
+
+    expect(container.textContent).toBe(':login');
+  });
+
+  it('will follow params as pages change below it', async () => {
+    location('/');
+    const { container } = await renderAct(app);
+    const shown = () => ['nav', 'main'].map((name) => container.querySelector(name)!.textContent);
+
+    for (const [path, trail, main] of [
+      ['/items/1', 'Items', '1:about'],
+      ['/items/1/tasks', 'Items/Tasks', '1:tasks'],
+      ['/items/2/tasks', 'Items/Tasks', '2:tasks'],
+      ['/items/2/old', '', 'no item'],
+      ['/items', 'Items', 'list']
+    ]) {
+      await visit(path);
+      expect([path, ...shown()]).toEqual([path, trail, main]);
+    }
+  });
+});
+
 describe('none', () => {
   it('will match when no sibling matches, yielding on navigation', async () => {
     router.current.go('/x');

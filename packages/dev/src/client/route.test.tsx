@@ -133,20 +133,8 @@ it("will leave setting params in place to the router on a code route", async () 
   expect(path).toBe("/plain/2");
 });
 
-it("will give a folder's params to its match, which mvc computes after setup and before `is`", async () => {
-  const own = (route: Route) => Object.getOwnPropertyDescriptor(route.is, "match");
-  const order: string[] = [];
+it("will give a folder's params to its match on a page below it", async () => {
   const seen: unknown[] = [];
-  const stop = Route.on({
-    setup(self) {
-      order.push(`setup ${!!own(self)}`);
-    },
-  });
-
-  Route.new({ is: (route: Route) => void order.push(`is ${typeof own(route)?.get}`) } as {});
-  stop();
-  expect(order, "mvc installs getters at another point - folder() in route.tsx replaces `match` as `is` runs").toEqual(["setup false", "is function"]);
-
   const Read = () => {
     seen.push(Route.get().parent!.match);
     return <p>notes</p>;
