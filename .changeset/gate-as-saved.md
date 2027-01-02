@@ -2,4 +2,4 @@
 "@expressive/dev": patch
 ---
 
-In dev, a request right after a gate is edited runs the gate as saved. Before the file watcher reported the save, it ran the old gate, which could let in what the new one refuses.
+In dev, a request is judged by the gates on disk, without waiting for the file watcher. Before it reported a save, a request could get past a stricter gate, a gate just added, or one whose imported rule had changed.

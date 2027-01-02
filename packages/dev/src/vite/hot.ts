@@ -59,11 +59,11 @@ export interface HotRunner {
   close(): Promise<void>;
 }
 
-/** Tells one version of a file from the next. */
+/** Tells one version of a file or folder from the next - by its change time and inode too, as a copy may keep its size and time of writing. */
 export function stampOf(file: string) {
   const stat = statSync(file, { throwIfNoEntry: false });
 
-  return stat && `${stat.mtimeMs} ${stat.size}`;
+  return stat && `${stat.mtimeMs} ${stat.size} ${stat.ctimeMs} ${stat.ino}`;
 }
 
 /** Waits until `files` have gone unwritten for 100ms, as one still being saved may be gone, or lack its gate. */

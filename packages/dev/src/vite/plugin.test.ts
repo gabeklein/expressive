@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -4140,6 +4140,58 @@ describe("vite host", { timeout: 30_000 }, () => {
       write(shut);
       tell("api/admin/users.ts", "app/(staff)/_notes.ts");
       expect(await statuses()).toEqual([403, 403]);
+    });
+
+    it("will judge a request by the gates on disk, and what they import, though the watcher hasn't told of them, in dev", async () => {
+      const shut = "export default () => new Response(null, { status: 403 });";
+      const ruled = (up: string) => `export { default } from "${up}/lib/gate";`;
+      const rule = (status: number) => `export const status = ${status};`;
+      const root = realpathSync(project({
+        "app/index.tsx": "import { list } from '../api/admin/users'; export default () => <h1>{String(list)}</h1>;",
+        "app/(staff)/index.tsx": "import { save } from './_notes'; export default () => <h1>{String(save)}</h1>;",
+        "app/(staff)/_notes.ts": "export async function save() {}",
+        "api/admin/users.ts": "export async function list() {}",
+        "lib/gate.ts": `import { status } from "./rule"; export default () => { if (status > 200) return new Response(null, { status }); };`,
+        "lib/rule.ts": rule(200),
+      }));
+      symlinkSync(join(root, "api"), join(root, "api/admin/loop"));
+      const server = await serve(root);
+      await server.listen(0);
+      for (const page of ["index.tsx", "(staff)/index.tsx"]) await server.transformRequest(`/app/${page}`);
+
+      const statuses = () => Promise.all(["api/admin/users/list", "staff/notes/save"].map(async path => (await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).status));
+      const inner = ["api/admin/index.ts", "app/(staff)/_index.ts"].map(file => join(root, file));
+      const outer = ["api/index.ts", "app/_index.ts"].map(file => join(root, file));
+
+      expect(await statuses()).toEqual([204, 204]);
+
+      for (const file of outer) writeFileSync(file, shut);
+      expect(await statuses()).toEqual([403, 403]);
+
+      for (const file of outer) writeFileSync(file, "export async function none() {}");
+      expect(await statuses()).toEqual([204, 204]);
+
+      for (const file of outer) writeFileSync(file, shut);
+      expect(await statuses()).toEqual([403, 403]);
+
+      for (const file of outer) rmSync(file);
+      expect(await statuses()).toEqual([204, 204]);
+
+      writeFileSync(inner[0], ruled("../.."));
+      writeFileSync(inner[1], ruled("../.."));
+      expect(await statuses()).toEqual([204, 204]);
+
+      writeFileSync(join(root, "lib/rule.ts"), rule(403));
+      expect(await statuses()).toEqual([403, 403]);
+
+      rmSync(join(root, "lib/rule.ts"));
+      expect(await statuses()).toEqual([500, 500]);
+
+      writeFileSync(join(root, "lib/rule.ts"), rule(401));
+      expect(await statuses()).toEqual([401, 401]);
+
+      for (const file of inner) renameSync(file, file.replace("index.ts", "gone.ts"));
+      expect(await statuses()).toEqual([204, 204]);
     });
 
     it("will refuse in a build a folder whose gate comes from elsewhere as no function, and fail one left out by export *", async () => {
