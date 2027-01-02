@@ -56,7 +56,7 @@ Playwright jobs launch the runner image's Google Chrome through `CHROME`
 rather than a cached Playwright Chromium - no `install-deps` apt step. Every
 job has `timeout-minutes`, so a stall fails instead of running to the 6h default.
 
-`verify` fails if `test` or `e2e` failed or was cancelled - the blocking set.
+`verify` fails if `test`, `e2e` or `dist-smoke` failed or was cancelled - the blocking set.
 It is this workflow's required check, matched by job name. To make another job
 blocking, add it to `verify`'s `needs`, not to branch protection.
 
