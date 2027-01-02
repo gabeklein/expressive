@@ -6,6 +6,9 @@ import * as compat from 'preact/compat';
 
 import './jsx-runtime';
 import { ErrorBoundary } from './boundary';
+import { dedupe, trackUnmount } from './dedupe';
+
+trackUnmount();
 
 const ELEMENT = Symbol('element');
 
@@ -66,6 +69,7 @@ Object.assign(Runtime, {
   useRef: compat.useRef,
   Suspense: compat.Suspense,
   ErrorBoundary,
+  dedupe,
   ignore: [
     '__v',
     '__n',

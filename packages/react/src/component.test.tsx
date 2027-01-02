@@ -2185,7 +2185,7 @@ describe('props written while suspended', () => {
     expect(view.container.textContent).toContain('/1');
   });
 
-  preactDiffers('will survive a sibling which suspends', async () => {
+  it('will survive a sibling which suspends', async () => {
     let box!: Box;
     const same = <Box is={(x) => void (box = x)} />;
 
@@ -2783,6 +2783,56 @@ describe('router Redirect', () => {
     expect(view).toHaveText('refused');
     expect(page).not.toHaveBeenCalled();
     error.mockClear();
+  });
+
+  it('will render a guarded scope\'s page only once its async redirect allows it', async () => {
+    const gate = mockPromise<void>();
+    const page = vi.fn(() => <h1>secret</h1>);
+    const router = Router.new();
+
+    const view = render(
+      <Component for={router}>
+        <Route to="/" as={() => <h1>home</h1>} />
+        <Route to="/admin" redirect={() => gate}>
+          <Route as={page} />
+        </Route>
+      </Component>
+    );
+    await act(flushMicrotasks);
+
+    await act(async () => router.go('/admin'));
+    expect(page).not.toHaveBeenCalled();
+
+    await act(async () => gate.resolve());
+    await act(flushMicrotasks);
+
+    expect(view).toHaveText('secret');
+  });
+
+  it.fails('will not render a page again while its guard decides on new params', async () => {
+    const gate = mockPromise<void>();
+    const router = Router.new();
+    const seen: string[] = [];
+    let update!: (n: number) => void;
+
+    const Body = () => {
+      update = React.useState(0)[1];
+      return <Route as={() => { seen.push(router.path); return null; }} />;
+    };
+
+    router.path = '/user/1';
+    render(
+      <Component for={router}>
+        <Route to="/user/:id" redirect={() => router.path == '/user/2' ? gate : undefined}>
+          <Body />
+        </Route>
+      </Component>
+    );
+    await act(flushMicrotasks);
+    await act(async () => router.go('/user/2'));
+    await act(async () => update(1));
+
+    expect(seen).not.toContain('/user/2');
   });
 
   it('will navigate under StrictMode', async () => {
