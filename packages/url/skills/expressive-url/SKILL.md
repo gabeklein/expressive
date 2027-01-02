@@ -229,8 +229,13 @@ router.go(-2);
 Given a number, `go` truncates finite fractional deltas to integer steps. Zero, non-finite,
 and out-of-range deltas do nothing; `go(0)` does not reload the document.
 
-`hash` stays percent-encoded and is not parsed into structured state. Hash-only
-targets such as `<Link to="#comments" />` preserve the current path and query.
+`hash` stays percent-encoded and is not parsed into structured state.
+
+A target of only a hash or a query resolves against the Route's own path, not a deeper
+one showing: in the layout of `/posts` at `/posts/1`, `<Link to="?sort=top" />` goes to
+`/posts?sort=top`. `#comments` keeps the current query, `?sort=top` replaces it. To write
+the query of the page showing, use `query.set`.
+
 Fragment navigation does not scroll or focus an element automatically.
 
 ## The `query` map
