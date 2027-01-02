@@ -280,7 +280,7 @@ class Context {
     )
       TT.push(T);
 
-    let expects: Map<Expect, () => void> | undefined;
+    const expects = new Map<Expect, () => void>();
     const onDone = new Set<() => void>();
     const entry: [Model, boolean] = [I, explicit];
 
@@ -302,7 +302,7 @@ class Context {
         if (list)
           for (const [cb, filter] of list)
             if (same || filter == null || filter === downstream)
-              (expects ||= new Map()).set(cb, () => {
+              expects.set(cb, () => {
                 const r = cb(I, filter ?? downstream);
                 if (r) onDone.add(r);
               });
@@ -321,8 +321,8 @@ class Context {
     if (!HOME.has(I) && (!owner || placed)) HOME.set(I, this);
 
     listener(I, () => {
-      expects?.forEach((f) => f());
-      expects = undefined;
+      expects.forEach((f) => f());
+      expects.clear();
       return null;
     });
 
