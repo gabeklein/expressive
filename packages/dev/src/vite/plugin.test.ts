@@ -4194,6 +4194,128 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await statuses()).toEqual([204, 204]);
     });
 
+    describe("with a rule saved before the watcher tells of it, in dev", () => {
+      const shut = "export const status = 403;";
+      const open = "export const status = 200;";
+      const answer = "export default () => { if (status > 200) return new Response(null, { status }); };";
+      const paths = ["api/admin/users/list", "staff/notes/save"];
+
+      async function gated(gate: string, files: Record<string, string> = {}, plugins: PluginOption[] = []) {
+        const root = realpathSync(project({
+          "app/index.tsx": "import { list } from '../api/admin/users'; import { peek } from '../api/open'; export default () => <h1>{String([list, peek])}</h1>;",
+          "app/(staff)/index.tsx": "import { save } from './_notes'; export default () => <h1>{String(save)}</h1>;",
+          "app/(staff)/_index.ts": gate,
+          "app/(staff)/_notes.ts": "export async function save() {}",
+          "api/admin/index.ts": gate,
+          "api/admin/users.ts": "export async function list() {}",
+          "api/open.ts": `import { status } from "../lib/rule"; export async function peek() { return status; }`,
+          "lib/rule.ts": open,
+          ...files,
+        }));
+        const server = await serve(root, expressive(), SOURCES, plugins);
+
+        await server.listen(0);
+        for (const page of ["index.tsx", "(staff)/index.tsx"]) await server.transformRequest(`/app/${page}`);
+
+        const call = async (path: string) => (await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).status;
+        const save = (file: string, text: string) => writeFileSync(join(root, file), text);
+
+        return { root, server, call, save, calls: () => Promise.all(paths.map(call)) };
+      }
+
+      it("will run it in a gate not loaded yet", async () => {
+        const { call, calls, save } = await gated(`import { status } from "../../lib/rule"; ${answer}`);
+
+        expect(await call("api/open/peek")).toBe(200);
+        save("lib/rule.ts", shut);
+        expect(await calls()).toEqual([403, 403]);
+      });
+
+      it("will run it in a file the gate comes to import", async () => {
+        const { call, calls, save } = await gated(`import { status } from "../../lib/gate"; ${answer}`, { "lib/gate.ts": open });
+
+        expect(await call("api/open/peek")).toBe(200);
+        expect(await calls()).toEqual([204, 204]);
+        save("lib/rule.ts", shut);
+        save("lib/gate.ts", `export * from "./rule";`);
+        expect(await calls()).toEqual([403, 403]);
+      });
+
+      it("will run it where the gate imports it by a computed path", async () => {
+        const { calls, save } = await gated(`export default async () => { const { status } = await import(/* @vite-ignore */ ["..", "..", "lib", "rule.ts"].join("/")); if (status > 200) return new Response(null, { status }); };`);
+
+        expect(await calls()).toEqual([204, 204]);
+        save("lib/rule.ts", shut);
+        expect(await calls()).toEqual([403, 403]);
+      });
+
+      it("will run it where index.ts handles every request by it", async () => {
+        const { calls, save } = await gated("export default () => {};", { "index.ts": `import { status } from "./lib/rule"; export default { handle: () => { if (status > 200) return new Response(null, { status }); } };` });
+
+        expect(await calls()).toEqual([204, 204]);
+        save("lib/rule.ts", shut);
+        expect(await calls()).toEqual([403, 403]);
+      });
+
+      it("will run it where another plugin loads the file", async () => {
+        const plugin: Plugin = {
+          name: "rules",
+          enforce: "pre",
+          resolveId: id => (id === "virtual:rule" ? `\0${id}` : undefined),
+          load: { order: "pre", handler: id => (id === "\0virtual:rule" ? `export * from "/lib/rule.ts";` : id.endsWith("/lib/rule.ts") ? readFileSync(id, "utf8") : undefined) },
+        };
+        const { calls, save } = await gated(`import { status } from "virtual:rule"; ${answer}`, {}, [plugin]);
+
+        expect(await calls()).toEqual([204, 204]);
+        save("lib/rule.ts", shut);
+        expect(await calls()).toEqual([403, 403]);
+      });
+
+      it("will run it for every request made while it loads", async () => {
+        const { calls, save } = await gated(`import { status } from "../../lib/rule"; ${answer}`);
+
+        expect(await calls()).toEqual([204, 204]);
+        save("lib/rule.ts", `await new Promise(resolve => setTimeout(resolve, 50)); ${shut}`);
+
+        const first = calls();
+        const rest = [];
+
+        for (let n = 0; n < 10; n++) {
+          await new Promise(resolve => setTimeout(resolve, 5));
+          rest.push(calls());
+        }
+
+        expect(await Promise.all([first, ...rest])).toEqual(Array(11).fill([403, 403]));
+      });
+
+      it("will run it once, and what else imports it once the watcher tells of it", async () => {
+        const ran: string[] = ((globalThis as any).ran = []);
+        const rule = (text: string) => `globalThis.ran.push("rule"); ${text}`;
+        const { root, server, call, calls, save } = await gated(`import { status } from "../../lib/rule"; ${answer}`, {
+          "lib/rule.ts": rule(open),
+          "api/open.ts": `import { status } from "../lib/rule"; globalThis.ran.push("open"); export async function peek() { return status; }`,
+        });
+
+        expect(await call("api/open/peek")).toBe(200);
+        expect(await calls()).toEqual([204, 204]);
+        ran.length = 0;
+
+        save("lib/rule.ts", rule(shut));
+        expect(await calls()).toEqual([403, 403]);
+        expect(ran).toEqual(["rule"]);
+
+        server.watcher.emit("change", join(root, "lib/rule.ts"));
+        await vi.waitFor(() => expect(ran).toContain("open"));
+        expect(await calls()).toEqual([403, 403]);
+        expect(ran).toEqual(["rule", "open"]);
+
+        save("lib/rule.ts", rule(open));
+        server.watcher.emit("change", join(root, "lib/rule.ts"));
+        await vi.waitFor(() => expect(ran).toEqual(["rule", "open", "rule", "open"]));
+        delete (globalThis as any).ran;
+      });
+    });
+
     it("will refuse in a build a folder whose gate comes from elsewhere as no function, and fail one left out by export *", async () => {
       const files = (index: string) => ({
         "index.ts": `export default { target: "fetch" };`,

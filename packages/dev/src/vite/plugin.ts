@@ -637,8 +637,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   };
   const isPrivate = (file: string) => !!privateOf(file) || inApi(file);
 
-  /** The stamp each of the app's modules on the dev server last loaded at. */
+  /** The stamp each of the app's modules on the dev server last loaded at, by id. */
   const loaded = new Map<string, string | undefined>();
+  /** The files a request had run again before the watcher told of it, each by its stamp then. */
+  const renewed = new Map<string, string | undefined>();
+  const isRenewed = (file: string) => renewed.has(file) && renewed.get(file) === stampOf(file);
   const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
   const SERVER_CODE = "`_` modules and api/ hold server code; the client gets none of it.";
   let scripts: Map<string, string> | undefined;
@@ -872,7 +875,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
         if (!hotter) return;
 
-        hotter.reload(update);
+        hotter.reload(update, isRenewed(update.file));
         return [];
       },
     },
@@ -965,9 +968,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       }
 
       const file = id.split("?")[0];
-
-      if (this.environment === vite?.environments.ssr && !/^\0|\/node_modules\//.test(file)) loaded.set(file, stampOf(file));
-
       const route = !options?.ssr && apiRoute(file);
       const place = !options?.ssr && privateOf(file);
 
@@ -1140,6 +1140,19 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       }
 
       runner = host;
+
+      const { moduleGraph, pluginContainer } = ssr;
+      const load = pluginContainer.load.bind(pluginContainer);
+      const changed = moduleGraph.onFileChange.bind(moduleGraph);
+
+      moduleGraph.onFileChange = file => void (isRenewed(file) || changed(file));
+
+      pluginContainer.load = id => {
+        if (!/^\0|\/node_modules\//.test(id)) loaded.set(id, stampOf(fileOf(id)));
+
+        return load(id);
+      };
+
       const generator = server.environments[ROUTES_ENV];
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 
@@ -1252,25 +1265,20 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           else if (holds(full)) basedOn(full);
       };
 
-      /** Imports a module with a gate once it and all it imports are as last saved - an old rule might let in what the new one refuses, before the watcher tells of it. */
-      const importGate = async (file: string) => {
-        const { moduleGraph } = server.environments.ssr;
-        const reached = new Set(moduleGraph.getModulesByFile(normalizePath(realpathSync(file))));
+      /** Has the app's modules loaded run again where not as last saved, before the watcher tells of it - an old gate, or what one imports, might let in what the new one refuses. */
+      const renew = async () => {
+        const changed = [...loaded].filter(([id, at]) => stampOf(fileOf(id)) !== at).map(([id]) => id);
 
-        for (const { importedModules } of reached) importedModules.forEach(one => reached.add(one));
+        for (const id of changed) {
+          const file = fileOf(id);
+          const at = stampOf(file);
 
-        const changed = [...reached].filter(({ file }) => loaded.has(file!) && loaded.get(file!) !== stampOf(file!));
-
-        if (changed.length) {
-          for (const { file } of changed) {
-            loaded.set(file!, stampOf(file!));
-            stale(file!);
-          }
-
-          await host.renew(changed.map(({ id }) => id!));
+          stale(file);
+          loaded.set(id, at);
+          renewed.set(file, at);
         }
 
-        return host.import(file);
+        if (changed.length) await host.renew(changed);
       };
 
       const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
@@ -1283,7 +1291,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         const loading = ({ file, ...route }: ApiFile) => ({
           ...route,
           async load() {
-            const exports = await (route.kind === "gate" ? importGate : host.import)(file);
+            const exports = await host.import(file);
             verifyApi(route, exports);
             return exports;
           },
@@ -1327,7 +1335,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       const routing: Api = {
         prefix: apiPrefix,
-        routes: () => (refresh(), (table ??= tabled())),
+        routes: () => (table ??= tabled()),
       };
 
       type ServerTable = { routes: ApiRoute[]; broken: ServerModule[]; paths: Map<string, string[][]> };
@@ -1376,7 +1384,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
           const key = normalizePath(file);
           const load = async () => {
-            const exports = await (gate ? importGate : host.import)(file);
+            const exports = await host.import(file);
             verifyGate(name, exports);
             return exports;
           };
@@ -1401,13 +1409,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         return { routes: [...refusing, ...routes], broken, paths };
       };
 
-      const serverTabled = () => (
-        refresh(),
+      const serverTabled = () =>
         (serverTable ??= serverTableOf(lastTable?.paths).then(
           table => ((lastTable = table), (table.broken.length && (serverTable = undefined)), table),
           error => ((serverTable = undefined), Promise.reject(error)),
-        ))
-      );
+        ));
 
       /** `app/`'s `_` calls for one request, all from the one table it first asks for. */
       const serverRoutingOf = (): Api & { table: () => Promise<ServerTable> } => {
@@ -1563,14 +1569,15 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         try {
           const owned = existsSync(apiDir) && owns(routing, new URL(request.url).pathname);
 
+          const calling = !owned && !!privacy && request.method === "POST";
+
           if (privatePath(request)) return await send(res, new Response("Not found.", { status: 404 }));
+          if (owned || calling) refresh();
 
           let broken: string | undefined;
           const serverRouting = serverRoutingOf();
           const called =
-            !owned &&
-            !!privacy &&
-            request.method === "POST" &&
+            calling &&
             (await serverRouting.table().then(
               table => !(broken = refusal(table, request)) && isCall(serverRouting, request),
               error => ((broken = names([...(lastTable?.paths.values() ?? [])].flat(), request) ? (error as Error).message : undefined), false),
@@ -1578,6 +1585,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
           if (broken) return await send(res, Response.json({ message: stripVTControlCharacters(broken) }, { status: 500 }));
           if (!called && (owned ? stubbed(request) : skipped(request))) return next();
+          if (!owned && !calling) refresh();
+          await renew();
           const settings = await api.config();
 
           if (!owned && !called && !settings.handle) return next();
@@ -1817,6 +1826,8 @@ async function buildConfig(project: Project, resolve?: UserConfig["resolve"]): P
 const STUB = ["t", "v", "import"];
 
 const VITE_INLINE_LIMIT = 4096;
+
+const fileOf = (id: string) => id.split("?")[0];
 
 /** A text's hash, read the same with or without a byte order mark or CRLF line ends. */
 const digest = (text: string) => createHash("sha256").update(normal(text)).digest("hex");
