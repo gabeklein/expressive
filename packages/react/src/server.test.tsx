@@ -4,7 +4,7 @@ import { Suspense, type ReactNode } from 'react';
 import { renderToPipeableStream, renderToString } from 'react-dom/server';
 import { render } from '@testing-library/react';
 import { collect, flushMicrotasks, reactOnly, suspender } from '../test.setup';
-import { Context, get, Model } from '@expressive/mvc';
+import { Context, get, has, Model } from '@expressive/mvc';
 import '.';
 import { Component } from '@expressive/mvc';
 
@@ -169,6 +169,31 @@ describe('server render', () => {
 
       expect(Context.root.get(Flags)).toBe(flags);
       flags.set(null);
+    });
+  });
+
+  it('will not add to a request a pool member which root provides', () => {
+    class Row extends Model {}
+    class Table extends Component {
+      rows = has(Row);
+
+      render() {
+        this.rows.add(shared);
+        added(Context.get(this.is).provide.get(Row));
+        return <i>{String(this.rows.has(shared))}</i>;
+      }
+    }
+
+    const added = vi.fn();
+    const shared = new Row();
+
+    onServer(() => {
+      const remove = Context.root.add(shared, true);
+
+      expect(renderToString(<Table />)).toContain('true');
+      expect(added).toBeCalledWith(undefined);
+
+      remove();
     });
   });
 });
