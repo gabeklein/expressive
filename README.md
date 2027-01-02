@@ -115,9 +115,9 @@ Someone still has to read the change. Expressive keeps it in fewer files, and ea
 - **One place for a rule.** Which rows a page may read or write is on the row's class, and a page can't widen it. A server function the app exports answers for itself.
 - **Checked while it runs.** The agent, or the reviewer, can [use the open page](#let-an-agent-use-the-running-app) by class and field name. Those runs didn't.
 
-### It comes with its own training
+### Your agent learns it from the package
 
-React has years of examples in every model. Expressive brings its own: each package carries a guide written for agents, with whole apps to start from.
+Models know React from years of examples. Expressive makes up for that with what it installs: every package carries a guide written for agents, kept short enough to read before starting.
 
 - **One page to begin.** [A complete app](packages/web/skills/expressive-web/app.md) and its rules, in about 5,000 tokens. Told to start there, an agent built three small apps, twice each, and [every one passed its hidden checks](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md).
 - **Always the right version.** A guide is installed with its package, so upgrading one upgrades both. What a model learned in training stays at the version it saw.
