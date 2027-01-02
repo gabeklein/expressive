@@ -86,7 +86,7 @@ export class Menu extends NavLinks {
 }
 ```
 
-Write the ones you need. `children` is the list of pages below, which are hidden if you leave it out. `Item` and `Group` also get the route's `meta`, for an icon or a badge:
+Write the ones you need. `children` is the list of pages below, which are hidden if you leave it out. Go by `active` rather than comparing `path` yourself: it is empty for the page at the root. `Item` and `Group` also get the route's `meta`, for an icon or a badge:
 
 ```tsx
 <Route to="team" as={Team} label="Team" meta={{ icon: "people" }} />
