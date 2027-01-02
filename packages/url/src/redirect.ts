@@ -1,5 +1,6 @@
 const REDIRECT = Symbol.for('@expressive/router#redirect');
 export const HOLD = Symbol.for('@expressive/router#hold-redirect');
+export const LOCATION = Symbol.for('@expressive/router#location');
 
 /**
  * Thrown to navigate - the nearest Route catches it and goes to `to`, which can't be empty (`'.'` is the catching Route).
