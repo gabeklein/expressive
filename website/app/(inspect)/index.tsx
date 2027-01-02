@@ -1,11 +1,9 @@
 import { Snippet } from '../home/snippet';
-import act from '../home/snippets/inspect/act.sh?snippet';
-import composer from '../home/snippets/inspect/composer.tsx?snippet';
-import server from '../home/snippets/inspect/server.ts?snippet';
 import test from '../home/snippets/inspect/test.ts?snippet';
 import { Feature, Landing, Ways } from '../landing';
 import { Vertical } from '../vertical';
-import { Terminal } from './terminal';
+import { Debugging } from './debugging';
+import { Exchange } from './exchange';
 
 export default class Inspect extends Vertical {
   site = 'Expressive Inspect';
@@ -16,49 +14,68 @@ export default class Inspect extends Vertical {
       <Landing
         name="Inspect"
         of="@expressive/inspect"
-        kicker="State, by name"
+        kicker="Live debugging, with your agent"
         title={
           <>
-            Ask the page,
+            Your agent sees
             <br />
-            from a terminal.
+            the app you see.
           </>
         }
-        about="Read what an open page holds, call its methods, and get back what changed. An agent can work on a running app without a screenshot or a selector."
+        about="Say what looks wrong in the page you have open. Your agent reads its state straight from memory, tries things as you would, and fixes it while it runs."
         glow="oklch(0.7 0.15 75)"
         install="npm install --save-dev @expressive/inspect"
-        demo={<Terminal />}>
+        demo={<Debugging />}>
         <Feature
           shaded
-          title="The names are yours."
-          about="A class and its fields are already an address. There is nothing to register, and no test ids to add to the markup."
-          to="/inspect/getting-started#names"
-          more="About names">
-          <Snippet of={composer} />
+          title="Nothing to drive, nothing to look at."
+          about="No script to write, no second browser to start, no screenshot to read. The agent asks the page that is already open, and the answer is a line of text."
+          to="/inspect/getting-started"
+          more="Set it up">
+          <Exchange
+            framed
+            ask="Why is Send greyed out?"
+            ran={[['get Composer', 'draft "Hi", sending true']]}
+            say="The last message never finished sending, so the form is still waiting on it. Your draft is fine."
+          />
         </Feature>
         <Feature
           flip
-          title="Do it, and see what moved."
-          about="act makes a call, waits for it to settle, and answers with each change in order. Say what to wait for, and a slow request is no guess."
-          to="/inspect/commands#act"
-          more="About acting">
-          <Snippet of={act} />
+          title="It knows what you just did."
+          about="The page keeps its changes in order. Click through the bug yourself, say it looks wrong, and the agent reads back how you got there."
+          to="/inspect/commands#follow-along"
+          more="About following along">
+          <Exchange
+            framed
+            ask="It did it again, just now."
+            ran={[['journal.frames', 'filter, page, rows']]}
+            say="You changed the filter on page 4, and the new list has only two pages. The filter should take you back to the first."
+          />
         </Feature>
         <Feature
           shaded
-          title="Tests ask the same way."
-          about="Click through the page as a user would, then check the instance behind it, from Playwright or any driver."
+          title="Even on your phone."
+          about="Open your dev server on a phone through a tunnel and its page answers too, with no cable and no remote debugger. Reproduce it by hand, and let the agent watch."
+          to="/inspect/getting-started#on-a-phone"
+          more="About phones">
+          <Exchange
+            framed
+            ask="The menu won't close on my phone."
+            ran={[
+              ['pages', 'this computer, and your phone'],
+              ['get Menu.open', 'true'],
+              ['act Menu.close()', 'open false']
+            ]}
+            say="It closes when I call it, so the tap never arrives. Tap it once more and I'll watch."
+          />
+        </Feature>
+        <Feature
+          flip
+          title="Tests can ask as well."
+          about="Click through the page as a user would, then check the state behind it, from Playwright or any driver."
           to="/inspect/tests"
           more="About tests">
           <Snippet of={test} />
-        </Feature>
-        <Feature
-          flip
-          title="Servers answer too."
-          about="One handler gives your own server the same address, for callers on the same machine only."
-          to="/inspect/servers"
-          more="About servers">
-          <Snippet of={server} />
         </Feature>
         <Ways
           title="Where to go."
@@ -66,12 +83,12 @@ export default class Inspect extends Vertical {
             {
               to: '/inspect/getting-started',
               label: 'Getting started',
-              about: 'From nothing to the first answer'
+              about: 'One plugin, then ask your agent'
             },
             {
               to: '/inspect/commands',
-              label: 'Commands',
-              about: 'Read, set, call and follow what changes'
+              label: 'What it can ask',
+              about: 'The commands an agent uses, and you can too'
             },
             {
               to: '/inspect/tests',

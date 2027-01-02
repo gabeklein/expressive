@@ -1,9 +1,9 @@
 ---
-title: Commands
-description: Read, set, call and follow what changes
+title: What It Can Ask
+description: The commands your agent uses, and you can too
 ---
 
-Each one is the body of a request to [`/__inspect`](/inspect/getting-started):
+An agent learns these from the [package's own guide](/inspect/getting-started#tell-your-agent). Each is the body of a request to `/__inspect`:
 
 | To | Send |
 | --- | --- |
@@ -18,6 +18,13 @@ Each one is the body of a request to [`/__inspect`](/inspect/getting-started):
 Reading runs none of your code. A getter nobody has used yet, or data that hasn't loaded, is listed under `absent` in `models` and reads as nothing.
 
 Prefer a call to a `set`. A method does what a user's click would, and `set` goes around it.
+
+## Names
+
+`Composer.draft` is the field `draft` on the first live `Composer`. The path goes on through what it holds, as `Sidebar.control.value` does.
+
+- Several of one class: use the id, as `Composer-IN33F5.draft`, or go through the owner. Ids change with each load.
+- Two classes of the same name: the answer is an error, and the id or the owner says which.
 
 ## Act
 
