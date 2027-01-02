@@ -89,12 +89,19 @@ The answer lists what changed, and whether the page has finished reacting, with 
 
 ## A whole app
 
+Two files like those are the app. There is nothing else to configure: no Vite config, `index.html`, route table, schema file or generated client.
+
 ```bash
 npm install @expressive/web @expressive/sql @expressive/mvc
-npx expressive dev
+
+npx expressive dev           # pages, server and tables, with hot reload
+npx expressive dev build     # the same app for production, in dist/
+node dist/server/index.js
 ```
 
-`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. Start with the two files above and the `tsconfig.json` on [the page that shows all of it](packages/web/skills/expressive-web/app.md), for a person or an agent. [Another](https://expressive.dev/llm/stack.md) says where each layer stops.
+The first run creates the database and its tables. Packages add to the same command: `expressive env` checks the `.env` files without printing a secret, and `expressive sql check` lists what a schema change would do. What can be set, such as the port, goes in one typed file, `index.ts`, and a `tsconfig.json` of a few lines adds type checking.
+
+[One page](packages/web/skills/expressive-web/app.md) has a complete app to start from, for a person or an agent. [Another](https://expressive.dev/llm/stack.md) says where each layer stops.
 
 ## With a coding agent
 
