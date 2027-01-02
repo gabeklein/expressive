@@ -426,7 +426,7 @@ Upload.on({                                                   // returns a remov
 - A throw cancels the write. A returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback. Use it for an email or a file, not for a row that must be there.
 - `row` is read before the write, not in one step with it: overlapping updates can be given the same one.
 
-To record every change of a field, write the record in the hook and run the updates in a transaction - both rows land or neither, and each update sees the last:
+To record every change of a field, write the record in the hook and run each update in a transaction, in turn where one holds several - both rows land or neither, and each update sees the last:
 
 ```ts
 Issue.on({
@@ -438,7 +438,7 @@ Issue.on({
 
 // api/index.ts - a page's writes, and calls
 export default () => db.transaction(() => {
-  Session.new();
+  Session.new();   // the gate's Model, not an entity
   return Current.get().next();
 });
 ```

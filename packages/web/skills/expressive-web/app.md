@@ -521,7 +521,7 @@ export const style = App.use(($) => ({
 
 ## Check it
 
-`npm run build` finds type errors. Call the server with curl: `POST /api/loans/lend` with a JSON object of its parameters, `{ "id": 1, "borrower": "Bo" }`. Don't write a stand-in for a browser. To run one class in Node, give it what it looks up: `new Context({ Router, Route, Workspace }).push(Filters).get(Filters)` - `Context` from `@expressive/mvc`, `Router` and `Route` from `@expressive/web` - then `filters.route.go('/?q=saw')`. With the dev server running, `expressive-inspect` reads and drives the live page.
+`npm run build` finds type errors. Call the server with curl: `POST /api/loans/lend` with a JSON object of its parameters, `{ "id": 1, "borrower": "Bo" }`. Don't write a stand-in for a browser. To run one class without a page, give it what it looks up, in a file Bun runs: `new Context({ Router, Route, account: Account.new({ user }) }).push(Tools).get(Tools)` - `Context` from `@expressive/mvc`, `Router` and `Route` from `@expressive/web` - then `tools.route.go('/?q=saw')` and, once loaded, `tools.shown`. It reads the real `api/`, so insert `user` and its tools first. With the dev server running, `expressive-inspect` reads and drives the live page.
 
 ## Beyond this page
 
