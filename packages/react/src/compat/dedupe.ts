@@ -2,8 +2,7 @@ import { Component, type Context } from '@expressive/mvc';
 import { options, type VNode } from 'preact';
 import { Suspense } from 'preact/compat';
 
-interface Node extends Omit<VNode, 'type'> {
-  type: unknown;
+interface Node extends VNode {
   __?: Node | null;
   __k?: (Node | null)[] | null;
   __c?: { __d?: boolean } | null;
@@ -35,7 +34,7 @@ function owners(on: Component) {
   const found: object[] = [on];
 
   for (let node = vnode(on); node; node = node.__!)
-    if (node.type === Suspense) found.push(node.__c!);
+    if ((node.type as unknown) === Suspense) found.push(node.__c!);
 
   return found;
 }
