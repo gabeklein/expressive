@@ -720,3 +720,22 @@ it('will list a section as the class framing it orders its routes', async () => 
   await act(async () => shown());
   expect(links(view)).toEqual(['/docs', '/docs/b', '/docs/a']);
 });
+
+it('will link pages below a param to its value in the URL', async () => {
+  router.current.go('/shops/a%20b/orders');
+  const view = await renderAct(
+    <Route>
+      <Route to="shops/:id" as={Page}>
+        <Route as={() => <i />} label="Overview" />
+        <Route to="orders" as={() => <i />} />
+      </Route>
+    </Route>
+  );
+
+  expect(links(view)).toEqual(['/shops/a%20b', '/shops/a%20b/orders']);
+  expect(current(view)).toBe('/shops/a%20b/orders');
+
+  await act(async () => void router.current.go('/shops/c'));
+  expect(links(view)).toEqual(['/shops/c', '/shops/c/orders']);
+  expect(current(view)).toBe('/shops/c');
+});
