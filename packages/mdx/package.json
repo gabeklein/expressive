@@ -1,6 +1,6 @@
 {
   "name": "@expressive/mdx",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "MDX pages for @expressive/web apps: unstyled, or on ready-made article and documentation layouts with search, code highlighting and theming.",
   "license": "MIT",
   "author": {
@@ -66,8 +66,8 @@
     "unist-util-visit": "^5.0.0"
   },
   "peerDependencies": {
-    "@expressive/mvc": "^0.102.0",
-    "@expressive/web": "^0.2.0",
+    "@expressive/mvc": "^0.102.1",
+    "@expressive/web": "^0.3.0",
     "vite": "^8.0.0"
   },
   "devDependencies": {

@@ -1,5 +1,14 @@
 # @expressive/postgres
 
+## 0.20.2
+
+### Patch Changes
+
+- Updated dependencies [[`5e2a159`](https://github.com/gabeklein/expressive/commit/5e2a159a7547666f618a8e7c16d64fd887d0e9fb), [`bfe3e21`](https://github.com/gabeklein/expressive/commit/bfe3e21f392d83fc80ea65be789608fc7659f43c), [`093ef3a`](https://github.com/gabeklein/expressive/commit/093ef3ab9df962e4d3152205d615a0e83438ea59), [`e5625f6`](https://github.com/gabeklein/expressive/commit/e5625f67e1c6a7a489692aebf8fcd1dbdefb6803), [`ed8b1f7`](https://github.com/gabeklein/expressive/commit/ed8b1f7f3322cccf0bd6081fb47f140fba114cc2), [`90be870`](https://github.com/gabeklein/expressive/commit/90be870700cc6f5a383bd7f97f40e707c56ef77a), [`c6c975b`](https://github.com/gabeklein/expressive/commit/c6c975b99053efb9f32b51bb838392e5451c3fa8)]:
+  - @expressive/orm@0.34.0
+  - @expressive/mvc@0.102.1
+  - @expressive/sql@0.23.2
+
 ## 0.20.1
 
 ### Patch Changes

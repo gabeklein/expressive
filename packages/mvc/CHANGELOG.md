@@ -1,5 +1,11 @@
 # @expressive/mvc
 
+## 0.102.1
+
+### Patch Changes
+
+- [#1178](https://github.com/gabeklein/expressive/pull/1178) [`bfe3e21`](https://github.com/gabeklein/expressive/commit/bfe3e21f392d83fc80ea65be789608fc7659f43c) Say in the README that the package has its guide for coding agents embedded, and where.
+
 ## 0.102.0
 
 ### Minor Changes

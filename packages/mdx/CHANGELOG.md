@@ -1,5 +1,13 @@
 # @expressive/mdx
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [[`bfe3e21`](https://github.com/gabeklein/expressive/commit/bfe3e21f392d83fc80ea65be789608fc7659f43c), [`093ef3a`](https://github.com/gabeklein/expressive/commit/093ef3ab9df962e4d3152205d615a0e83438ea59), [`e9b112d`](https://github.com/gabeklein/expressive/commit/e9b112dbecf9c8025b4e2f8bc0a8d07392a9e00e), [`9d70f1c`](https://github.com/gabeklein/expressive/commit/9d70f1cf7219e839df11c6b9a01ddeb50e8d61b3)]:
+  - @expressive/mvc@0.102.1
+  - @expressive/web@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes

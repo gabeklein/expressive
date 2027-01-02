@@ -1,5 +1,20 @@
 # @expressive/dev
 
+## 0.12.0
+
+### Minor Changes
+
+- [#1174](https://github.com/gabeklein/expressive/pull/1174) [`9d70f1c`](https://github.com/gabeklein/expressive/commit/9d70f1cf7219e839df11c6b9a01ddeb50e8d61b3) Give the client one copy of `@expressive/rpc` where an app installs its own beside the one the host needs, and warn when their versions differ. `configure()` in the app's copy had no effect on the calls, which went through the other. Server code importing a second copy is refused, naming both versions and where they are, as its errors and `Current` would not be the host's.
+
+### Patch Changes
+
+- [#1181](https://github.com/gabeklein/expressive/pull/1181) [`093ef3a`](https://github.com/gabeklein/expressive/commit/093ef3ab9df962e4d3152205d615a0e83438ea59) Fix three snags in a new app. `expressive dev` prepares the entity runtime up front, so the first page load no longer fails its first server call and reloads. An app without a `tsconfig.json` no longer prints `Failed to run dependency scan`. `expressive sql check` and `sync` also load imports without an extension, and ES modules in a package whose type is `commonjs`, on Node 22.15 or later.
+
+- [#1180](https://github.com/gabeklein/expressive/pull/1180) [`04c922f`](https://github.com/gabeklein/expressive/commit/04c922f5417553dbce735ca59ea5d985212953ac) `NavLinks` lists the page of a folder's Route class by the class's `label` and `meta`. The home page showed as `/`, and a section's own page as its path in a `NavLinks` inside that section.
+- Updated dependencies [[`bfe3e21`](https://github.com/gabeklein/expressive/commit/bfe3e21f392d83fc80ea65be789608fc7659f43c), [`0ee27e1`](https://github.com/gabeklein/expressive/commit/0ee27e1e0ab68e9f565181625bef8300c80313d2)]:
+  - @expressive/mvc@0.102.1
+  - @expressive/url@0.15.1
+
 ## 0.11.2
 
 ### Patch Changes

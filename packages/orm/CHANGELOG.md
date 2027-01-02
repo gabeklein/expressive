@@ -119,6 +119,24 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 # @expressive/orm
 
+## 0.34.0
+
+### Minor Changes
+
+- [#1175](https://github.com/gabeklein/expressive/pull/1175) [`e5625f6`](https://github.com/gabeklein/expressive/commit/e5625f67e1c6a7a489692aebf8fcd1dbdefb6803) A getter without a setter on an entity is no longer typed as a column. `insert`, `new`, `update`, `set`, filters, query rows and `Query` tables leave it out, as they already did at run time. A column declared `readonly`, other than `id`, is left out too - drop the modifier.
+
+- [#1176](https://github.com/gabeklein/expressive/pull/1176) [`90be870`](https://github.com/gabeklein/expressive/commit/90be870700cc6f5a383bd7f97f40e707c56ef77a) `insert`, `new`, `update` and `Query` writes throw for a key that isn't a column, naming it - before, its value was dropped. A key whose value is `undefined` is still ignored, and `entity.set` still skips such keys.
+
+- [#1168](https://github.com/gabeklein/expressive/pull/1168) [`c6c975b`](https://github.com/gabeklein/expressive/commit/c6c975b99053efb9f32b51bb838392e5451c3fa8) Run `update` hooks for an upsert that lands on an existing row, after its `insert` hooks. They were skipped, so a browser free to choose an id could change a row past a check or a history kept in an `update` hook.
+
+### Patch Changes
+
+- [#1172](https://github.com/gabeklein/expressive/pull/1172) [`5e2a159`](https://github.com/gabeklein/expressive/commit/5e2a159a7547666f618a8e7c16d64fd887d0e9fb) Throw each time a class whose fields can't be read is used, as with two on one column. Only the first use threw, and later ones went on without the rest of its fields.
+
+- [#1173](https://github.com/gabeklein/expressive/pull/1173) [`ed8b1f7`](https://github.com/gabeklein/expressive/commit/ed8b1f7f3322cccf0bd6081fb47f140fba114cc2) Say how to read a relation's id, as `columns.author`, in the error for a second field on its column.
+- Updated dependencies [[`bfe3e21`](https://github.com/gabeklein/expressive/commit/bfe3e21f392d83fc80ea65be789608fc7659f43c)]:
+  - @expressive/mvc@0.102.1
+
 ## 0.33.0
 
 ### Minor Changes
