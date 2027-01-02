@@ -150,7 +150,8 @@ style(Vertical, ($) => ({
       overflowY: 'auto',
       viewTransitionName: 'mdx-side',
       scrollbarWidth: 'none',
-      fontSize: '0.875rem'
+      fontSize: '0.875rem',
+      lineHeight: '20px'
     }
   },
   _nav: { width: 268, padding: [42, 16, 48] },
