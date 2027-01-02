@@ -3,7 +3,7 @@ import { Context, Model } from '@expressive/mvc';
 import { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW, outside } from './Connection';
 import { daily, daylong } from './day';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
-import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
+import { columns, Field, Fixes, fixes, known, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Expression, type Moment } from './query/Value';
@@ -11,22 +11,30 @@ import { given, held, narrow, type Order, type Source } from './list';
 import type { Many } from './many';
 import { buildConstraints, desc, distinct, equal, ordered, orders, Where, whole, within } from './where';
 
-export type Stored<V> =
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+
+/** Whether `K` can be assigned. Reads no property's type, as one may lead back to a class still being declared. */
+type Settable<T, K extends keyof T> = Same<Pick<{ [P in keyof T]-?: 0 }, K>, { -readonly [P in K]-?: 0 }>;
+
+/** Whether `K` may be a column - not a method, a list or a getter. */
+export type Stored<T, K extends keyof T> = Settable<T, K> extends true ? Storable<T[K]> : false;
+
+type Storable<V> =
   unknown extends V ? true :
   V extends Type.Class | Many<any, any> | ((...args: any[]) => any) ? false :
   NonNullable<V> extends string | number | bigint | boolean | Date | Type ? true :
   "~object" extends keyof NonNullable<V> ? true : false;
 
 type Own<T extends Type> = {
-  [K in Exclude<keyof T, keyof Type>]-?: Stored<T[K]> extends true ? K : never
+  [K in Exclude<keyof T, keyof Type>]-?: Stored<T, K> extends true ? K : never
 }[Exclude<keyof T, keyof Type>];
 
 type Compat<T extends Type> = {
-  [K in Exclude<keyof T, keyof Type> as Stored<T[K]> extends true ? K : never]?: T[K];
+  [K in Exclude<keyof T, keyof Type> as Stored<T, K> extends true ? K : never]?: T[K];
 }
 
 type Update<T extends Type> = {
-  [K in Exclude<keyof T, keyof Type>]?: Fixes<T[K]> extends true ? never : Inserts<T[K]> | Clears<T[K]>
+  [K in Exclude<keyof T, keyof Type> as Settable<T, K> extends true ? K : never]?: Fixes<T[K]> extends true ? never : Inserts<T[K]> | Clears<T[K]>
 }
 
 type Fields<T extends Type> = Own<T> | "id";
@@ -35,7 +43,7 @@ type Column<T> = T extends Type ? T["id"] : T;
 
 /** A row as statics resolve it - frozen, decoded by property, a relation as its id. */
 type Columns<T extends Type> = Pick<T, "id"> & {
-  [K in Exclude<keyof T, keyof Type> as Stored<T[K]> extends true ? K : never]: Column<T[K]>;
+  [K in Exclude<keyof T, keyof Type> as Stored<T, K> extends true ? K : never]: Column<T[K]>;
 }
 
 type Clears<T> = undefined extends T ? null : never;
@@ -191,7 +199,7 @@ declare namespace Type {
    * A relation takes an entity, an id, or an object of the related fields to match.
    */
   type Filter<T extends {}> = {
-    [K in Exclude<keyof T, Exclude<keyof Type, "id">>]?: Conds<Matches<T[K]>>;
+    [K in Exclude<keyof T, Exclude<keyof Type, "id">> as K extends "id" ? K : Settable<T, K> extends true ? K : never]?: Conds<Matches<T[K]>>;
   };
 
   /**
@@ -511,6 +519,14 @@ function evict(loaded: Map<unknown, Type>, key: unknown, entity: Type) {
   entity.set(null);
 }
 
+/** Encode values given by a caller. A tick passes before it can throw, so `await Type.new(values)` has attached to hear it. */
+async function encode(type: Type.Class<any>, data: object, partial?: boolean) {
+  await null;
+  known(type, data);
+
+  return type["prepare"](data, partial);
+}
+
 function exists(entity: Type) {
   const { name } = entity.constructor;
 
@@ -779,7 +795,7 @@ abstract class Type extends Model {
     if (typeof handler == "function" || !HOOKS.some(key => key in handler))
       return stop;
 
-    const entry = { type: this, handler };
+    const entry = { type: this as Type.Class, handler: handler as Type.On<any> };
 
     REGISTERED.add(entry);
 
@@ -858,6 +874,7 @@ abstract class Type extends Model {
    * Insert a row and return its entity at once.
    *
    * Columns suspend until the row lands; await it for the entity with `id` and defaults. A failed insert destroys it and rejects.
+   * Rejects for a key that isn't a column.
    * Inside a transaction a rollback destroys it. For the row alone use `insert`.
    *
    * @example
@@ -873,7 +890,7 @@ abstract class Type extends Model {
       const { loaded } = type;
 
       try {
-        const row = await type.prepare(values as Type.Update<Type>);
+        const row = await encode(type, values);
         const inserted = await type.connection.insert(type.ref, row, true);
 
         settle(entity, await decode(type, inserted));
@@ -892,14 +909,14 @@ abstract class Type extends Model {
   /**
    * Update one row by id.
    *
-   * Settles the change into every loaded entity of the row, views included. Columns with an `update` option are written too. Throws for a fixed column.
+   * Settles the change into every loaded entity of the row, views included. Columns with an `update` option are written too. Throws for a fixed column, or a key that isn't a column.
    * A missing row is not an error.
    */
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T>, data: Type.Update<T>): Promise<void>;
   /**
    * Update every row matching a filter, resolving how many changed.
    *
-   * Throws on an empty filter or a fixed column. Loaded entities among them settle the change.
+   * Throws on an empty filter, a fixed column, or a key that isn't a column. Loaded entities among them settle the change.
    */
   static async update<T extends Type>(this: Type.Class<T>, where: Type.Filter<T>, data: Type.Update<T>): Promise<number>;
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Filter<T>, data: Type.Update<T>): Promise<void | number> {
@@ -907,7 +924,7 @@ abstract class Type extends Model {
       return updateWhere(this, id, data);
 
     const { connection, ref } = this;
-    const row = await this.prepare(data, true);
+    const row = await encode(this, data, true);
 
     register(this);
     await connection.update(ref, locate(this, id), row);
@@ -923,6 +940,7 @@ abstract class Type extends Model {
    * With `conflict: "update"` an existing row takes the columns given; with `"replace"` every column, omitted ones reset.
    * Fixed and `keep` columns stay; columns with an `update` option take that value. `on` names the properties identifying the row.
    * The change settles into a loaded entity.
+   * Throws for a key that isn't a column.
    *
    * @example
    * await User.insert({ name: "Ann", email: "ann@example.com" });
@@ -934,7 +952,7 @@ abstract class Type extends Model {
   static async insert<T extends Type>(this: Type.Class<T>, data: Type.Insert<T>, options?: Type.Conflict<T>){
     const { connection, fields, ref } = this;
     const given = data as Type.Update<T>;
-    const input = await this.prepare(given);
+    const input = await encode(this, given);
     const set = options && options.conflict != "ignore" ? await this.prepare({}, true) : {};
 
     register(this);
@@ -1595,6 +1613,8 @@ function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verb
 
 function assigned(type: typeof Type, data: Type.Update<any>){
   const values: Record<string, unknown> = {};
+
+  known(type, data);
 
   for (const [key, field] of type.fields) {
     const given = (data as Record<string, unknown>)[key];

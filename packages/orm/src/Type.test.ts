@@ -2614,6 +2614,46 @@ describe("types", () => {
     expect(check).toBeTypeOf("function");
   })
 
+  it("will not type a getter as a column", () => {
+    class User extends Type {
+      readonly id = key();
+      readonly code = str();
+      name = str();
+      boss = one(User, null);
+      age?: number = num(null);
+
+      get label() {
+        return `${this.name}!`;
+      }
+
+      get nick() {
+        return this.name;
+      }
+
+      set nick(value: string) {
+        this.name = value;
+      }
+    }
+
+    type Keys = "name" | "boss" | "age" | "nick";
+
+    const check = () => {
+      User.query({ id: 1, name: "a" });
+      // @ts-expect-error
+      User.query({ label: "a" });
+      // @ts-expect-error
+      User.update(1, { label: "a" });
+      // @ts-expect-error
+      Query(where => where(User).label);
+
+      expectTypeOf<keyof Type.Insert<User>>().toEqualTypeOf<Keys | "id">();
+      expectTypeOf<keyof Type.Columns<User>>().toEqualTypeOf<Keys | "id">();
+      expectTypeOf<keyof Type.Compat<User>>().toEqualTypeOf<Keys>();
+    };
+
+    expect(check).toBeTypeOf("function");
+  })
+
   it("will type only stored members as columns", () => {
     class Draft extends Model {
       value = "";
@@ -4497,6 +4537,30 @@ it("will not return a destroyed entity from get", async () => {
   user.set(null);
 
   expect(User.get(1)).not.toBe(user);
+})
+
+it("will refuse to write what isn't a column", async () => {
+  class User extends Type {
+    static connection = Memory.new();
+    name = str();
+    boss = one(User, null);
+    saving = false;
+  }
+
+  const message = "User.saving isn't a column, so it can't be written.";
+
+  await expect(User.insert({ name: "Ann", saving: true })).rejects.toThrow(message);
+  await expect(User.new({ name: "Ann", boss: { name: "Bob", saving: undefined! }, saving: true })).rejects.toThrow(message);
+  expect(() => Query(from => void from(User, { name: "Ann", saving: true }))).toThrow(message);
+  await expect(async () => await User.new({ name: "Ann", saving: true })).rejects.toThrow(message);
+  await expect(User.count()).resolves.toBe(0);
+
+  await User.insert({ name: "Ann", saving: undefined } as {} as Type.Insert<User>);
+
+  await expect(User.update(1, { name: "Bob", saving: true })).rejects.toThrow(message);
+  await expect(User.update({ name: "Ann" }, { saving: true })).rejects.toThrow(message);
+  expect(() => Query(from => from(from(User)).update({ saving: true }))).toThrow(message);
+  await expect(User.query()).resolves.toEqual([{ id: 1, name: "Ann" }]);
 })
 
 it("will not write for an empty patch", async () => {

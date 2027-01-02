@@ -51,7 +51,7 @@ Every helper has `.and(...presets)` - the same helper with those options first: 
 
 `json<T>()` holds a JSON value and takes one option - `json<T>(null)` or `json<T>({ column })`. SQL stores it as text; unparseable text reads `undefined`. It types as `Field.Object<T>`.
 
-`Insert`, `Columns` and `Compat` count a property as a column only when its value is a primitive, a `Date`, a related entity or a `Field.Object` - a child model, a form or other non-column member stays out, so `new`, `insert`, query rows and `Query` tables don't ask for or claim it. A custom helper storing an object returns `Field.Object<T>`.
+`Insert`, `Columns` and `Compat` count a property as a column only when its value is a primitive, a `Date`, a related entity or a `Field.Object` - a child model, a form or other non-column member stays out, so `new`, `insert`, query rows and `Query` tables don't ask for or claim it. A getter without a setter stays out, as does a `readonly` field - don't declare a column `readonly`, `id` aside. A getter with a setter types as a column. Make primitive view state (`saving = false`) `private` or `protected`, else it types as a column. A custom helper storing an object returns `Field.Object<T>`.
 
 `date.created()` and `date.updated()` are presets of `date`. `date.created()` is written on insert only - upserts leave it, an update giving it fails to compile and throws. It is also the class's recency order; two on one class throw. `date.updated()` is set to now on every update and upsert that doesn't give it, except a `Query` update - assign it there. Any column takes `fixed` and `update`; `update` also takes a function, called once per write. A `Query` assignment still writes a fixed column.
 
@@ -222,6 +222,7 @@ await ann.set({ age: 28 });   // resolves the written columns that changed
 await ann.delete();
 ```
 
+- `insert`, `new`, `update` and `Query` writes throw for a key that isn't a column unless its value is `undefined`; a server `entity.set` skips one. Keep view state `private` or `protected` - public, its type asks `insert` for it.
 - An instance is read-only - assigning a field throws. Write with `await entity.set(patch)`: it writes, then settles stored values in, notifying once. `null` clears a nullable column. A patch naming no column with a value - `{}`, unknown keys, only `undefined` - writes nothing, `update` columns included. Other `set` forms are Model's.
 - `Type.new(values)` returns the instance at once; columns suspend until the row lands. A failed insert destroys it and rejects awaits.
 - `User.update(id, ...)` / `User.delete(id)` and query writes settle into or destroy loaded instances.
