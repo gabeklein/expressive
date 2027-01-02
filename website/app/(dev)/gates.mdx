@@ -1,0 +1,114 @@
+---
+title: Gates
+description: Refuse requests folder by folder, and know what is exposed
+---
+
+A gate is the default export of a folder's `index.ts`. It runs before every route in the folder and in the folders below. Throw to refuse.
+
+```ts
+// api/admin/index.ts
+import { Session } from "../../models/session";
+
+export default () => {
+  Session.new();
+};
+```
+
+```ts
+// models/session.ts
+import { Model } from "@expressive/mvc";
+import { Current, Unauthorized } from "@expressive/dev/server";
+import { accountOf } from "../lib/accounts";
+
+export class Session extends Model {
+  user = "";
+  admin = false;
+
+  protected async new() {
+    const { headers } = Current.get().request;
+    const key = headers.get("authorization")?.replace(/^Bearer /, "");
+    const account = key ? await accountOf(key) : undefined;
+
+    if (!account) throw new Unauthorized("Send a valid key.");
+
+    this.user = account.name;
+    this.admin = account.admin;
+  }
+}
+```
+
+`accountOf` is yours to write. The gate waits for the Model it made, and anything `new()` throws refuses the request. Below the gate, `Session.get()` finds that Model. Each request has its own, gone when the request ends:
+
+```ts
+// api/admin/(me).ts
+import { Session } from "../../models/session";
+
+export const GET = () => ({ user: Session.get().user });
+```
+
+`Session.get()` where no gate made one throws, so a route moved out of the folder fails with a 500 and does not run as nobody.
+
+## Nested folders
+
+Gates run from the outside in, and each can rely on the one above:
+
+```ts
+// api/admin/billing/index.ts
+import { Forbidden } from "@expressive/dev/server";
+import { Session } from "../../../models/session";
+
+export default () => {
+  if (!Session.get().admin) throw new Forbidden("Admins only.");
+};
+```
+
+`api/index.ts` is the gate for all of `api/`.
+
+## What a gate covers
+
+For the gate in `api/admin/index.ts`:
+
+| Request | Gate runs |
+| --- | --- |
+| `/api/admin/me`, any method | yes |
+| `/api/admin`, from `api/(admin).ts` beside the folder | yes |
+| `/api/admin/typo`, which no route serves | yes: a stranger gets the same 401 for a path that exists and one that doesn't |
+| `/api/admin/me/`, `/api/%61dmin/me`, `/api/x/../admin/me` | yes |
+| an app [mounted](/dev/routes#mount-another-app) in the folder | yes |
+| `/api/other` | no |
+| a file in `public/` | no, `api/index.ts` included |
+
+To cover files as well, check in [`handle`](/dev/deploying#every-request).
+
+## Mistakes to avoid
+
+**Finishing means yes.** A gate which returns nothing lets the request through, so a check whose answer nobody reads does too:
+
+```ts
+export default async () => {
+  await allowed(); // resolves false, and the request goes on
+};
+```
+
+Write `if (!(await allowed())) throw new Forbidden();`. Returning the answer doesn't help: any value other than a reply, `true` included, is refused as a 500.
+
+**Only `default` is a gate.** An `index.ts` with a named export and no default, such as `export { gate }`, is a mistake: in development the folder refuses every request and says why, and the build fails.
+
+**A missing secret can match.** This lets in anyone sending `Bearer undefined` when the variable is unset:
+
+```ts
+if (header != `Bearer ${process.env.API_KEY}`) throw new Unauthorized();
+```
+
+Check that the key exists first, as `Session` does above.
+
+For each gate, write one test that sends no credentials and expects a 401.
+
+## Exposed by default
+
+- **Every `(name).ts` and `[name].ts` route is public** until a gate covers it.
+- Other files in `api/` are never served, whatever they export.
+- Everything in `public/` is public.
+- A `POST`, `PUT`, `PATCH` or `DELETE` that a browser marks as coming from another site is refused with a 403. Requests without that mark, such as those from `curl` or another server, are not. A sibling subdomain counts as the same site, and a browser too old to send the mark is let through. It is a guard against forged form posts, not a login.
+- There is no CORS header, rate limit, security header or request log until you add one in [`handle`](/dev/deploying#every-request).
+- **The development server also serves your source files**, `/models/session.ts` for one, and a debugging endpoint. Keep it on localhost. The built server serves neither.

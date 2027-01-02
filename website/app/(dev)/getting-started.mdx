@@ -1,0 +1,158 @@
+---
+title: Getting Started
+description: An HTTP server from one folder of files
+---
+
+`@expressive/dev` serves a folder named `api/` over HTTP. Each route is a file, and what a function returns is the reply. There are no pages and no client code: for those, use [`@expressive/web`](/web/getting-started), which is built on this package and takes the same `api/` folder. All of this section holds there too, with imports from `@expressive/web` in place of `@expressive/dev`.
+
+## Install
+
+```bash
+npm init -y
+npm install @expressive/dev @expressive/mvc
+```
+
+## Write a route
+
+```ts
+// api/(hello).ts
+export const GET = () => ({ hello: "world" });
+```
+
+```bash
+npx expressive dev --port 3000
+curl localhost:3000/api/hello   # {"hello":"world"}
+```
+
+The first start asks whether to add a note to `AGENTS.md`, which tells coding agents where the guides for these packages are. Either answer is kept.
+
+The parentheses make the file a route. A file without them, such as `api/store.ts`, is ordinary code that routes import. It is never served.
+
+## Keep something in memory
+
+A Model made in a module lives as long as the server, and every request sees the same one. This one holds seats for a minute at a time:
+
+```ts
+// models/show.ts
+import { map, Model } from "@expressive/mvc";
+import { Conflict, NotFound } from "@expressive/dev/server";
+
+export class Show extends Model {
+  seats = 3;
+  price = 20;
+  holds = map<string, number>();
+
+  protected new() {
+    const timer = setInterval(() => this.expire(), 1000);
+
+    return () => clearInterval(timer);
+  }
+
+  get free() {
+    return this.seats - this.holds.size;
+  }
+
+  hold(name: string) {
+    if (this.free < 1) throw new Conflict("Sold out.");
+
+    this.holds.set(name, Date.now() + 60_000);
+
+    return this.quote(name);
+  }
+
+  quote(name: string) {
+    const until = this.holds.get(name);
+
+    if (!until) throw new NotFound(`No hold for ${name}.`);
+
+    return { name, price: this.price, seconds: Math.ceil((until - Date.now()) / 1000) };
+  }
+
+  expire() {
+    for (const [name, until] of this.holds)
+      if (until < Date.now()) this.holds.delete(name);
+  }
+}
+
+export const show = Show.new();
+```
+
+```ts
+// api/(show).ts
+import { show } from "../models/show";
+
+export const GET = () => ({ free: show.free, held: [...show.holds.keys()] });
+```
+
+```ts
+// api/hold/[name].ts
+import { show } from "../../models/show";
+
+export function GET(this: { name: string }) {
+  return show.quote(this.name);
+}
+
+export function POST(this: { name: string }) {
+  return show.hold(this.name);
+}
+```
+
+Hold a seat, and the next request knows:
+
+```bash
+curl -X POST localhost:3000/api/hold/ada   # {"name":"ada","price":20,"seconds":60}
+curl localhost:3000/api/show               # {"free":2,"held":["ada"]}
+curl localhost:3000/api/hold/zed           # 404 {"message":"No hold for zed."}
+```
+
+Use `map()` rather than a plain `Map` here. `free` is a getter, which is kept until something it read changes, and changes to a plain `Map` go unseen.
+
+## Change it as it runs
+
+Leave the server up, and double the price in `quote()`:
+
+```ts
+return { name, price: this.price * 2, seconds: Math.ceil((until - Date.now()) / 1000) };
+```
+
+```bash
+curl localhost:3000/api/hold/ada           # {"name":"ada","price":40,"seconds":52}
+```
+
+The seat is still held, and its minute still running, at the new price. [Hot reload](/dev/hot-reload) says what else a save keeps.
+
+## Build and run
+
+```bash
+npx expressive dev build
+node dist/server/index.js   # port 3000, unless PORT or index.ts sets another
+```
+
+## Types
+
+`tsc` finds the routes through `include`, as nothing imports them:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["api", "models", "index.ts", "index.dev.ts", "server.ts"]
+}
+```
+
+The server runs without checking types, as Vite does. Run `tsc` yourself.
+
+## Where to next
+
+- [Routes](/dev/routes) - params, bodies, errors and streams
+- [Gates](/dev/gates) - decide who gets in, folder by folder
+- [Shared state](/dev/state) - live updates, databases, several servers
+- [Hot reload](/dev/hot-reload) - what a save does to a running server
+- [Deploying](/dev/deploying) - settings, hosts, and what is not included
