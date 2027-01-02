@@ -124,67 +124,6 @@ export class Shared extends Component {
 
 style(Shared, ($) => ({ _output: { color: $.soft } }));
 
-const POSTS: Record<string, [title: string, body: string]> = {
-  hello: ['Hello, world', 'The address filled in a field.'],
-  classes: ['Classes are fine', 'The same class, another address.']
-};
-
-export class Posts extends Component {
-  slug = 'hello';
-
-  render() {
-    const { is, slug } = this;
-    const [title, body] = POSTS[slug];
-
-    return (
-      <Stage>
-        <div _window>
-          <div _bar>
-            {Object.keys(POSTS).map((each) => (
-              <button
-                _path
-                _here={each == slug}
-                key={each}
-                type="button"
-                aria-pressed={each == slug}
-                onClick={() => (is.slug = each)}>
-                /blog/{each}
-              </button>
-            ))}
-          </div>
-          <div _page>
-            <strong>{title}</strong>
-            <span>{body}</span>
-          </div>
-        </div>
-      </Stage>
-    );
-  }
-}
-
-style(Posts, ($) => ({
-  _window: {
-    width: '100%',
-    maxWidth: 320,
-    background: $.paper,
-    edge: true,
-    borderRadius: 12
-  },
-  _bar: { row: 4, padding: 6, edge: 'Bottom' },
-  _path: {
-    padding: [6, 10],
-    fontFamily: $.mono,
-    fontSize: '0.75rem',
-    color: $.soft,
-    borderRadius: 7,
-    ':hover': { color: $.ink }
-  },
-  _here: { color: $.ink, background: $.fill },
-  _page: { display: 'grid', gap: 6, padding: [20, 20, 28] },
-  _strong: { fontSize: '1.125rem' },
-  _span: { color: $.soft }
-}));
-
 export class Plans extends Component {
   yearly = false;
 

@@ -249,7 +249,7 @@ are not currently built in.
 
 Routes are plain `@expressive/mvc` Components, so they render under any Expressive host adapter.
 
-Full guide and examples → **[expressive.dev/web/router](https://expressive.dev/web/router)**
+Full guide and examples → **[expressive.dev/url/getting-started](https://expressive.dev/url/getting-started)**
 
 ## License
 

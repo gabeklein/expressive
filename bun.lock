@@ -422,6 +422,7 @@
         "@expressive/mdx": "workspace:*",
         "@expressive/mvc": "workspace:*",
         "@expressive/ui": "^0.14.0",
+        "@expressive/url": "workspace:*",
         "@expressive/web": "workspace:*",
         "lz-string": "^1.5.0",
       },

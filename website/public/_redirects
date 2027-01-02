@@ -1,9 +1,13 @@
 /docs /mvc/introduction 301
 /docs/ /mvc/introduction 301
-/docs/guides/router /web/router 301
-/docs/guides/router/ /web/router 301
-/mvc/guides/router /web/router 301
-/mvc/guides/router/ /web/router 301
+/docs/guides/router /url/getting-started 301
+/docs/guides/router/ /url/getting-started 301
+/mvc/guides/router /url/getting-started 301
+/mvc/guides/router/ /url/getting-started 301
+/web/router /url/getting-started 301
+/web/router/ /url/getting-started 301
+/web/playground /url/playground 301
+/web/playground/ /url/playground 301
 /docs/migrating-from-hooks /react/migrating-from-hooks 301
 /docs/migrating-from-hooks/ /react/migrating-from-hooks 301
 /mvc/migrating-from-hooks /react/migrating-from-hooks 301

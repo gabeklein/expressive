@@ -2,7 +2,8 @@ import { Link } from '@expressive/web';
 import { Component } from '@expressive/mvc';
 
 import { Segments } from '../segments';
-import { Inbox, Notes, Ordered, Plans, Posts, Shared } from './live';
+import { Inbox, Notes, Ordered, Plans, Shared } from './live';
+import { Routed } from './routed';
 import { Section } from './section';
 import { Snippet } from './snippet';
 import data from './snippets/stack/data.ts?snippet';
@@ -37,11 +38,11 @@ const LAYERS: Record<string, Layer> = {
     to: '/web/server-calls'
   },
   Pages: {
-    title: 'A page is a class.',
-    about: 'The file is its address, and what changes in it is a field.',
+    title: 'The menu is the routes.',
+    about: 'Nest them as the address does, and the links are made for you.',
     source: page,
-    live: <Posts />,
-    to: '/web/pages'
+    live: <Routed />,
+    to: '/url'
   },
   Styles: {
     title: 'The look lives with the markup.',
