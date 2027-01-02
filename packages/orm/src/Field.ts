@@ -228,3 +228,10 @@ export function omits(field: Field) {
 export function underscore(str: string) {
   return str.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
 }
+
+/** Throw for a key given a value that isn't one of a table's columns - its write would be dropped. */
+export function known(type: { name: string; fields: Map<string, Field> }, data: Record<string, any>) {
+  for (const key of Object.keys(data))
+    if (!type.fields.has(key) && data[key] !== undefined)
+      throw new Error(`${type.name}.${key} isn't a column, so it can't be written.`);
+}

@@ -3,7 +3,7 @@ import { Context, Model } from '@expressive/mvc';
 import { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW, outside } from './Connection';
 import { daily, daylong } from './day';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
-import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
+import { columns, Field, Fixes, fixes, known, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Expression, type Moment } from './query/Value';
@@ -511,10 +511,12 @@ function evict(loaded: Map<unknown, Type>, key: unknown, entity: Type) {
   entity.set(null);
 }
 
-function known({ fields, name }: Type.Class, data: object) {
-  for (const [key, value] of Object.entries(data))
-    if (value !== undefined && !fields.has(key))
-      throw new Error(`${name}.${key} isn't a column, so it can't be written.`);
+/** Encode values given by a caller. A tick passes before it can throw, so `await Type.new(values)` has attached to hear it. */
+async function encode(type: Type.Class<any>, data: object, partial?: boolean) {
+  await null;
+  known(type, data);
+
+  return type["prepare"](data, partial);
 }
 
 function exists(entity: Type) {
@@ -880,10 +882,7 @@ abstract class Type extends Model {
       const { loaded } = type;
 
       try {
-        const row = await type.prepare(values as Type.Update<Type>);
-
-        known(type, values);
-
+        const row = await encode(type, values);
         const inserted = await type.connection.insert(type.ref, row, true);
 
         settle(entity, await decode(type, inserted));
@@ -913,13 +912,11 @@ abstract class Type extends Model {
    */
   static async update<T extends Type>(this: Type.Class<T>, where: Type.Filter<T>, data: Type.Update<T>): Promise<number>;
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Filter<T>, data: Type.Update<T>): Promise<void | number> {
-    known(this, data);
-
     if (isQuery(id))
       return updateWhere(this, id, data);
 
     const { connection, ref } = this;
-    const row = await this.prepare(data, true);
+    const row = await encode(this, data, true);
 
     register(this);
     await connection.update(ref, locate(this, id), row);
@@ -947,10 +944,7 @@ abstract class Type extends Model {
   static async insert<T extends Type>(this: Type.Class<T>, data: Type.Insert<T>, options?: Type.Conflict<T>){
     const { connection, fields, ref } = this;
     const given = data as Type.Update<T>;
-
-    known(this, given);
-
-    const input = await this.prepare(given);
+    const input = await encode(this, given);
     const set = options && options.conflict != "ignore" ? await this.prepare({}, true) : {};
 
     register(this);
@@ -1611,6 +1605,8 @@ function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verb
 
 function assigned(type: typeof Type, data: Type.Update<any>){
   const values: Record<string, unknown> = {};
+
+  known(type, data);
 
   for (const [key, field] of type.fields) {
     const given = (data as Record<string, unknown>)[key];
