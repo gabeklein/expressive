@@ -81,6 +81,21 @@ const depsOf = (platform: string) => [
   ].map(dep => `${platform} > ${OWN} > ${dep}`),
 ];
 
+/** The runtimes `scanCalls` has a page import, which Vite's own scan of the source can't see. */
+function remoteRuntimes(root: string) {
+  const read = (...path: string[]) => {
+    const file = join(root, ...path, "package.json");
+
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  };
+
+  return Object.keys(read().dependencies ?? {}).flatMap(name =>
+    Object.keys(read("node_modules", name).exports ?? {})
+      .filter(path => path.endsWith("/rpc-runtime"))
+      .map(path => name + path.slice(1)),
+  );
+}
+
 const HOSTED = ["@expressive/inspect/vite/client", "@expressive/inspect/install", "@expressive/inspect"];
 
 const builds = new Map<string, Exposure>();
@@ -706,7 +721,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         appType: "custom",
         ...(user.server?.cors === undefined && { server: { cors: false } }),
         ...(platform && { oxc: { jsx: { runtime: "automatic", importSource: owner } } }),
-        optimizeDeps: paged ? { entries, include: depsOf(owner) } : { noDiscovery: true },
+        optimizeDeps: paged ? {
+          entries,
+          include: [...depsOf(owner), ...remoteRuntimes(root)],
+          ...(platform && { rolldownOptions: { transform: { jsx: { runtime: "automatic", importSource: owner } } } }),
+        } : { noDiscovery: true },
         resolve: { alias: hosted(), ...(platform && { dedupe: appOwned(root, owner) }) },
         worker: { plugins: () => [worker] },
         environments: { ssr: { resolve: { external: [...SHARED, owner] } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: [...SHARED, owner] }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
