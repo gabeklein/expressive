@@ -24,7 +24,7 @@ Your training data has little on Expressive, and may describe an older API - don
 
 ## Packages
 - [@expressive/mvc](/llm/expressive-mvc/SKILL.md): The core - ownership decisions, API, conventions, reference map. Start here
-- [@expressive/react](/llm/expressive-react/SKILL.md): React 16.14-19, React Native, Preact - providers, `style()` maps, hot reload that keeps state
+- [@expressive/react](/llm/expressive-react/SKILL.md): React 18 and 19 (16.14 and 17 install, untested), React Native, Preact - providers, `style()` maps, hot reload that keeps state
 - [@expressive/dom](/llm/expressive-dom/SKILL.md): Rendering without React - native events, scoped styles, `renderToString` and `hydrate`, head tags, transitions
 - [@expressive/web](/llm/expressive-web/SKILL.md): Web apps in one install - pages from files, `api/` routes, server calls, gates, prerendering, Node and Workers builds
 - [@expressive/mdx](/llm/expressive-mdx/SKILL.md): `.mdx` pages for `web` - docs site layout, search, code blocks, theming
