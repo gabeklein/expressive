@@ -4094,7 +4094,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await status("export { missing as default } from '../../lib/gate';")).toBe(500);
 
       save("export async function open() {}");
-      const rewritten = saveOnWait(100, index, () => save(gate));
+      const rewritten = saveOnWait(100, index, () => writeFileSync(index, gate));
       expect(await list()).toBe(403);
       expect(rewritten).toHaveBeenCalled();
 

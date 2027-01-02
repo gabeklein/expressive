@@ -966,7 +966,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       const file = id.split("?")[0];
 
-      if (this.environment === vite?.environments.ssr && !file.includes("/node_modules/")) loaded.set(file, stampOf(file));
+      if (this.environment === vite?.environments.ssr && !/^\0|\/node_modules\//.test(file)) loaded.set(file, stampOf(file));
 
       const route = !options?.ssr && apiRoute(file);
       const place = !options?.ssr && privateOf(file);
