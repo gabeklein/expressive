@@ -14,6 +14,18 @@ export function midnight(text: string){
     return new Date(+found[1], +found[2] - 1, +found[3]);
 }
 
+/** Whether a string starts with a day the calendar doesn't have, such as `2027-02-30`, which `Date` may roll over. */
+export function misdated(text: string){
+  const [given] = DAY.exec(text) || [];
+
+  if (!given)
+    return false;
+
+  const date = new Date(given + "T00:00:00Z");
+
+  return isNaN(date.getTime()) || !date.toISOString().startsWith(given);
+}
+
 /** `value` as a calendar day if it is a Date. */
 export function daily(value: unknown){
   return value instanceof Date ? day(value) : value;

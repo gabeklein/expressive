@@ -268,6 +268,25 @@ describe("date", () => {
     expect(caught(() => field.set(true))).toBe("Got 'true' but value must be a Date or date string.");
   })
 
+  it.each([
+    "2027-13-01",
+    "2027-00-10",
+    "2027-02-00",
+    "2027-02-29",
+    "2027-02-30",
+    "2027-04-31T10:00",
+    "2027-02-30T10:00:00.000Z",
+    "2027-02-30T10:00:00+02:00"
+  ])("will throw on a day outside the calendar, %s", (given) => {
+    for (const datatype of ["date", "timestamp", "time"] as const)
+      expect(caught(() => column(() => date({ datatype })).set(given))).toBe(`Got '${given}' but value must be a Date or date string.`);
+  })
+
+  it("will take a leap day", () => {
+    expect(column(() => date({ datatype: "date" })).set("2028-02-29")).toBe("2028-02-29");
+    expect(column(() => date()).set("2028-02-29T23:30:00-05:00")).toEqual(new Date("2028-03-01T04:30:00Z"));
+  })
+
   it("will write a calendar day as its local date", () => {
     const field = column(() => date({ datatype: "date" }));
     const day = new Date(2026, 0, 2);
