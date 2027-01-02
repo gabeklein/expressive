@@ -36,6 +36,14 @@ interface Served {
   query?: { fields: Map<string, unknown>; connection: unknown };
 }
 
+/** What an entity's values are from, by `clock`. */
+interface Settled {
+  /** When the latest row applied was asked for. */
+  row: number;
+  /** By property saved, when its save was sent and when that settled. */
+  saved: Map<string, { sent: number, done: number }>;
+}
+
 const SERVED = new WeakMap<object, Served>();
 const NAMED = new Map<string, Map<string, Function>>();
 const PLACED = new Map<string, Function>();
@@ -46,10 +54,13 @@ const OPEN = new WeakMap<object, { ids: Set<unknown>, sent: Promise<void> }>();
 const ARRIVED = new WeakMap<object, Type[]>();
 const BESIDE = new WeakMap<object, Type[]>();
 const FAILED = new WeakMap<object, Map<string, unknown>>();
+const SETTLED = new WeakMap<object, Settled>();
 const MOST = 1000;
 
 let RAW: object | undefined;
 let written = 0;
+/** Counts requests sent and saves settled, to order the one by the other. */
+let clock = 0;
 
 function find(type: object): Served | undefined {
   for (let next: object | null = type; next; next = Object.getPrototypeOf(next)) {
@@ -489,21 +500,46 @@ async function fetched(type: Class, ids: Set<unknown>){
       OPEN.delete(type);
   }
 
+  const asked = ++clock;
   const rows: Values[] = await ask(type, { op: "select", where: [[key(type)[0], "IN", [...ids]]] });
 
   for (const row of rows)
-    settle(type, read(type, row));
+    settle(type, read(type, row), asked);
 }
 
-function apply<T extends Values>(entity: T, row: Values){
-  for (const name in row)
+/**
+ * Settle a row into `entity` - `asked` is when its request was sent, `values` what that saved.
+ *
+ * Answers may arrive in any order. A property saved is its latest save's, until a row asked for after that settled;
+ * any other is the latest asked-for row's.
+ */
+function apply<T extends Values>(entity: T, row: Values, asked: number, values: Values = {}){
+  const settled = SETTLED.get(entity) || { row: 0, saved: new Map() };
+  const { row: latest, saved } = settled;
+
+  SETTLED.set(entity, settled);
+
+  for (const name in row) {
+    const last = saved.get(name);
+    const own = values[name] !== undefined;
+    const newest = own ? last?.sent : Math.max(latest, last?.done || 0);
+
+    if (newest && asked < newest)
+      continue;
+
+    if (own)
+      saved.set(name, { sent: asked, done: ++clock });
+    else
+      settled.row = asked;
+
     if (JSON.stringify(raw(entity, name)) !== JSON.stringify(row[name]))
       (entity as Values)[name] = row[name];
+  }
 
   return entity;
 }
 
-function settle(type: Class, row: Values){
+function settle(type: Class, row: Values, asked = ++clock){
   const entities = loaded(type);
   const at = slot(type, row);
   const held = entities.get(at);
@@ -512,12 +548,13 @@ function settle(type: Class, row: Values){
     FAILED.delete(held);
     together(type, held);
 
-    return apply(held, row);
+    return apply(held, row, asked);
   }
 
   const entity: Type = (Model.new as Function).call(type, row);
 
   entities.set(at, entity);
+  SETTLED.set(entity, { row: asked, saved: new Map() });
   together(type, entity);
 
   return entity;
@@ -541,11 +578,12 @@ async function update(type: Class, id: unknown, values: Values){
   await schema(type);
 
   const data = sent(type, values);
+  const at = ++clock;
   const row = await ask(type, { op: "update", id: keyOf(type, id), data });
 
   written++;
 
-  return read(type, row || data);
+  return [read(type, row || data), at] as const;
 }
 
 async function write(type: Class, entity: Type, values: Values){
@@ -554,9 +592,9 @@ async function write(type: Class, entity: Type, values: Values){
   const stop = (entity as Model).set(event => void events.add(event));
 
   try {
-    const patch = await update(type, identify(entity), values);
+    const [patch, at] = await update(type, identify(entity), values);
 
-    await (Model.prototype.set as Function).call(apply(entity, patch));
+    await (Model.prototype.set as Function).call(apply(entity, patch, at, values));
 
     return Object.keys(patch).filter(key => (
       events.has(key) && (values[key] !== undefined || fields[key].update)
@@ -690,7 +728,10 @@ class Type extends Model {
   }
 
   static async load(this: Class, where?: Values, limit?: number, offset?: number){
-    return (await select(this, where, limit, offset)).map(row => settle(this, row));
+    const asked = ++clock;
+    const rows = await select(this, where, limit, offset);
+
+    return rows.map(row => settle(this, row, asked));
   }
 
   static async one(this: Class, where?: Values | false, expect?: boolean): Promise<any>{
@@ -716,11 +757,11 @@ class Type extends Model {
   static async update(this: Class, id: unknown, values: Values){
     await keyed(this, id, "update(filter, values)");
 
-    const patch = await update(this, id, values);
+    const [patch, asked] = await update(this, id, values);
     const entity = loaded(this).get(at(this, id));
 
     if (entity)
-      apply(entity, patch);
+      apply(entity, patch, asked, values);
   }
 
   static async delete(this: Class, id: unknown){
