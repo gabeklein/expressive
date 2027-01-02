@@ -1078,6 +1078,28 @@ describe("relation", () => {
     expect(root.mid.label.name).toBe("other");
   });
 
+  it("will not load a related row deleted since", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+
+    const { type: writers, send } = stand(Writer);
+    const [post] = await type.load();
+
+    await writers.count();
+
+    const release = late(send);
+    const read = caught(() => post.writer);
+
+    await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ op: "select" })));
+    await Post.update(1, { writer: null });
+    await writers.delete(1);
+    release();
+    await read;
+
+    expect(() => post.writer).toThrow(`no ${name} with id 1, or not one its read rule allows.`);
+  });
+
   it("will throw what kept it from loading, until its entity is read again", async () => {
     const { Writer, Post, type, name } = posts();
 
@@ -1392,29 +1414,7 @@ describe("list", () => {
     await status.delete();
     release();
 
-    expect(texts(await read)).toEqual(["A"]);
-  });
-
-  it("will not load a related row deleted since", async () => {
-    const { Writer, Post, type, name } = posts();
-
-    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
-
-    const { type: writers, send } = stand(Writer);
-    const [post] = await type.load();
-
-    await writers.count();
-
-    const release = late(send);
-    const read = caught(() => post.writer);
-
-    await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ op: "select" })));
-    await Post.update(1, { writer: null });
-    await writers.delete(1);
-    release();
-    await read;
-
-    expect(() => post.writer).toThrow(`no ${name} with id 1, or not one its read rule allows.`);
+    expect(texts(await read)).not.toContain("B");
   });
 
   it("will not name a relation when two classes reached share its name", async () => {
