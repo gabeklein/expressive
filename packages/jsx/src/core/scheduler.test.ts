@@ -333,29 +333,6 @@ it('will skip a batched scope claimed by an earlier update', async () => {
   expect(child.update).not.toHaveBeenCalled();
 });
 
-it('will run work after passive updates queued by then, and no others', async () => {
-  const order: string[] = [];
-  const first: Schedulable = { update: () => void order.push('first') };
-  const second: Schedulable = { update: () => void order.push('second') };
-  const dropped = target();
-
-  transition(() => [first, second, dropped].forEach(schedule));
-  afterFlush(() => order.push('after'));
-
-  await Promise.resolve();
-  expect(order).toEqual([]);
-
-  unschedule(dropped);
-  await vi.runAllTimersAsync();
-  expect(order).toEqual(['first', 'second', 'after']);
-
-  transition(() => schedule(second));
-  schedule(second);
-  afterFlush(() => order.push('urgent'));
-  await Promise.resolve();
-  expect(order.slice(3)).toEqual(['second', 'urgent']);
-});
-
 it('will run work after the next urgent flush, in order', async () => {
   const order: string[] = [];
   const scope: Schedulable = { update: () => void order.push('update') };

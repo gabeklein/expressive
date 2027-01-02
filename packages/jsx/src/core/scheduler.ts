@@ -46,28 +46,13 @@ function flushUrgent() {
   urgentQueued = false;
   flush(urgent);
 
-  for (const run of after.splice(0)) landed(run);
-}
-
-/** Run `run` once the passive updates now queued have landed or been dropped - at once where there are none. */
-function landed(run: () => void) {
-  let count = 1;
-  const done = () => {
-    if (!--count) run();
-  };
-
-  for (const scope of passive) {
-    count++;
-    (scope.holds ||= []).push(done);
-  }
-
-  done();
+  for (const run of after.splice(0)) run();
 }
 
 /**
- * Run `run` after the next urgent flush, scheduling one if none is due, and any passive updates queued by then.
+ * Run `run` after the next urgent flush, scheduling one if none is due.
  *
- * One that suspends is waited for. Those already deferred are not. dom uses it to restore a controlled input after an event.
+ * Passive and deferred updates may still be pending. dom uses it to restore a controlled input after an event.
  */
 function afterFlush(run: () => void) {
   after.push(run);

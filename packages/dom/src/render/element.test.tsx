@@ -505,9 +505,9 @@ describe('element', () => {
       }
     }
 
-    function mounted() {
+    function mounted(content?: Component.Node) {
       const filter = Filter.new();
-      const root = place(filter, attached());
+      const root = place(content || filter, attached());
       const input = root.querySelector('input')!;
       const { get, set } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!;
       const writes: string[] = [];
@@ -521,8 +521,8 @@ describe('element', () => {
         }
       });
 
-      const type = async (letter: string) => {
-        set!.call(input, letter + input.value);
+      const type = async (letter: string, at = 0) => {
+        set!.call(input, input.value.slice(0, at) + letter + input.value.slice(at));
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await flushMicrotasks();
       };
@@ -563,6 +563,97 @@ describe('element', () => {
 
       expect(shown()).toBe('xyzab');
       expect(writes).toEqual(['xyzab']);
+    });
+
+    it.each([
+      ['beside it', false],
+      ['its component reads', true]
+    ])('will restore refused text at once while a load %s is held', async (_, read) => {
+      const loading = mockPromise<void>();
+
+      class Search extends Model {
+        query = '';
+      }
+
+      const search = Search.new();
+
+      class Digits extends Component {
+        text = '';
+        search = search;
+
+        type = (event: { currentTarget: HTMLInputElement }) => {
+          const { value } = event.currentTarget;
+
+          if (/\D/.test(value)) return;
+          this.text = value;
+          void pending(() => void (search.query = value));
+        };
+
+        render() {
+          return <input value={this.text} onInput={this.type} title={read ? this.search.query : ''} />;
+        }
+      }
+
+      class Results extends Component {
+        search = search;
+
+        render() {
+          const { query } = this.search;
+          if (query && !loaded.has(loading)) throw loading;
+          return <p>{query}</p>;
+        }
+      }
+
+      const { input, shown, type } = mounted(<><Digits /><Results /></>);
+
+      for (const [letter, value] of [['1', '1'], ['a', '1'], ['2', '12'], ['b', '12']]) {
+        await type(letter, 9);
+        expect(input.value).toBe(value);
+        await flushTasks();
+        expect(input.value).toBe(value);
+        expect(shown()).toBe('');
+      }
+
+      loaded.add(loading);
+      loading.resolve();
+      await flushTasks();
+
+      expect(shown()).toBe('12');
+      expect(input.value).toBe('12');
+    });
+
+    it('will keep a letter typed after going back to the value shown', async () => {
+      const { filter, input, type } = mounted();
+
+      void pending(() => void (filter.ready = new Promise(() => {})));
+      await type('x');
+      await flushTasks();
+
+      input.value = 'ab';
+      await type('');
+      await flushTasks();
+      await type('y');
+      await flushTasks();
+
+      expect(input.value).toBe('yab');
+    });
+
+    it('will leave what was typed in a field given its value by another component', async () => {
+      const Field = (props: { value: string; onInput: Filter['type'] }) => <input {...props} />;
+
+      class Wrapped extends Filter {
+        render() {
+          return <><Field value={this.text} onInput={this.type} /><this.Results /></>;
+        }
+      }
+
+      const { input, shown, type, writes } = mounted(Wrapped.new());
+
+      await type('x');
+      expect(input.value).toBe('xab');
+      await flushTasks();
+      expect(shown()).toBe('xab');
+      expect(writes).toEqual([]);
     });
 
     it('will restore a write refused after one', async () => {

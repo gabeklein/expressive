@@ -10,7 +10,8 @@ const CONTENT = ['dangerouslySetInnerHTML', 'innerHTML', 'innerText', 'textConte
 const controlled = new WeakMap<Element, Fiber>();
 const attached = new WeakMap<Fiber, unknown>();
 const restoring = new WeakSet<Document | ShadowRoot>();
-const unsettled = new WeakSet<Fiber>();
+/** Fields left as typed until a deferred render writes their props. */
+const awaiting = new WeakSet<Fiber>();
 const mounting = new WeakMap<Fiber, boolean>();
 
 function mountElement(fiber: Fiber, value: VNode, parent: globalThis.Node, before: globalThis.Node | null) {
@@ -94,6 +95,8 @@ function patchProps(fiber: Fiber, value: VNode, previousClaim?: Claim) {
 function settleProps(fiber: Fiber, value: VNode, previous: Record<string, any>) {
   const next = value.props as Record<string, any>;
   const element = fiber.start as Element;
+
+  awaiting.delete(fiber);
 
   for (const key of CONTROLS) {
     const value = next[key];
@@ -190,13 +193,8 @@ function restoreTarget(event: Event) {
   const element = event.target as HTMLInputElement;
   const fiber = controlled.get(element);
 
-  if (!fiber || unsettled.has(fiber) || event.type != settles(fiber.props!, element)) return;
-
-  unsettled.add(fiber);
-  queueMicrotask(() => afterFlush(() => {
-    unsettled.delete(fiber);
-    restore(fiber);
-  }));
+  if (fiber && event.type == settles(fiber.props!, element))
+    queueMicrotask(() => afterFlush(() => restore(fiber)));
 }
 
 function settles(props: Record<string, any>, element: HTMLInputElement) {
@@ -207,14 +205,28 @@ function settles(props: Record<string, any>, element: HTMLInputElement) {
 
 function restore(fiber: Fiber) {
   const element = fiber.start as any;
+  const queued = authorsOf(fiber).map(({ scope }) => scope?.queued);
 
-  for (const key of CONTROLS) {
+  const stale = CONTROLS.filter((key) => {
     const value = fiber.props![key];
 
-    if (value == null || fiber.dead) continue;
-    if (key == 'value' ? String(element.value) !== String(value) : element[key] !== value)
-      element[key] = value;
+    return value != null && !fiber.dead && (key == 'value' ? String(element.value) !== String(value) : element[key] !== value);
+  });
+
+  if (!stale.length) {
+    if (!queued.some(Boolean)) awaiting.delete(fiber);
   }
+  else if (awaiting.has(fiber) || queued.includes('passive')) awaiting.add(fiber);
+  else for (const key of stale) element[key] = fiber.props![key];
+}
+
+/** The components an element's props come from - the one which wrote it, the one which wrote that, and so on. */
+function authorsOf(fiber: Fiber) {
+  const authors: Fiber[] = [];
+
+  for (let each = fiber.appearance?.author; each; each = (each as Fiber).appearance?.author) authors.push(each as Fiber);
+
+  return authors;
 }
 
 function settable(element: Element, key: string) {
