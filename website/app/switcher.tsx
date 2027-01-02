@@ -22,6 +22,11 @@ export class Switcher extends Component {
   open = false;
 
   toggle = ref<HTMLButtonElement>();
+  choose() {
+    this.toggle.current?.focus({ preventScroll: true });
+    this.open = false;
+  }
+
   root = ref<HTMLDivElement>((root) => {
     const outside = ({ target }: Event) => {
       if (!root.contains(target as Node)) this.open = false;
@@ -47,7 +52,7 @@ export class Switcher extends Component {
   });
 
   render() {
-    const { is, open, root, router, toggle } = this;
+    const { choose, is, open, root, router, toggle } = this;
     const here = within(router.path);
     const label = here?.label ?? WHOLE.label;
     const at = here?.to ?? trim(router.path);
@@ -67,7 +72,7 @@ export class Switcher extends Component {
           </span>
         </button>
         {open && (
-          <nav aria-label="Sections" onClick={() => (is.open = false)}>
+          <nav aria-label="Sections" onClick={choose}>
             {[WHOLE, ...SECTIONS].map(({ to, label, about }, i) => (
               <Link
                 _item
@@ -134,6 +139,9 @@ style(Switcher, ($) => ({
     gap: 2,
     position: 'absolute',
     inset: [6, 12, 'auto'],
+    maxHeight: 'calc(100dvh - 24px)',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
     fontSize: '0.875rem',
     padding: 6,
     background: $.raised,
