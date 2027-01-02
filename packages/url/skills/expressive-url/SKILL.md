@@ -243,7 +243,7 @@ router.query.set('page', '2');  // write - pushes a new history entry, like go
 router.query.delete('sort');    // delete - also navigates
 ```
 
-Writing, deleting, or clearing params pushes a new history entry through the same settlement path as `go`. URL-driven changes (navigation, popstate) reconcile the same map, so consumers reading `query.get('foo')` re-render only when that param changes.
+Writing, deleting, or clearing params pushes a new history entry through the same settlement path as `go` - one for all writes in a turn, none if the address ends as it was. No write replaces: for text being typed, call `router.go(url, true)` with the whole address, or Back steps through the letters. URL-driven changes (navigation, popstate) reconcile the same map, so consumers reading `query.get('foo')` re-render only when that param changes.
 
 Notes:
 - Keys and values are `string` - URL params carry no other type. Reading an absent key is `undefined`.

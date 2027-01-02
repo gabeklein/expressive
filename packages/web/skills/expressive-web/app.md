@@ -378,14 +378,14 @@ export default class Tools extends Component {
   }
 
   render() {
-    const { shown, name, add, route: { query } } = this;
+    const { shown, name, add, route } = this;
 
     return (
       <>
         <input
           aria-label="Filter"
-          value={query.get('q') ?? ''}
-          onInput={(e) => query.set('q', e.currentTarget.value)}
+          value={route.query.get('q') ?? ''}
+          onInput={(e) => route.go(`?q=${encodeURIComponent(e.currentTarget.value)}`, true)}
         />
         <ul>
           {shown.map((tool) => (
@@ -508,7 +508,8 @@ export const style = App.use(($) => ({
 
 **Pages**
 - `Frame` wraps the routes below, `Index` is the route's own page, `Default` an unknown path or a thrown `NotFound`. A param is a field: `id = 0` makes it a number.
-- `query` on a Route is the address: a write navigates and Back restores it. `this.go('/tool/3')` moves, `this.reset()` builds the page again.
+- `query` on a Route is the address: a write navigates and Back restores it. `this.go('/tool/3')` moves, `this.reset()` builds the page again. `go(to, true)` adds no step to history, as for each letter of the filter above.
+- `router = get(Router)`, from `@expressive/web`, is the whole app's address in any class a page renders: `path`, `url`, `query`, `go`.
 - `throw new Redirect('/sign-in')` (from `@expressive/web`) while rendering, in a page's `new()` or from a server call goes there instead. Read the session while rendering where signing out must move the page.
 - `<Link to="/tool/3">` is a link within the app.
 - Events are native: `onInput` for each key, `onChange` when done. `value` and `checked` follow state, `<select value>` included. Attributes are DOM property names: `className`, `htmlFor`, `autocomplete`.
@@ -520,7 +521,7 @@ export const style = App.use(($) => ({
 
 ## Check it
 
-`npm run build` finds type errors. Call the server with curl: `POST /api/loans/lend` with a JSON object of its parameters, `{ "id": 1, "borrower": "Bo" }`. Don't write a stand-in for a browser. With the dev server running, `expressive-inspect` reads and drives the live page.
+`npm run build` finds type errors. Call the server with curl: `POST /api/loans/lend` with a JSON object of its parameters, `{ "id": 1, "borrower": "Bo" }`. Don't write a stand-in for a browser. To run one class in Node, give it what it looks up: `new Context({ Router, Route, Workspace }).push(Filters).get(Filters)` - `Context` from `@expressive/mvc`, `Router` and `Route` from `@expressive/web` - then `filters.route.go('/?q=saw')`. With the dev server running, `expressive-inspect` reads and drives the live page.
 
 ## Beyond this page
 
