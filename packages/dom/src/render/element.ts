@@ -15,10 +15,11 @@ const awaiting = new WeakSet<Fiber>();
 /** An event's field, and the components with a render of it to come before any handler ran. */
 const noted = new WeakMap<Event, { fiber: Fiber; before: Fiber[] }>();
 const mounting = new WeakMap<Fiber, boolean>();
-const LATEST = Symbol.for('@expressive/url#latest');
 
-/** What url notes of the latest navigation - when it began, and a promise of it settled. */
-interface Navigation {
+/** What mvc notes of the latest `pending()` and url of the latest navigation - when it began, and a promise of it settled. */
+const NOTES = ['@expressive/mvc#pending', '@expressive/url#latest'].map(Symbol.for);
+
+interface Deferred {
   at: number;
   done: Promise<void>;
 }
@@ -223,26 +224,28 @@ function settles(props: Record<string, any>, element: HTMLInputElement) {
 /** Put a field back after an event, unless it waits on a render. */
 function restore(fiber: Fiber, event: Event, before: Fiber[]) {
   const authors = authorsOf(fiber);
-  const navigation: Navigation | undefined = (globalThis as any)[LATEST];
 
   if (!stale(fiber).length) {
     if (!authors.some(queued)) awaiting.delete(fiber);
   }
   else if (awaiting.has(fiber)) return;
-  else if (navigation && navigation.at >= event.timeStamp) {
+  else if (begun(event).length) {
     awaiting.add(fiber);
-    void land(fiber, navigation);
+    void land(fiber, event);
   }
   else if (authors.some((author) => passive(author) && !before.includes(author))) awaiting.add(fiber);
   else putBack(fiber);
 }
 
-/** Put a field back once the navigation its event began, or the last to overtake that, settled - one may apply its work later, so no render is queued yet. */
-async function land(fiber: Fiber, next: Navigation) {
-  for (let current; current !== next; next = (globalThis as any)[LATEST]) {
-    current = next;
-    await next.done;
-  }
+const begun = (event: Event) => NOTES
+  .map((key): Deferred | undefined => (globalThis as any)[key])
+  .filter((each) => !!each && each.at >= event.timeStamp) as Deferred[];
+
+/** Put a field back once the deferred work its event began, and any begun meanwhile, settled - a navigation may apply its own later, so no render is queued yet. */
+async function land(fiber: Fiber, event: Event) {
+  const settled = new Set<Deferred>();
+
+  for (let next; (next = begun(event).find((each) => !settled.has(each))); settled.add(next)) await next.done;
 
   afterFlush(() => {
     if (!authorsOf(fiber).some(queued) && awaiting.delete(fiber)) putBack(fiber);

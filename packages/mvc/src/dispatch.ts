@@ -19,6 +19,8 @@ interface Scheduled {
 
 const DISPATCH = new Map<Handler, Scheduled>();
 const CAUSE = new WeakMap<object, unknown>();
+/** The latest `pending(work)`, for dom to wait on: `at`, when it began, and `done`, its promise. */
+const LATEST = Symbol.for('@expressive/mvc#pending');
 
 /** Where errors caught in a flush go - `as` takes a report, `error` throws what is left uncaught. */
 const REPORT = {
@@ -207,6 +209,7 @@ function pending(work?: Handler): Promise<void> | (() => void) | undefined {
     record.done = resolve;
   });
 
+  Object.assign(globalThis, { [LATEST]: { at: performance.now(), done: promise } });
   current = parent ? [...parent, record] : [record];
 
   try {

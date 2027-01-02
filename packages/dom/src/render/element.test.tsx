@@ -542,6 +542,21 @@ describe('element', () => {
       expect(writes).toEqual([]);
     });
 
+    it('will leave it alone beside an mvc from before it noted a deferred write', async () => {
+      const { filter, input, type } = mounted();
+      const { type: write } = filter;
+
+      filter.type = (event) => {
+        write(event);
+        delete (globalThis as any)[Symbol.for('@expressive/mvc#pending')];
+      };
+
+      await flushTasks();
+      await type('x');
+      await flushTasks();
+      expect(input.value).toBe('xab');
+    });
+
     it('will keep letters typed while the render is held', async () => {
       const { filter, input, shown, type, writes } = mounted();
       const loading = mockPromise<void>();
@@ -656,34 +671,64 @@ describe('element', () => {
       expect(writes).toEqual([]);
     });
 
-    it('will put back refused text where a component around it has an unrelated render to come', async () => {
-      const loading = mockPromise<void>();
+    describe('where a component around the field has an unrelated render to come', () => {
+      async function around(urgent?: boolean) {
+        const loading = mockPromise<void>();
 
-      class Page extends Component {
-        text = 'ab';
-        other = '';
+        class Page extends Component {
+          text = 'ab';
+          other = '';
 
-        type = (event: { currentTarget: HTMLInputElement }) => {
-          const { value } = event.currentTarget;
-          if (!value.includes('!')) this.text = value;
+          type = (event: { currentTarget: HTMLInputElement }) => {
+            const { value } = event.currentTarget;
+            if (value.includes('!')) return;
+            if (urgent) this.text = value;
+            else void pending(() => void (this.text = value));
+          };
+
+          render() {
+            const { text, type, other } = this;
+            if (other && !loaded.has(loading)) throw loading;
+            return <Field value={text} onInput={type} />;
+          }
+        }
+
+        const Field = (props: { value: string; onInput: Page['type'] }) => <input {...props} />;
+
+        const page = Page.new();
+        const field = mounted(page);
+
+        void pending(() => void (page.other = 'x'));
+        for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+
+        const load = async () => {
+          loaded.add(loading);
+          loading.resolve();
+          await flushTasks();
         };
 
-        render() {
-          const { text, type, other } = this;
-          if (other && !loaded.has(loading)) throw loading;
-          return <Field value={text} onInput={type} />;
-        }
+        return { ...field, load };
       }
 
-      const Field = (props: { value: string; onInput: Page['type'] }) => <input {...props} />;
+      it('will put back refused text', async () => {
+        const { input, type } = await around(true);
 
-      const page = Page.new();
-      const { input, type } = mounted(page);
+        await type('!');
+        expect(input.value).toBe('ab');
+      });
 
-      void pending(() => void (page.other = 'x'));
-      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
-      await type('!');
-      expect(input.value).toBe('ab');
+      it('will leave text accepted into a deferred write', async () => {
+        const { input, load, type } = await around();
+
+        for (const [letter, value] of [['x', 'xab'], ['y', 'yxab'], ['!', '!yxab']]) {
+          await type(letter);
+          await flushTasks();
+          expect(input.value).toBe(value);
+        }
+
+        await load();
+        expect(input.value).toBe('yxab');
+      });
     });
 
     it('will leave a checkbox and a select as chosen until the write renders', async () => {
