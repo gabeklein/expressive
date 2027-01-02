@@ -37,6 +37,7 @@ function Result({
 style(Result, ($) => ({
   _div: {
     row: 12,
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     minHeight: 56,
     marginTop: 16,
@@ -48,7 +49,7 @@ style(Result, ($) => ({
     borderRadius: $.radius
   },
   _act: { display: 'flex', flexWrap: 'wrap', gap: 6 },
-  _output: { textAlign: 'end' }
+  _output: { marginInlineStart: 'auto', textAlign: 'end' }
 }));
 
 function Press({
@@ -73,6 +74,7 @@ style(Press, ($) => ({
     fontFamily: $.mono,
     fontSize: '13px',
     lineHeight: '20px',
+    whiteSpace: 'nowrap',
     background: $.paper,
     edge: true,
     borderRadius: 99,

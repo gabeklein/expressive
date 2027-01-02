@@ -54,10 +54,12 @@ export function Hero({
           <div _links>{links}</div>
           <div _commands>
             <Copy label={label} command={install} />
-            <Copy
-              label="Ask your agent"
-              command="npx skills add gabeklein/expressive"
-            />
+            {!brief && (
+              <Copy
+                label="Ask your agent"
+                command="npx skills add gabeklein/expressive"
+              />
+            )}
           </div>
           {note && <p _note>{note}</p>}
           <p _facts>{facts}</p>
@@ -124,7 +126,7 @@ style(Hero, ($) => ({
     flexWrap: 'wrap',
     justifyContent: 'center',
     gap: 12,
-    margin: [64, 0, 32],
+    margin: [24, 0, 32],
     $lg: { justifyContent: 'start', marginTop: 0 }
   },
   _commands: {
