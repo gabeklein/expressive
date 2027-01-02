@@ -55,12 +55,16 @@ const ARRIVED = new WeakMap<object, Type[]>();
 const BESIDE = new WeakMap<object, Type[]>();
 const FAILED = new WeakMap<object, Map<string, unknown>>();
 const SETTLED = new WeakMap<object, Settled>();
+/** When a row was last deleted, by `clock` - by table, or by class where its server names none. Kept while a read is open. */
+const DROPPED = new Map<unknown, Map<string, number>>();
 const MOST = 1000;
 
 let RAW: object | undefined;
 let written = 0;
 /** Counts requests sent and saves settled, to order the one by the other. */
 let clock = 0;
+/** Reads which make entities, still to be answered. */
+let reading = 0;
 
 function find(type: object): Served | undefined {
   for (let next: object | null = type; next; next = Object.getPrototypeOf(next)) {
@@ -500,11 +504,14 @@ async function fetched(type: Class, ids: Set<unknown>){
       OPEN.delete(type);
   }
 
-  const asked = ++clock;
-  const rows: Values[] = await ask(type, { op: "select", where: [[key(type)[0], "IN", [...ids]]] });
+  await reads(async () => {
+    const asked = ++clock;
+    const rows: Values[] = await ask(type, { op: "select", where: [[key(type)[0], "IN", [...ids]]] });
 
-  for (const row of rows)
-    settle(type, read(type, row), asked);
+    for (const row of rows)
+      if (!dropped(type, read(type, row), asked))
+        settle(type, row, asked);
+  });
 }
 
 /**
@@ -560,8 +567,35 @@ function settle(type: Class, row: Values, asked = ++clock){
   return entity;
 }
 
+/** What a class shares with every other standing in for the same table. */
+const table = (type: object) => served(type).schema!.at || type;
+
+/** Run a read which makes entities. With none left open, no answer can bring back a deleted row. */
+async function reads<T>(run: () => Promise<T>){
+  reading++;
+
+  try {
+    return await run();
+  }
+  finally {
+    if (!--reading)
+      DROPPED.clear();
+  }
+}
+
+/** Whether a row was deleted since it was asked for. */
+function dropped(type: Class, row: Values, asked: number){
+  return asked < (DROPPED.get(table(type))?.get(slot(type, row)) || 0);
+}
+
 function drop(type: Class, at: string){
   const { schema } = served(type);
+
+  if (reading) {
+    const gone = DROPPED.get(table(type)) || new Map<string, number>();
+
+    DROPPED.set(table(type), gone.set(at, ++clock));
+  }
 
   written++;
 
@@ -586,13 +620,27 @@ async function update(type: Class, id: unknown, values: Values){
   return [read(type, row || data), at] as const;
 }
 
+/** Throw for an entity already deleted, naming it as a server does - a composite key by its parts as JSON. */
+function exists(type: Class, entity: Type){
+  const id = identify(entity);
+
+  if (entity.get(null))
+    throw new Error(`${type.name} ${typeof id == "object" ? slot(type, id) : id} was deleted.`);
+}
+
 async function write(type: Class, entity: Type, values: Values){
   const { fields } = await schema(type);
+
+  exists(type, entity);
+
   const events = new Set<unknown>();
   const stop = (entity as Model).set(event => void events.add(event));
 
   try {
     const [patch, at] = await update(type, identify(entity), values);
+
+    if (entity.get(null))
+      return [];
 
     await (Model.prototype.set as Function).call(apply(entity, patch, at, values));
 
@@ -728,10 +776,18 @@ class Type extends Model {
   }
 
   static async load(this: Class, where?: Values, limit?: number, offset?: number){
-    const asked = ++clock;
-    const rows = await select(this, where, limit, offset);
+    return reads(async () => {
+      let asked: number;
+      let rows: Values[];
 
-    return rows.map(row => settle(this, row, asked));
+      do {
+        asked = ++clock;
+        rows = await select(this, where, limit, offset);
+      }
+      while (rows.some(row => dropped(this, row, asked)));
+
+      return rows.map(row => settle(this, row, asked));
+    });
   }
 
   static async one(this: Class, where?: Values | false, expect?: boolean): Promise<any>{
@@ -785,6 +841,7 @@ class Type extends Model {
     const type = self.constructor as Class;
 
     await schema(type);
+    exists(type, self);
     await ask(type, { op: "remove", id: keyOf(type, identify(self)) });
     drop(type, slot(type, self.columns));
   }
