@@ -533,14 +533,9 @@ describe('wait', () => {
 describe('races', () => {
   afterEach(() => void vi.useRealTimers());
 
-  function delay(ms: number, signal: AbortSignal) {
-    return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(resolve, ms);
-
-      signal.addEventListener('abort', () => {
-        clearTimeout(timer);
-        reject(signal.reason);
-      });
+  function aborted(signal: AbortSignal) {
+    return new Promise<void>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
     });
   }
 
@@ -613,7 +608,7 @@ describe('races', () => {
 
       protected async poll() {
         signal = this.then.signal;
-        await delay(100, signal).catch(lost);
+        await aborted(signal).catch(lost);
         this.later();
       }
 
@@ -934,7 +929,7 @@ describe('races', () => {
 
       protected async watch() {
         signal = this.then.signal;
-        await delay(100, signal);
+        await aborted(signal);
       }
 
       reply() {}

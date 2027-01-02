@@ -478,7 +478,12 @@ describe("settle", () => {
   /** `handle` in a session which closes as its function settles, and what `reply` does in it. */
   function session(below: () => unknown, sending: (args: HandleArgs) => Promise<unknown> = ({ next, settle }) => settle(next())) {
     const log: string[] = [];
-    const task = (name: string, ms = 1) => tick(ms).then(() => void log.push(`${name} in ${store.getStore()}`));
+    const held = new Map<string, () => void>();
+    const task = (name: string) => new Promise<void>(resolve => held.set(name, resolve)).then(() => void log.push(`${name} in ${store.getStore()}`));
+    const release = async (name: string) => {
+      await vi.waitFor(() => expect([...held.keys()]).toContain(name));
+      held.get(name)!();
+    };
 
     const app = compose({
       handle: args => store.run("session", () => sending(args)).finally(() => log.push("closed")) as Promise<void>,
@@ -492,15 +497,15 @@ describe("settle", () => {
       },
     });
 
-    return { app, log, task };
+    return { app, log, task, release };
   }
 
   it("will reply at once, and stay open for a call's background work", async () => {
-    const { app, log, task } = session(() => {
+    const { app, log, task, release } = session(() => {
       const { background, ctx } = Current.get();
 
       background(task("first").then(() => background(task("nested"))));
-      ctx.waitUntil(task("second", 5));
+      ctx.waitUntil(task("second"));
       background(Promise.reject(new Error("late")));
       return "ok";
     });
@@ -508,13 +513,18 @@ describe("settle", () => {
     const reply = await app(call("run", []));
 
     expect([await reply.json(), ...log]).toEqual(["ok"]);
+
+    await release("first");
+    await release("nested");
+    await vi.waitFor(() => expect(log).toEqual(["first in session", "nested in session"]));
+    await release("second");
     await vi.waitFor(() => expect(log).toEqual(["first in session", "nested in session", "second in session", "closed"]));
     expect(error.mock.calls).toEqual([["waitUntil:", new Error("late")]]);
   });
 
   it("will stay open for work after send, and hand the host all of it", async () => {
     const waitUntil = vi.fn();
-    const { app, log, task } = session(async () => {
+    const { app, log, task, release } = session(async () => {
       await Current.get().send(201);
       await task("after");
     });
@@ -522,6 +532,7 @@ describe("settle", () => {
     const reply = await app(page("/api/work"), { ctx: { waitUntil } });
 
     expect([reply.status, ...log]).toEqual([201]);
+    await release("after");
     await Promise.all(waitUntil.mock.calls.map(([work]) => work));
     expect(log).toEqual(["after in session", "closed"]);
   });
@@ -720,12 +731,13 @@ describe("settle", () => {
   });
 
   it("will keep handle's own waitUntil work inside", async () => {
-    const { app, log, task } = session(() => "ok", ({ ctx, next, settle }) => {
+    const { app, log, task, release } = session(() => "ok", ({ ctx, next, settle }) => {
       ctx.waitUntil(task("own"));
       return settle(next());
     });
 
     await (await app(page("/api/work"))).text();
+    await release("own");
     await vi.waitFor(() => expect(log).toEqual(["own in session", "closed"]));
   });
 });

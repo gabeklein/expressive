@@ -1,0 +1,67 @@
+---
+title: Hot Reload
+description: Save a file while the server runs, and its Models keep their state
+---
+
+
+Save a file, and it runs again with the files that import it. The Models they made keep their state, and run the new methods. The process, its port and its open connections stay as they are.
+
+With the ticket counter from [Getting Started](/dev/getting-started) running, hold a seat:
+
+```bash
+curl -X POST localhost:3000/api/hold/ada   # {"name":"ada","price":20,"seconds":60}
+```
+
+Now double the price in `quote()` and save:
+
+```ts
+return { name, price: this.price * 2, seconds: Math.ceil((until - Date.now()) / 1000) };
+```
+
+```bash
+curl localhost:3000/api/hold/ada           # {"name":"ada","price":40,"seconds":57}
+```
+
+The hold is still there, its clock still running, priced by the new method.
+
+## What starts over
+
+| Edit | Starts over | Stays |
+| --- | --- | --- |
+| A route or function | Variables in that file | Everything else |
+| A helper several files import | Variables in those files | Models, connections, rows |
+| A Model's method | Nothing | Its instances, with the new method |
+| A Model's field, or its `new()` | Its instances, and Models holding one | Everything else |
+| Something a field reads | The same as editing the field | Everything else |
+| A table's columns | The connection | Rows. A new column which can be empty or has a default is added |
+| A file with a syntax error | Nothing | Everything. Routes using the file fail until it is fixed |
+| A new route | Nothing | Everything. It answers at once |
+
+The terminal says what ran, and names anything that started over:
+
+```
+ran again models/show.ts with 5 importing it in 8ms
+ran again models/show.ts with 5 importing it in 6ms - started over: Show
+```
+
+A Model that starts over is destroyed first, so the cleanup its `new()` returned stops its timers. An open stream keeps following a Model that stays, across any number of edits.
+
+## Keep state in a Model
+
+- Make it with `X.new()` at the top of a file. A plain variable, array or `Map` there starts over with its file, and so does `new X()`.
+- Start a timer or a listener in the Model's `new()`, and return its cleanup. Three edits later there is one timer, not four. A bare `setInterval` at the top of a file goes on after an edit, unless you clear it in `import.meta.hot?.dispose`.
+- Put limits and prices that fields read in the same file, or read the value itself: `max = limits.max`. A field that holds an object from another file starts its Model over when that file runs again.
+- Import the Model where you use it. One kept in another class's `#private` field, or in a closure, can't be replaced there: if it starts over, that code goes on with the destroyed one.
+- A Model is known by the variable it is made for and what it is given. Rename the variable, or change the arguments of `X.new()`, and it starts over.
+- A class with `#private` members starts over when its file runs again.
+
+An in-memory database keeps its rows too. They are copied to the new connection, which starts empty, and says why, where a row no longer fits.
+
+If a state looks wrong, type `r` and enter in the terminal. The server starts again with all of it made anew, apart from files on disk. A change to `.env` or the Vite config does that by itself. An installed package needs it done by hand.
+
+## Differences from the built server
+
+- The reply to an unexpected error has its message in development. A built server says only `Internal error.`
+- `server.ts` runs only in the build, and so do WebSockets.
+- The development server also serves your source files, and a debugging endpoint. Keep it on localhost.
+- None of this page applies to the build: it runs each file once.

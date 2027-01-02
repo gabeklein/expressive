@@ -1,0 +1,215 @@
+---
+title: Deploying
+description: Settings, middleware, environment, hosts, and what is not included
+---
+
+## Settings
+
+An `index.ts` beside `api/` is optional. These are its settings:
+
+```ts
+// index.ts
+import { config } from "@expressive/dev";
+
+export default config({
+  port: 8080
+});
+```
+
+`port` is for development and the built server, where a `PORT` variable goes before it. `target` picks the [kind of build](#build), and `handle` sees every request.
+
+## Every request
+
+`handle` runs around routes, gates and files. Call `next()` for the reply, and return it. This one allows another site's pages to call the API:
+
+```ts
+// index.ts
+import { config } from "@expressive/dev";
+
+const origin = "https://app.example.com";
+
+export default config({
+  async handle({ request, next }) {
+    const preflight =
+      request.method == "OPTIONS" &&
+      request.headers.has("access-control-request-method");
+    const reply = preflight ? new Response(null, { status: 204 }) : await next();
+
+    if (request.headers.get("origin") == origin) {
+      reply.headers.set("access-control-allow-origin", origin);
+      reply.headers.set("access-control-allow-headers", "authorization, content-type");
+      reply.headers.set("access-control-allow-methods", "GET, POST, DELETE");
+      reply.headers.append("vary", "origin");
+    }
+
+    return reply;
+  }
+});
+```
+
+There is one `handle`, with no list of middleware to register. Call your own functions from it, in the order you want. `Current` is not available there: use the `request` it is given. For work that belongs to some routes, use a [gate](/dev/gates).
+
+A gate can do more than refuse. This counts requests per key, in one process:
+
+```ts
+// models/limit.ts
+import { Model } from "@expressive/mvc";
+import { TooManyRequests } from "@expressive/dev/server";
+
+export class Limit extends Model {
+  max = 100;
+  used = new Map<string, number>();
+
+  protected new() {
+    const timer = setInterval(() => this.used.clear(), 60_000);
+
+    return () => clearInterval(timer);
+  }
+
+  take(who: string) {
+    const used = (this.used.get(who) ?? 0) + 1;
+
+    if (used > this.max) throw new TooManyRequests("Try again in a minute.");
+
+    this.used.set(who, used);
+  }
+}
+
+export const limit = Limit.new();
+```
+
+```ts
+// api/index.ts
+import { Current } from "@expressive/dev/server";
+import { limit } from "../models/limit";
+
+export default () => {
+  limit.take(Current.get().request.headers.get("authorization") ?? "anyone");
+};
+```
+
+## Environment
+
+```ts
+import { env } from "@expressive/dev";
+
+env.DATABASE_URL;
+```
+
+`env` reads the process's variables, then `.env` files. `npx expressive env` writes their names to `env.d.ts` for TypeScript.
+
+## Build
+
+```bash
+npx expressive dev build
+```
+
+| `target` | `dist/server/index.js` is | Needs beside it |
+| --- | --- | --- |
+| `"node"`, the default | a program: `node dist/server/index.js` | `node_modules`, and `dist/client` for the files from `public/` |
+| `"fetch"` | a module whose default export has `fetch(request, env, ctx)` | nothing: dependencies are bundled |
+
+With the node target, `@expressive/dev` is needed at run time and brings Vite along. Keep it in `dependencies`.
+
+The fetch target takes files from a binding named `ASSETS`. Without one, they are 404s.
+
+### What the host passes
+
+A fetch host hands over databases and secrets as `env` with each request. Routes read it from `Current.get().env`, and `handle` gets it as an argument. Declare what you expect:
+
+```ts
+// index.ts
+import { config } from "@expressive/dev";
+
+declare module "@expressive/dev" {
+  interface Env {
+    CACHE: Map<string, string>;
+  }
+}
+
+export default config({ target: "fetch" });
+```
+
+In development nobody passes it, so an `index.dev.ts` stands in. The build never reads that file:
+
+```ts
+// index.dev.ts
+import settings from "./index";
+
+settings.env = () => ({ CACHE: new Map() });
+
+export default settings;
+```
+
+For a host that also calls a schedule or a queue handler, add it beside `fetch`:
+
+```ts
+// server.ts
+import app from "@expressive/dev/fetch";
+import { sweep } from "./lib/sweep";
+
+export default {
+  ...app,
+  scheduled: () => sweep()
+};
+```
+
+## Your own server
+
+A `server.ts` replaces the generated entry. Add one for WebSockets, or to put the app inside another server:
+
+```ts
+// server.ts
+import { createServer } from "node:http";
+import handler from "@expressive/dev/node";
+import { WebSocketServer } from "ws";
+import { show } from "./models/show";
+
+const server = createServer(handler).listen(Number(process.env.PORT) || 3000);
+const sockets = new WebSocketServer({ server, path: "/live" });
+
+sockets.on("connection", socket => {
+  const stop = show.get(({ free }) => {
+    socket.send(JSON.stringify({ free }));
+  });
+
+  socket.on("close", stop);
+});
+
+process.on("SIGTERM", () => {
+  server.close(() => process.exit());
+  sockets.clients.forEach(socket => socket.close());
+});
+```
+
+It shares the routes' Models, so a `POST` to a route reaches the sockets. No gate runs for a socket: check who is connecting yourself. The generated entry shuts down by itself when told to stop. In your own, that is yours, as above.
+
+`server.ts` runs only in the build, never under `expressive dev`.
+
+On Bun, `export default app` from `@expressive/dev/fetch` is enough:
+
+```ts
+// server.ts
+import app from "@expressive/dev/fetch";
+
+export default app;
+```
+
+```bash
+bun dist/server/index.js
+```
+
+## Not included
+
+| | What to do |
+| --- | --- |
+| OpenAPI | nothing generates it, and nothing describes routes at run time |
+| Validation | pass a check, or a schema library's parse, to `json()` |
+| Typed client | [calls](/web/server-calls) in `@expressive/web`. Routes have none |
+| Sign-in | mount an auth library's handler, and check its session in a gate |
+| WebSockets | `server.ts`, as above, in the build only |
+| Jobs and schedules | a timer in a Model, in one process. Nothing survives a restart |
+| CORS, rate limits, logging, security headers, compression | `handle`, a gate, or the proxy in front |
+| Paths outside `/api` | rewrite the URL in `handle`: `next(new Request(url, request))`. The folder's name is fixed |
+
+`@expressive/dev` is before 1.0: a release may rename or remove things, and the changelog says which.

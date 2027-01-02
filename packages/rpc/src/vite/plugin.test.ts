@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build as bundle, createBuilder, createServer, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type RunnableDevEnvironment, type ViteDevServer } from "vite";
 
+import { saveOnWait } from "../../test.setup";
 import { rpc, type Options } from "./plugin";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
@@ -1394,13 +1395,17 @@ describe("a gate from elsewhere", () => {
       server.watcher.emit("change", join(root, "api/index.ts"));
     };
 
-    save("export async function first() {}");
-    setTimeout(() => save(gate), 30);
-    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+    const index = join(root, "api/index.ts");
 
-    rmSync(join(root, "api/index.ts"));
-    setTimeout(() => save(gate), 30);
+    save("export async function first() {}");
+    const rewritten = saveOnWait(100, index, () => save(gate));
     expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+    expect(rewritten).toHaveBeenCalled();
+
+    rmSync(index);
+    const restored = saveOnWait(100, index, () => save(gate));
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+    expect(restored).toHaveBeenCalled();
 
     rmSync(join(root, "api/index.ts"));
     expect(await post("/todos", "list")).toMatchObject({ status: 200 });
