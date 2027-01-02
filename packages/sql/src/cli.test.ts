@@ -1,6 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { constants, runInThisContext } from 'node:vm';
 
 import { command } from '@expressive/cli';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,6 +31,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   rmSync(dir, { recursive: true });
   delete (globalThis as { entry?: unknown }).entry;
 });
@@ -54,6 +57,50 @@ async function database(ddl?: string){
 
   return file;
 }
+
+describe("entry", () => {
+  const files = (all: Record<string, string>) => {
+    for (const [name, text] of Object.entries(all)) {
+      mkdirSync(join(dir, name, ".."), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
+  };
+
+  const native = runInThisContext("url => import(url)", { importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER }) as (url: string) => Promise<unknown>;
+  const loads = (name: string) => entry(() => native(pathToFileURL(join(dir, name)).href));
+
+  it.each(["module", "commonjs"])("will import paths without an extension where the package type is %s", async type => {
+    files({
+      "package.json": JSON.stringify({ type }),
+      "db.ts": `import { open } from "./open"; import { ready } from "./lib"; if (ready as boolean) await open();`,
+      "open.ts": "export const open = () => (globalThis as any).open();",
+      "lib/index.ts": "export const ready: boolean = true;"
+    });
+    vi.stubGlobal("open", async () => SQLiteConnection.new([class Note extends Type { text = str(); }], await database()));
+
+    expect(await sql(["check", loads("db.ts")], out)).toBe(1);
+    expect(lines.join("\n")).toContain("create table note");
+  });
+
+  it("will name an import that is missing", async () => {
+    files({ "db.ts": `import "./gone";` });
+
+    expect(await sql(["check", loads("db.ts")], out)).toBe(1);
+    expect(lines.join("\n")).toMatch(/Could not import .*: Cannot find module .*gone/);
+  });
+
+  it("will not complete a path inside an installed package", async () => {
+    files({
+      "db.ts": `import "pkg";`,
+      "node_modules/pkg/package.json": `{ "type": "module", "exports": "./index.js" }`,
+      "node_modules/pkg/index.js": `import "./other";`,
+      "node_modules/pkg/other.js": ""
+    });
+
+    expect(await sql(["check", loads("db.ts")], out)).toBe(1);
+    expect(lines.join("\n")).toMatch(/Cannot find module .*other/);
+  });
+});
 
 describe("usage", () => {
   it.each([

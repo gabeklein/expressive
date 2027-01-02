@@ -1,4 +1,6 @@
-import { pathToFileURL } from 'node:url';
+import { existsSync } from 'node:fs';
+import * as modules from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { arg, cmd, flag } from '@expressive/cli';
 import { Model } from '@expressive/mvc';
@@ -7,9 +9,44 @@ import type { Connection } from './connection/Connection';
 
 const COLLECT = Symbol.for("@expressive/orm.collect");
 
+const TYPED = /^file:(?!.*\/node_modules\/).*\.tsx?$/;
+const TRIED = [".ts", ".tsx", ".js", ".mjs", "/index.ts", "/index.tsx", "/index.js"];
+
+function complete(path: string, from: string){
+  return path.startsWith(".") && !from.includes("/node_modules/")
+    ? TRIED.map(end => new URL(path + end, from).href).find(url => existsSync(fileURLToPath(url)))
+    : undefined;
+}
+
+/** Lets Node import what `expressive dev` can: a path without its extension, and ES modules under `"type": "commonjs"`. */
+function asBundled(){
+  return modules.registerHooks?.({
+    resolve(path, context, next){
+      const resolve = () => {
+        try {
+          return next(path, context);
+        }
+        catch (error) {
+          const found = complete(path, context.parentURL!);
+
+          if (found) return next(found, context);
+
+          throw error;
+        }
+      };
+
+      const found = resolve();
+
+      return TYPED.test(found.url) ? { ...found, format: "module-typescript" } : found;
+    }
+  });
+}
+
 async function collect(entry: string){
   const found = new Set<Connection>();
   const scope = globalThis as { [COLLECT]?: Set<Connection> };
+
+  const hooks = asBundled();
 
   scope[COLLECT] = found;
 
@@ -20,6 +57,7 @@ async function collect(entry: string){
     throw new Error(`Could not import ${entry}: ${(error as Error).message}`);
   }
   finally {
+    hooks?.deregister();
     delete scope[COLLECT];
   }
 
