@@ -26,10 +26,12 @@ interface LocationRouter extends Navigation {
   go(to: string): void;
 }
 
-const ACTIVE = new WeakMap<object, object>();
+const ACTIVE = new WeakMap<object, { settle(): void }>();
 const UNCOMMITTED = new WeakSet<object>();
 const LOCATING = new WeakSet<object>();
 const READY = new WeakSet<object>();
+/** The latest navigation, for dom to wait on: `at`, when it began, and `done`, resolved once it or the last to overtake it settled. */
+const LATEST = Symbol.for('@expressive/url#latest');
 
 /**
  * Headless router core: matching plus an in-memory `path` and history stack.
@@ -223,7 +225,17 @@ export async function navigate(
   commit?: () => void,
   push?: boolean
 ) {
-  const token = {};
+  const overtaken = ACTIVE.get(router);
+  let resolve!: () => void;
+  const done = new Promise<void>((done) => (resolve = done));
+  const token = {
+    settle() {
+      overtaken?.settle();
+      resolve();
+    }
+  };
+
+  Object.assign(globalThis, { [LATEST]: { at: performance.now(), done } });
   ACTIVE.set(router, token);
   router.navigating = true;
 
@@ -238,6 +250,7 @@ export async function navigate(
   } finally {
     if (ACTIVE.get(router) === token) {
       ACTIVE.delete(router);
+      token.settle();
       UNCOMMITTED.delete(router);
       if (!router.get(null)) router.navigating = false;
     }

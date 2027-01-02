@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Component, Model, pending, set } from '@expressive/mvc';
 
@@ -656,6 +656,121 @@ describe('element', () => {
       expect(writes).toEqual([]);
     });
 
+    describe('where a component around the field has an unrelated render to come', () => {
+      async function around({ urgent, ready }: { urgent?: boolean; ready?: boolean } = {}) {
+        const loading = mockPromise<void>();
+
+        if (ready) loaded.add(loading);
+
+        class Page extends Component {
+          text = 'ab';
+          other = '';
+
+          type = (event: { currentTarget: HTMLInputElement }) => {
+            const { value } = event.currentTarget;
+            if (value.includes('!')) return;
+            if (urgent) this.text = value;
+            else void pending(() => void (this.text = value));
+          };
+
+          render() {
+            const { text, type, other } = this;
+            if (other && !loaded.has(loading)) throw loading;
+            return <Field value={text} onInput={type} />;
+          }
+        }
+
+        const Field = (props: { value: string; onInput: Page['type'] }) => <input {...props} />;
+
+        const page = Page.new();
+        const field = mounted(page);
+
+        void pending(() => void (page.other = 'x'));
+        for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+
+        const load = async () => {
+          loaded.add(loading);
+          loading.resolve();
+          await flushTasks();
+        };
+
+        return { ...field, load };
+      }
+
+      it.fails('will put back refused text', async () => {
+        const { input, type } = await around({ urgent: true });
+
+        await type('!');
+        expect(input.value).toBe('ab');
+      });
+
+      it('will leave text accepted into a deferred write', async () => {
+        const { input, load, type } = await around();
+
+        for (const [letter, value] of [['x', 'xab'], ['y', 'yxab'], ['!', '!yxab']]) {
+          await type(letter);
+          await flushTasks();
+          expect(input.value).toBe(value);
+        }
+
+        await load();
+        expect(input.value).toBe('yxab');
+      });
+
+      it('will not write accepted text to the field again, which moves the caret', async () => {
+        const { input, type, writes } = await around({ ready: true });
+
+        await type('x');
+        await flushTasks();
+        expect(input.value).toBe('xab');
+        expect(writes).toEqual([]);
+      });
+    });
+
+    it('will leave a checkbox and a select as chosen until the write renders', async () => {
+      class Choice extends Component {
+        on = false;
+        pick = 'a';
+
+        render() {
+          const { on, pick } = this;
+
+          return (
+            <>
+              <input type="checkbox" checked={on} onChange={(event) => { const { checked } = event.currentTarget; void pending(() => void (this.on = checked)); }} />
+              <input type="checkbox" checked={on} onChange={() => {}} />
+              <select value={pick} onChange={(event) => { const { value } = event.currentTarget; void pending(() => void (this.pick = value)); }}>
+                <option value="a" />
+                <option value="b" />
+              </select>
+            </>
+          );
+        }
+      }
+
+      const choice = Choice.new();
+      const root = place(choice, attached());
+      const [box, refused] = root.querySelectorAll('input');
+      const select = root.querySelector('select')!;
+      const change = async (element: HTMLElement) => {
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+        await flushMicrotasks();
+      };
+
+      refused.checked = true;
+      await change(refused);
+      expect(refused.checked).toBe(false);
+
+      box.checked = true;
+      await change(box);
+      select.value = 'b';
+      await change(select);
+      expect([choice.on, box.checked, choice.pick, select.value]).toEqual([true, true, 'b', 'b']);
+
+      await flushTasks();
+      expect([box.checked, refused.checked, select.value]).toEqual([true, true, 'b']);
+    });
+
     it('will restore a write refused after one', async () => {
       const { filter, input, type } = mounted();
 
@@ -665,6 +780,90 @@ describe('element', () => {
       await type('!');
 
       expect(input.value).toBe('xab');
+    });
+  });
+
+  describe('with a navigation yet to apply its work', () => {
+    const LATEST = Symbol.for('@expressive/url#latest');
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+    afterEach(() => void delete (globalThis as any)[LATEST]);
+
+    function setup() {
+      let begin: () => { at: number; done: Promise<void> };
+
+      class Filter extends Component {
+        text = 'ab';
+
+        render() {
+          return <input value={this.text} onInput={() => void Object.assign(globalThis, { [LATEST]: begin() })} />;
+        }
+      }
+
+      const filter = Filter.new();
+      const input = place(filter, attached()).querySelector('input')!;
+
+      const navigate = (at?: number) => {
+        const done = mockPromise<void>();
+        begin = () => ({ at: at ?? performance.now(), done });
+        return done;
+      };
+
+      const type = async (letter: string) => {
+        input.value += letter;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await turn();
+      };
+
+      return { filter, input, navigate, type };
+    }
+
+    it('will leave the field as typed until it lands', async () => {
+      const { filter, input, navigate, type } = setup();
+      const done = navigate();
+
+      await type('c');
+      expect(input.value).toBe('abc');
+
+      filter.text = 'abc';
+      done.resolve();
+      await turn();
+      expect(input.value).toBe('abc');
+    });
+
+    it('will put the field back where it settles with another value', async () => {
+      const { input, navigate, type } = setup();
+      const done = navigate();
+
+      await type('c');
+      done.resolve();
+      await turn();
+      expect(input.value).toBe('ab');
+    });
+
+    it('will wait on one which overtook it', async () => {
+      const { input, navigate, type } = setup();
+      const first = navigate();
+
+      await type('c');
+      const second = navigate();
+      await type('d');
+      first.resolve();
+      await turn();
+      expect(input.value).toBe('abcd');
+
+      second.resolve();
+      await turn();
+      expect(input.value).toBe('ab');
+    });
+
+    it('will not wait on one begun before the event', async () => {
+      const { input, navigate, type } = setup();
+
+      navigate(performance.now());
+      await turn();
+      await type('c');
+      expect(input.value).toBe('ab');
     });
   });
 

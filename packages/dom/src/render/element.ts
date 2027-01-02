@@ -10,9 +10,22 @@ const CONTENT = ['dangerouslySetInnerHTML', 'innerHTML', 'innerText', 'textConte
 const controlled = new WeakMap<Element, Fiber>();
 const attached = new WeakMap<Fiber, unknown>();
 const restoring = new WeakSet<Document | ShadowRoot>();
-/** Fields left as typed until a deferred render writes their props. */
-const awaiting = new WeakSet<Fiber>();
+/** Fields left as typed until a deferred render writes their props, or the navigation their events began settles. */
+const awaiting = new WeakMap<Fiber, Wait>();
 const mounting = new WeakMap<Fiber, boolean>();
+const LATEST = Symbol.for('@expressive/url#latest');
+
+/** What url notes of the latest navigation - when it began, and a promise of it settled. */
+interface Navigation {
+  at: number;
+  done: Promise<void>;
+}
+
+/** Dropping `fiber` ends it - a navigation that never settles then holds on to no field. */
+interface Wait {
+  fiber?: Fiber;
+  done?: Promise<unknown>;
+}
 
 function mountElement(fiber: Fiber, value: VNode, parent: globalThis.Node, before: globalThis.Node | null) {
   const tag = value.type as string;
@@ -95,7 +108,7 @@ function settleProps(fiber: Fiber, value: VNode, previous: Record<string, any>) 
   const next = value.props as Record<string, any>;
   const element = fiber.start as Element;
 
-  awaiting.delete(fiber);
+  release(fiber);
 
   for (const key of CONTROLS) {
     const value = next[key];
@@ -193,7 +206,7 @@ function restoreTarget(event: Event) {
   const fiber = controlled.get(element);
 
   if (fiber && event.type == settles(fiber.props!, element))
-    queueMicrotask(() => afterFlush(() => restore(fiber)));
+    queueMicrotask(() => afterFlush(() => restore(fiber, begun(event))));
 }
 
 function settles(props: Record<string, any>, element: HTMLInputElement) {
@@ -202,30 +215,73 @@ function settles(props: Record<string, any>, element: HTMLInputElement) {
   return element.type == 'checkbox' || element.type == 'radio' || element.localName == 'select' ? 'change' : 'input';
 }
 
-function restore(fiber: Fiber) {
-  const element = fiber.start as any;
-  const queued = authorsOf(fiber).map(({ scope }) => scope?.queued);
+/** The navigation an event began. */
+function begun(event: Event): Navigation | undefined {
+  const latest = (globalThis as any)[LATEST];
 
-  const stale = CONTROLS.filter((key) => {
+  return latest?.at >= event.timeStamp ? latest : undefined;
+}
+
+/** Put a field back after an event, unless it waits on a render or `navigation`. */
+function restore(fiber: Fiber, navigation?: Navigation) {
+  const queued = queuedFor(fiber);
+
+  if (!stale(fiber).length) {
+    if (!queued.length) release(fiber);
+  }
+  else if (navigation) wait(fiber, navigation);
+  else if (queued.includes('passive')) awaiting.set(fiber, awaiting.get(fiber) || { fiber });
+  else if (!awaiting.has(fiber)) putBack(fiber);
+}
+
+/** Leave a field as typed until `navigation` and any it waits on already settle - one may apply its work later, so no render need be queued yet. */
+function wait(fiber: Fiber, navigation: Navigation) {
+  const done = Promise.all([awaiting.get(fiber)?.done, navigation.done]);
+  const next: Wait = { fiber, done };
+
+  release(fiber);
+  awaiting.set(fiber, next);
+
+  void done.then(() => afterFlush(() => {
+    const { fiber } = next;
+
+    if (!fiber || queuedFor(fiber).length) return;
+
+    release(fiber);
+    putBack(fiber);
+  }));
+}
+
+function release(fiber: Fiber) {
+  const last = awaiting.get(fiber);
+
+  if (last) last.fiber = undefined;
+  awaiting.delete(fiber);
+}
+
+function putBack(fiber: Fiber) {
+  for (const key of stale(fiber)) (fiber.start as any)[key] = fiber.props![key];
+}
+
+/** Props of a field it does not show. */
+function stale(fiber: Fiber) {
+  const element = fiber.start as any;
+
+  return CONTROLS.filter((key) => {
     const value = fiber.props![key];
 
     return value != null && !fiber.dead && (key == 'value' ? String(element.value) !== String(value) : element[key] !== value);
   });
-
-  if (!stale.length) {
-    if (!queued.some(Boolean)) awaiting.delete(fiber);
-  }
-  else if (awaiting.has(fiber) || queued.includes('passive')) awaiting.add(fiber);
-  else for (const key of stale) element[key] = fiber.props![key];
 }
 
-/** The components an element's props come from - the one which wrote it, the one which wrote that, and so on. */
-function authorsOf(fiber: Fiber) {
-  const authors: Fiber[] = [];
+/** How the components an element's props come from are queued to render, where they are - the one which wrote it, the one which wrote that, and so on. */
+function queuedFor(fiber: Fiber) {
+  const queued = [];
 
-  for (let each = fiber.appearance?.author; each; each = (each as Fiber).appearance?.author) authors.push(each as Fiber);
+  for (let each = fiber.appearance?.author as Fiber | undefined; each; each = each.appearance?.author as Fiber | undefined)
+    if (each.scope?.queued) queued.push(each.scope.queued);
 
-  return authors;
+  return queued;
 }
 
 function settable(element: Element, key: string) {
@@ -249,6 +305,7 @@ function detachRef(fiber: Fiber) {
 }
 
 function unmountElement(fiber: Fiber) {
+  release(fiber);
   detachRef(fiber);
   for (const [id, listener] of fiber.events || []) {
     const [name, capture] = id.split(':');

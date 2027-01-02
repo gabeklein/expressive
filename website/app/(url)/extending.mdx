@@ -97,11 +97,14 @@ class Animated extends BrowserRouter {
   protected async navigate(work: () => void) {
     if (!document.startViewTransition) return super.navigate(work);
 
-    await document.startViewTransition(() => super.navigate(work)).updateCallbackDone;
+    const view = document.startViewTransition(() => super.navigate(work));
+
+    view.ready.catch(() => {}); // rejects where the next navigation overtakes this one
+    await view.updateCallbackDone;
   }
 }
 ```
 
 With that in place of `BrowserRouter`, the browser fades between pages, and [holds the old one](/url/loading#while-a-page-loads) for as long as the next needs. The router still keeps the order: of two clicks, the later one wins.
 
-For now, don't tie a text field's `value` to `query` in an app with this router: typing can lose letters, and input methods such as Japanese break. Keep the text in the component's own state.
+On React, don't tie a text field's `value` to `query`, with this router or with `BrowserRouter`: typing can lose letters, and input methods such as Japanese break. Keep the text in React's `useState`, and call `route.go(url, true)` beside it.
