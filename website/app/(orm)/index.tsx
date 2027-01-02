@@ -32,7 +32,7 @@ export default class Orm extends Vertical {
         }
         about="Declare columns as fields, then query, relate and watch rows as live objects. There is no schema file and no code to generate. SQLite to start with, Postgres when you need it."
         glow="oklch(0.6 0.12 185)"
-        install="npm install @expressive/sql @expressive/mvc"
+        install="npm install @expressive/sql"
         demo={
           <>
             <Snippet of={user} />

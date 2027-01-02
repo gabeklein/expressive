@@ -4,21 +4,17 @@ import { Link } from '@expressive/web';
 
 import { Ways } from '../landing';
 import { Background } from './background';
-import { Batteries } from './batteries';
 import { Begin } from './begin';
-import { Aside, Comparison } from './comparison';
 import { Complicated } from './complicated';
+import { Context } from './context';
 import { Counter } from './counter';
 import { Footer } from './footer';
 import { Hero, Start } from './hero';
 import { Product } from './product';
 import { Proof } from './proof';
-import expressive from './snippets/app/expressive.tsx?snippet';
-import hono from './snippets/app/hono.tsx?snippet';
-import next from './snippets/app/next.tsx?snippet';
-import narrow from './snippets/app/counter-narrow.tsx?snippet';
-import wide from './snippets/app/counter.tsx?snippet';
+import { Stack } from './stack';
 import { Vibe } from './vibe';
+import { Viewed } from './viewed';
 
 const TITLE = 'Expressive - The full stack, made of classes';
 const ORIGIN = 'https://expressive.dev';
@@ -28,10 +24,11 @@ const CARD = `${ORIGIN}/brand/og.png`;
 const INSTALL = 'npm install @expressive/web @expressive/mvc';
 const START = '/web/getting-started';
 
+/** What a feature brings along - its packages, their hooks, and how it looks. */
 const TOOLS = [
-  'react-router @tanstack/react-query zustand react-hook-form zod @hookform/resolvers swr immer',
-  'next hono express drizzle-orm drizzle-kit prisma @trpc/server @trpc/client superjson dotenv',
-  'tailwindcss styled-components clsx class-variance-authority @radix-ui/react-dialog react-email next-mdx-remote xstate react-error-boundary'
+  'react-router @tanstack/react-query zustand zod @hookform/resolvers drizzle-orm @trpc/server superjson dotenv next-mdx-remote hono prisma class-variance-authority react-email xstate @radix-ui/react-dialog react-error-boundary clsx',
+  'useState useQuery useEffect useForm useMemo useMutation useCallback useStore useContext useOptimistic useRef useActionState useSearchParams useFieldArray useTransition useSWR useReducer useSyncExternalStore',
+  'flex items-center justify-between rounded-lg px-4 py-2 text-sm font-medium shadow-sm hover:bg-gray-50 dark:bg-zinc-900 focus-visible:ring-2 md:grid-cols-2 truncate disabled:opacity-50 data-[state=open]:animate-in sm:max-w-md transition-colors'
 ];
 
 const SCHEMA = {
@@ -101,11 +98,11 @@ export default function Home() {
             `v${__VERSIONS__['@expressive/web']}`,
             'MIT'
           ].join(' · ')}>
-          <Counter wide={wide} narrow={narrow} />
+          <Counter />
         </Hero>
         <Complicated wrap title="Full-stack has gotten complicated" of={TOOLS}>
-          Every feature brings a library, and every library its own idea of
-          state, loading and errors. Much of the work is getting them to agree.
+          Every feature brings another library, more hooks and a longer row of
+          class names. Much of the work is getting them to agree.
         </Complicated>
         <Product
           kicker="What Expressive is"
@@ -113,29 +110,20 @@ export default function Home() {
             <>
               One kind of class,
               <br />
-              from table to screen.
+              front to back.
             </>
           }>
           A page is a class. So is a database row, a route and a job.
           They hold state, find each other and clean up in the same way, so what
           you learn for one works for all of them.
         </Product>
-        <Comparison
-          kicker="For a whole app"
-          title="The same app."
-          ending="Fewer moving parts."
-          about="Notes in a SQLite database: list them, add one, check it off. Every version runs, and shows all of its code but setup files. None has a login."
-          of={{ Notes: expressive, 'Next.js': next, 'Hono + Query': hono }}>
-          <Aside>
-            One class, Note, is the table, the server's rules and the row on
-            screen. Checking it off saves it and updates that row alone. There
-            is no endpoint, query key or cache to look after.
-          </Aside>
-        </Comparison>
-        <Batteries />
-        <Proof />
+        <Stack />
+        <Viewed />
+        <Context />
         <Vibe />
+        <Proof />
         <Ways
+          shaded
           title="Start where you need it."
           of={[
             {

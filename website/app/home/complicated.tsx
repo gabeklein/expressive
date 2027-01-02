@@ -4,6 +4,12 @@ import { fade } from '../style';
 import { Reveal } from './reveal';
 import { style } from './style';
 
+/** In pixels a second. */
+const SPEEDS = [30, 27, 33];
+
+/** About how wide a row is, by its letters and the space around each name. */
+const lengthOf = (row: string) => row.length * 8.4 + row.split(' ').length * 34;
+
 /** Everything a kind of app asks for, going by. */
 export function Complicated({
   title,
@@ -32,7 +38,7 @@ export function Complicated({
             <div
               _track
               style={{
-                animationDuration: `${34 + i * 6}s`,
+                animationDuration: `${lengthOf(row) / SPEEDS[i % SPEEDS.length]}s`,
                 animationDirection: i % 2 ? 'reverse' : 'normal'
               }}>
               {`${row} ${row}`.split(' ').map((name, i) => (
@@ -113,6 +119,7 @@ style(Complicated, ($) => {
       margin: [0, 'auto'],
       padding: [0, 24, 48],
       textAlign: 'center',
+      _lead: { textWrap: 'balance' },
       $md: { paddingBottom: 80 }
     }
   };

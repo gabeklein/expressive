@@ -13,7 +13,6 @@ export default class Dom extends Vertical {
     'getting-started',
     'styling',
     'themes',
-    'styling-in-react',
     'coming-from-react',
     'email',
     'playground'

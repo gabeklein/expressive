@@ -20,6 +20,8 @@ interface Props {
   title: Component.Node;
   about: string;
   install: string;
+  /** Where to start, if not on a page of its own. */
+  start?: string;
   /** What its opening glows in, in place of the site's violet. */
   glow?: string;
   /** Has a playground. */
@@ -37,13 +39,13 @@ export function Landing({
   title,
   about,
   install,
+  start = `/${name.toLowerCase()}/getting-started`,
   glow = '#7864f7',
   playground,
   demo,
   children
 }: Props) {
   const heading = `Expressive ${name} - ${kicker}`;
-  const at = `/${name.toLowerCase()}`;
   const version = __VERSIONS__[of];
   const released = version != '0.0.0' && `v${version}`;
 
@@ -63,9 +65,9 @@ export function Landing({
           install={install}
           links={
             <Start
-              start={`${at}/getting-started`}
+              start={start}
               docs=""
-              examples={playground ? `${at}/playground` : ''}
+              examples={playground ? `/${name.toLowerCase()}/playground` : ''}
             />
           }
           facts={[of, released, 'MIT'].filter(Boolean).join(' · ')}>
@@ -73,7 +75,7 @@ export function Landing({
         </Hero>
         {children}
       </main>
-      <Footer name={`Expressive ${name}`} docs={`${at}/getting-started`} />
+      <Footer name={`Expressive ${name}`} docs={start} />
     </div>
   );
 }

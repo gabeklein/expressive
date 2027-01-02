@@ -50,3 +50,24 @@ a:not(article *) {
     transform: translateY(-4px);
   }
 }
+
+/* With no edge between two sections, one gap is enough on a phone. */
+@media (max-width: 767px) {
+  section[data-plain] + section[data-plain] > div {
+    padding-top: 16px;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+/* Safari zooms in on a field of smaller text. */
+@media (pointer: coarse) {
+  :is(input, select, textarea):not([type='range'], [type='checkbox']) {
+    font-size: 16px !important;
+  }
+}
