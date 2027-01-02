@@ -67,3 +67,16 @@ if (import.meta.env.MODE !== "production") {
   globalThis.__EXPRESSIVE_INSPECT__ = inspect;
 }
 ```
+
+A build also shortens class names, and `Composer` is then not to be found. Keep them for that mode, which in Vite 8 is:
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+
+export default defineConfig(({ mode }) => ({
+  build: { rolldownOptions: { output: { keepNames: mode !== "production" } } }
+}));
+```
+
+Then `vite build --mode e2e` has both, and a plain `vite build` has neither.
