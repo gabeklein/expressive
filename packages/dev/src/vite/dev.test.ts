@@ -7,7 +7,8 @@ import { expect, it, vi } from "vitest";
 
 type Closing = { name: string; closeServer?(event: { reason: string }): void } | false;
 
-const server = vi.hoisted(() => ({ listen: vi.fn(async () => {}), printUrls: vi.fn(), bindCLIShortcuts: vi.fn(), close: vi.fn(async () => {}) }));
+const server = vi.hoisted(() => ({ listen: vi.fn(async () => {}), printUrls: vi.fn(), bindCLIShortcuts: vi.fn(), close: vi.fn(async () => {}), config: { cacheDir: "/app/.vite" } }));
+const offerGuides = vi.hoisted(() => vi.fn(async (_root: string, _cacheDir: string) => {}));
 const closing = vi.hoisted(() => ({ auto: true }));
 const createServer = vi.hoisted(() =>
   vi.fn(async (config: { mode?: string; plugins: Closing[] }) => {
@@ -27,6 +28,7 @@ vi.mock("@expressive/env", () => ({ register: registered }));
 const command = vi.hoisted(() => vi.fn((_dotenv: boolean) => [{ name: "expressive", api: { config: async () => ({ port: 4000 }) } }, { name: "hot" }]));
 
 vi.mock("./plugin", () => ({ command }));
+vi.mock("./guides", () => ({ offerGuides }));
 
 import { Web } from "@expressive/web/web";
 import { runDev } from "./dev";
@@ -38,6 +40,25 @@ it("will listen on the configured port", async () => {
   expect(server.listen).toHaveBeenCalledWith(4000);
   expect(server.printUrls).toHaveBeenCalled();
   expect(server.bindCLIShortcuts).toHaveBeenCalledWith({ print: true });
+});
+
+it("will offer the guides for agents once it listens, before Vite reads the keyboard", async () => {
+  let answer!: () => void;
+
+  server.bindCLIShortcuts.mockClear();
+  server.listen.mockClear();
+  offerGuides.mockClear();
+  offerGuides.mockImplementationOnce(() => new Promise(resolve => (answer = resolve)));
+
+  const running = runDev("/app");
+
+  await vi.waitFor(() => expect(offerGuides).toHaveBeenLastCalledWith("/app", "/app/.vite"));
+  expect(server.listen).toHaveBeenCalledBefore(offerGuides);
+  expect(server.bindCLIShortcuts).not.toHaveBeenCalled();
+
+  answer();
+  await running;
+  expect(server.bindCLIShortcuts).toHaveBeenCalledOnce();
 });
 
 it("will listen on a given port over the configured one", async () => {
