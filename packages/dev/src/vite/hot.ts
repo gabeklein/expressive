@@ -325,13 +325,15 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const { state } of run.rest.values()) retire(state);
   };
 
-  /** When Vite last had a module's code out of date, as an edit to it or to what it imports does - where `code` is what it has now. */
+  /** When Vite last had a module's code out of date, as an edit to it or to what it imports does - where `code` is what it has now. None where Vite doesn't say, so that no old run is kept. */
   const versionOf = (id: string, code?: string) => {
     const node = environment.moduleGraph.getModuleById(id);
     const text = (code: string) => code.slice(0, code.lastIndexOf("//# sourceMappingURL="));
 
+    if (typeof node?.lastInvalidationTimestamp != "number") return;
+
     // The map names the URL a file was asked for by.
-    if (node && (code === undefined || (node.transformResult && text(node.transformResult.code) === text(code)))) return `${node.lastInvalidationTimestamp} ${node.lastHMRTimestamp}`;
+    if (code === undefined || (node.transformResult && text(node.transformResult.code) === text(code))) return `${node.lastInvalidationTimestamp} ${node.lastHMRTimestamp}`;
   };
 
   /** The version each module last ran. */

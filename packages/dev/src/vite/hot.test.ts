@@ -78,6 +78,7 @@ async function app(files: Record<string, string>, installed = false, root = real
 
   return {
     hot,
+    graph: server.environments.ssr.moduleGraph,
     root,
     logs,
     load: (file: string) => hot.import(join(root, file)),
@@ -625,14 +626,24 @@ describe("Models", () => {
     const GET = `export const get = () => import([".", "data"].join("/"));`;
 
     it.each([
-      ["it", "data.ts", `export const word = "new"; seen.runs++;`],
-      ["what it imports", "word.ts", `export const word = "new";`],
-    ])("will run it again where %s is edited while it loads", async (_, file, text) => {
-      const { load, emit, logs, write } = await app({
+      ["it is", "data.ts", `export const word = "new"; seen.runs++;`, true],
+      ["what it imports is", "word.ts", `export const word = "new";`, true],
+      ["it is, by a Vite which doesn't say when,", "data.ts", `export const word = "new"; seen.runs++;`, false],
+    ])("will run it again where %s edited while it loads", async (_, file, text, dated) => {
+      const { graph, load, emit, logs, write } = await app({
         "data.ts": `export { word } from "./word"; seen.runs = (seen.runs || 0) + 1; if (seen.runs == 1) await new Promise(resolve => (seen.go = resolve));`,
         "word.ts": `export const word = "old";`,
         "get.ts": GET,
       });
+      const nodeOf = graph.getModuleById.bind(graph);
+
+      if (!dated)
+        graph.getModuleById = id => {
+          const node = nodeOf(id);
+
+          return node && Object.create(node, { lastInvalidationTimestamp: { value: undefined } });
+        };
+
       const { get } = await load("get.ts");
       const first = load("data.ts");
 
