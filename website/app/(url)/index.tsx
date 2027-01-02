@@ -9,7 +9,7 @@ import { Vertical } from '../vertical';
 
 export default class Url extends Vertical {
   site = 'Expressive URL';
-  pages = ['getting-started', 'playground'];
+  pages = ['getting-started', 'menus', 'loading', 'testing', 'playground'];
 
   Index() {
     return (
@@ -40,7 +40,7 @@ export default class Url extends Vertical {
           shaded
           title="Your markup, its links."
           about="NavLinks is a class. Replace how it draws a page, a group or a list, and it still decides what belongs there and what is active."
-          to="/url/getting-started#links"
+          to="/url/menus"
           more="About links">
           <Snippet of={menu} />
         </Feature>
@@ -56,7 +56,7 @@ export default class Url extends Vertical {
           shaded
           title="No blank page between."
           about="The page you are on stays until the next one is ready, and a slow answer to an earlier click is dropped."
-          to="/url/getting-started#while-a-page-loads"
+          to="/url/loading#while-a-page-loads"
           more="About loading">
           <Running of="router/transitions" />
         </Feature>
@@ -66,7 +66,17 @@ export default class Url extends Vertical {
             {
               to: '/url/getting-started',
               label: 'Getting started',
-              about: 'Routes, params, links and guards'
+              about: 'Declare routes, and read where you are'
+            },
+            {
+              to: '/url/menus',
+              label: 'Links and menus',
+              about: 'The menu made from your routes, in your markup'
+            },
+            {
+              to: '/url/loading',
+              label: 'Guards and loading',
+              about: 'Who may enter, and what shows meanwhile'
             },
             {
               to: '/url/playground',

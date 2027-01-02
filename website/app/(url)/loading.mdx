@@ -1,0 +1,84 @@
+---
+title: Guards and Loading
+description: Who may enter a route, and what shows while it is on its way
+---
+
+## Guards
+
+```tsx
+<Route to="admin" redirect={this.guard} as={Admin} />
+```
+
+`guard` is a method on the component declaring the routes, and may be async. It returns:
+
+| Result | Then |
+| --- | --- |
+| a path | Go there |
+| nothing, or `""` | Show the page |
+| `null` | Show the nearest `none` route, as if the page didn't exist |
+
+It runs on entry and when the route's own params change. To decide inside a page, throw:
+
+```tsx
+class Account extends Component {
+  session = get(Session);
+
+  protected new() {
+    if (!this.session.user) throw new Redirect("/login");
+  }
+
+  render() {
+    return <p>account</p>;
+  }
+}
+```
+
+A guard in the browser is a convenience. The server still has to refuse the data.
+
+## While a page loads
+
+`as` takes a `React.lazy` page. Moving between pages, the old one stays until the new one is ready. On a first visit `fallback` shows. `navigating` is true meanwhile:
+
+```tsx
+const Status = () => <progress hidden={!BrowserRouter.get().navigating} />;
+```
+
+Put it beside the routes, inside `BrowserRouter`. In the component that renders the routes, it would redraw them early.
+
+A failed import is an error, for `catch` on a Route subclass or a boundary above.
+
+## Load data in the page
+
+```tsx
+class ProjectPage extends Component {
+  route = get(Route);
+  project = set<{ name: string }>();
+  fallback = <p>loading project</p>;
+  current?: string;
+
+  protected new() {
+    this.load(this.route.match!.id);
+
+    this.get(({ route }) => {
+      if (route.match) this.load(route.match.id);
+    });
+  }
+
+  async load(id: string) {
+    if (id === this.current) return;
+    this.current = id;
+
+    const project = await fetchProject(id);
+
+    if (id === this.current) this.project = project;
+  }
+
+  render() {
+    return <p>{this.project.name}</p>;
+  }
+}
+```
+
+`fallback` shows until the first project arrives. For the next id the current project stays until its replacement does, and a late answer for an id already left is dropped.
+
+<Playground of="router/transitions" />

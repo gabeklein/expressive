@@ -1,0 +1,26 @@
+---
+title: Testing
+description: The router in memory, for tests and React Native
+---
+
+`Router` keeps its place in memory, for tests and React Native:
+
+```tsx
+const router = Router.new({ path: "/missions/moonraker" });
+
+render(
+  <Component for={router}>
+    <AppRoutes />
+  </Component>
+);
+```
+
+`BrowserRouter` is the same with the address bar attached. On React Native, buttons call `go`; `Link` renders an `<a>`.
+
+`router.go("/missions")` moves it, and `router.path` says where it is:
+
+```tsx
+await act(() => router.go("/missions"));
+
+expect(router.path).toBe("/missions");
+```
