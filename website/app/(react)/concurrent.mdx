@@ -29,11 +29,9 @@ pending(() => {
 });
 ```
 
-The updates these writes cause are not urgent. If the new page suspends, the current screen stays instead of giving way to a fallback. Under React each reader updates inside `startTransition`; `@expressive/dom` has its own equivalent.
+If the new page suspends, the current screen stays instead of giving way to a fallback. Each reader updates inside `startTransition`. React's own `startTransition` around the write does **not** do this: the write only queues an update, and by the time the update runs, the transition is over.
 
-React's own `startTransition` around the write does **not** do this. The write only queues an update, and by the time the update runs, the transition is over.
-
-`pending()` returns a promise that resolves once every reader has taken the update, which under React means it is on screen:
+`pending()` returns a promise that resolves once every reader has taken the update, which means it is on screen:
 
 ```ts
 this.busy = true;
@@ -45,13 +43,11 @@ pending(() => {
 });
 ```
 
-Without a renderer it resolves once every subscriber has run, which makes it the way to wait for a change that passes through several instances. `await state.set()` waits for one instance only.
-
-- **The callback is synchronous.** Writes after an `await` are outside it, and need their own `pending()`.
 - **It covers Expressive updates only.** A `useState` setter called inside keeps its own priority, and can still show a fallback.
 - **Urgent wins.** When an urgent write reaches a component that is already waiting on a deferred one, both show at once.
   The same happens when the urgent write is to a field that only the deferred screen reads.
-- **It does not reject.** An error in the callback is thrown where you called it. An error in a reader goes to `catch` handlers with kind `effect`.
+
+The rest of its contract is in [API: Utilities](/mvc/api/utilities#pendingwork).
 
 ### Where to read the busy flag
 
@@ -79,8 +75,3 @@ Unit tests cannot show this, so it was run in Chrome with `react-dom` 19.3 on 20
 | --- | --- | --- |
 | as published | 5 | 0 |
 | with the check removed | 5 | 5 |
-
-## React Compiler
-
-The compiler rewrites function components, and it does not know that `Player.get()` subscribes. It caches the call, and the component stops updating, without an error. `Component` classes are not compiled and are not affected. See [Getting started](/mvc/getting-started#react-compiler) for the workaround.
-

@@ -9,8 +9,6 @@
     "context",
     "async",
     "forms-and-refs",
-    "concurrent",
-    "server",
     "testing",
     "bundle-size",
     "packaging"

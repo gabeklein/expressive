@@ -452,7 +452,7 @@ class Counter extends Model {
 
 MobX is the closest relative: both track what is read, and both let you assign to fields.
 
-- **No `observer()`.** A MobX component that reads an observable without it does not update, and MobX's own docs call forgetting it the most common mistake. In Expressive, `render()` and `.get()` do the tracking. The [React Compiler](/mvc/getting-started#react-compiler) can still break `.get()`, just as quietly.
+- **No `observer()`.** A MobX component that reads an observable without it does not update, and MobX's own docs call forgetting it the most common mistake. In Expressive, `render()` and `.get()` do the tracking. The [React Compiler](/react/getting-started#react-compiler) can still break `.get()`, just as quietly.
 - **No `makeAutoObservable()`.** Extending `Model` does it, and methods come bound.
 - **Arrays and objects.** MobX tracks changes inside them, so `items.push()` updates. Expressive tracks the field, so assign a new array, or declare the list with `has()`.
 - **Context, lifecycle and Suspense** are part of Expressive. MobX leaves them to React and to you.

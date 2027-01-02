@@ -7,7 +7,7 @@ description: Put a class in the React app you have
 npm install @expressive/mvc @expressive/react
 ```
 
-React 18 and 19 are supported; 16.14 and 17 install, but the tests don't cover them. Import the adapter once, where your app starts:
+Import the adapter once, where your app starts:
 
 ```tsx
 // main.tsx
@@ -129,12 +129,55 @@ export class Clock extends Component {
 }
 ```
 
-## Check your setup
+## Versions
 
-- **React Compiler**: with it on, a function component that calls `.get()` stops updating, without an error. Begin each with `"use no memo"`. Classes need nothing.
-- **Vite**: add `expressive()` from `@expressive/react/vite` beside React's plugin, and an edited class keeps its values on the page.
-- **Next.js**: import `@expressive/react` in each client file which uses a class, in place of once.
-- **Preact 10**: import `@expressive/react/compat` instead.
+React **18 or 19**. 16.14 and 17 install too, but the tests don't cover them. React and `@expressive/mvc` are peer dependencies, which the app installs; `@expressive/jsx`, the shared JSX layer, comes with the adapter.
+
+Preact 10 works through `@expressive/react/compat`, imported in place of `@expressive/react`, without `pending()` transitions and `style()`. Preact 11 is outside the supported range.
+
+In Next.js, or any setup with server components, import the adapter in each client file instead of once - see [Server rendering](/react/server).
+
+## React Compiler
+
+The React Compiler and `Model.get()` do not work together yet. The compiler rewrites function components, takes `Player.get()` for an ordinary call and caches it, and the component **stops updating, with no error or warning**. It is off unless you turned it on.
+
+With it on, opt out each function component that calls `.get()`:
+
+```tsx
+function Title() {
+  "use no memo";
+  const { track } = Player.get();
+
+  return <h2>{track}</h2>;
+}
+```
+
+or set the compiler to `compilationMode: 'annotation'`, so that it compiles only what asks for it. `Component` classes are not compiled, and need nothing.
+
+## Hot reload
+
+With Vite, add the adapter's plugin beside React's:
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import expressive from "@expressive/react/vite";
+
+export default defineConfig({ plugins: [react(), expressive()] });
+```
+
+Editing a method, getter, `render()` or subcomponent then updates the instances on the page, and they keep their values. Changing a field reloads the page. Changing `new()` does neither: instances already on the page do not run it again, so reload to see it.
+
+Declare the class as `class X`. A `const X = class` keeps its old code after an edit, without saying so.
+
+## React Native
+
+The same two packages work under React Native and Expo, and Metro needs no extra configuration. Every release is installed into a new Expo app first, and checked to resolve for iOS and Android and to compile to Hermes bytecode. Three things differ:
+
+- `jest-expo` needs `@expressive` allowed in `transformIgnorePatterns` - see [Module format](/mvc/guides/packaging#module-format).
+- `BrowserRouter` reads `window.location`, which React Native does not have. Use `Router`, which keeps its path and history in memory.
+- `Link` and `NavLinks` render `<a>` and `<ul>`. Call `Router` from your own `Pressable` instead.
 
 ## Where to next
 

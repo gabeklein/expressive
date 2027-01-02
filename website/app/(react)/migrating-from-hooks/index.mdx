@@ -19,7 +19,7 @@ A "feature" is a unit of behavior - a form, a wizard, a search page, a shopping 
 
 If the state is headless, testable without rendering, or useful as a domain model, extract it into a `Model` class. If the state is intrinsic to display logic - a shell, local router, tab panel, menu, editor surface, media player, form input, or toast host - put it directly on a `Component`.
 
-Start with the next feature you were going to change anyway. Routing and tests stay as they are. The one build setting to check is the React Compiler: with it on, a function component that calls `.get()` needs `'use no memo'`, or it [stops updating](/react/getting-started#check-your-setup).
+Start with the next feature you were going to change anyway. Routing and tests stay as they are. The one build setting to check is the React Compiler: with it on, a function component that calls `.get()` needs `'use no memo'`, or it [stops updating](/react/getting-started#react-compiler).
 
 ## Find a good first target
 
