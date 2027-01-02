@@ -147,17 +147,19 @@ export function expressive(Type?: Model.Type<Platform>): [Plugin<Host>, ...Plugi
   const platform = Type?.new();
   const end = () => void platform?.set(null);
 
-  return [altered(yielding(host(true, platform), end), { closeServer: end }), ...added(platform).map(option => each(option, plugin => yielding(plugin)))];
+  const [plugin, read] = host(true, platform);
+
+  return [altered(yielding(plugin, end), { closeServer: end }), yielding(read), ...added(platform).map(option => each(option, plugin => yielding(plugin)))];
 }
 
 /** The host and `platform`'s plugins, as `expressive dev` and its `build` run them. */
 export function command(dotenv: boolean, kept?: Kept, platform?: Platform): [Plugin<Host>, ...PluginOption[]] {
-  const plugin: Plugin<Host> = Object.assign(host(dotenv, platform, kept, () => [plugin, ...added(platform)]), { [COMMAND]: true });
+  const [plugin, read]: [Plugin<Host>, Plugin] = host(dotenv, platform, kept, () => [plugin, ...added(platform)]);
 
-  return [plugin, ...added(platform)];
+  return [Object.assign(plugin, { [COMMAND]: true }), read, ...added(platform)];
 }
 
-function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => PluginOption[]): Plugin<Host> {
+function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => PluginOption[]): [Plugin<Host>, Plugin] {
   const owner = platform?.name ?? OWN;
   let root = process.cwd();
   let project: Project;
@@ -507,7 +509,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   /**
    * Record what the client module `from` imports from plain `api/` modules and `_` modules - the only calls served - failing on a name that isn't a call.
    *
-   * A plugin's page isn't JavaScript yet where it is transformed: in dev `resolveId` opens each module it imports whole, a build reads it once compiled.
+   * A plugin's page isn't JavaScript yet where it is transformed: in dev `resolveId` opens each module it imports whole as `compiled` resolves them, a build reads it once compiled.
    */
   const opens = async (context: Rollup.PluginContext, code: string, from: string, into?: Imported) => {
     const api = existsSync(apiDir) && !inApi(from);
@@ -549,26 +551,41 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     }
   };
 
-  const dropped = (from: string) => {
-    reading.delete(from);
+  const former = (from: string) => `\0${from}`;
+
+  const cleared = (from: string) => {
     for (const taken of imports.values()) taken.delete(from);
   };
 
-  /** Read what the client module `from` imports - what its last read found is served until then, and only the newest read counts. */
-  const reread = async (from: string, read: (into: Imported) => Promise<void>) => {
+  const dropped = (from: string) => {
+    reading.delete(from);
+    cleared(from);
+    cleared(former(from));
+  };
+
+  /** Begin to read what the client module `from` imports, into what this returns - what its last read found is served until `finish`. */
+  const begin = (from: string) => {
     const fresh: Imported = new Map();
 
+    for (const [file, taken] of imports) if (taken.has(from)) record(file, former(from), taken.get(from)!);
+
+    cleared(from);
     reading.set(from, fresh);
 
-    try {
-      await read(fresh);
-    } finally {
-      if (reading.get(from) === fresh) {
-        dropped(from);
-        for (const [file, names] of fresh) imports.get(file)!.set(from, names);
-      }
-    }
+    return fresh;
   };
+
+  /** Serve what a read found instead of what the last did, unless a newer read began or the module is gone. */
+  const finish = (from: string, fresh: Imported) => {
+    if (reading.get(from) !== fresh) return;
+
+    reading.delete(from);
+    cleared(former(from));
+    for (const [file, names] of fresh) record(file, from, names);
+  };
+
+  /** Each plugin page's read, by the context its transforms share. */
+  const reads = new WeakMap<object, Imported>();
 
   const opened = (file: string) => {
     const names = new Set<string>();
@@ -888,6 +905,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       if (!importer || (!api && !project.appDir)) return;
 
+      const into: Imported | undefined = options.custom?.[READ];
+      const compiling = !build && !options.ssr && types.has(extname(importer.split("?")[0])) && (into || importer.includes("?"));
       const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
       const place = resolved && privateOf(resolved.id.split("?")[0]);
       const written = /^\.\.?\//.test(id) && privacy?.written(join(dirname(importer.split("?")[0]), id));
@@ -902,7 +921,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         if (!build && normalizePath(from) === normalizePath(htmlId)) return resolved;
         if (!reaches(place.owner, keyOf(from)) && !normalizePath(from).startsWith(normalizePath(generatedDir) + "/"))
           this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` module is private to ${relative(root, place.owner).split(sep).join("/")}/ and below; move what both need to api/.`);
-        if (!build && !options.ssr && place.module && types.has(extname(from))) record(keyOf(file), from, "*");
+        if (compiling && place.module) record(keyOf(file), from, "*", into);
         if (!options.ssr && !place.module && !typeOnly(from, id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - it is server code but no \`_\` module; the client imports only a \`_\` module's calls, Error classes and types.`);
 
         return resolved;
@@ -919,7 +938,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         if (!kind) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - not a module api/ serves; import a module's calls, or move what both need outside api/.`);
         if (inApi(importer)) return resolved;
 
-        if (!build && kind === "call" && types.has(extname(importer.split("?")[0]))) for (const [to, taken] of await traced(this, apiRoute(file)!, "*")) record(to.file, importer.split("?")[0], taken);
+        if (compiling && kind === "call") for (const [to, taken] of await traced(this, apiRoute(file)!, "*")) record(to.file, importer.split("?")[0], taken, into);
         if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - ${SERVER_ONLY}`);
 
         return resolved;
@@ -1036,11 +1055,18 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         return;
       }
 
-      const read = async (into?: Imported) => {
-        if (!types.has(extname(path))) await opens(this, code, path, into);
-      };
+      const fresh = id === path ? begin(path) : undefined;
 
-      await (id === path ? reread(path, read) : read());
+      if (types.has(extname(path))) {
+        if (fresh) reads.set(this, fresh);
+        return;
+      }
+
+      try {
+        await opens(this, code, path, fresh);
+      } finally {
+        if (fresh) finish(path, fresh);
+      }
     },
 
     async moduleParsed({ id, code }) {
@@ -1574,8 +1600,29 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       },
     } };
 
-  return self;
+  /** Reads what a plugin's page imports once it is compiled - `resolveId` records it. */
+  const compiled: Plugin = {
+    name: "expressive:compiled",
+    apply: "serve",
+    enforce: "post",
+    async transform(code, id, options) {
+      if (options?.ssr || !types.has(extname(id))) return;
+
+      const fresh = reads.get(this)!;
+
+      try {
+        await Promise.all([...importsOf(`${id}.js`, code).keys()].map(spec => this.resolve(spec, id, { custom: { [READ]: fresh } })));
+      } finally {
+        finish(id, fresh);
+      }
+    },
+  };
+
+  return [self, compiled];
 }
+
+/** The `custom` resolve option holding the read an import is for. */
+const READ = "expressive:read";
 
 const SERVER_ONLY = "a (name) route serves HTTP on the server, so the client imports nothing from it; import calls from a plain module.";
 

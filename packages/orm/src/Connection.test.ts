@@ -1624,7 +1624,9 @@ describe("session", () => {
     }
 
     let forgotten!: Promise<unknown>;
+    let release!: () => void;
 
+    const released = new Promise<void>(resolve => (release = resolve));
     const ok = respond(async later => {
       later(Promise.reject(new Error("failed task")));
       later(wait(5).then(async () => {
@@ -1632,8 +1634,7 @@ describe("session", () => {
         log.push("log");
         later(wait(5).then(() => User.insert({ name: "nested" })).then(() => log.push("nested")));
       }));
-      forgotten = wait(40).then(() => User.insert({ name: "forgotten" }));
-      forgotten.catch(() => {});
+      forgotten = released.then(() => User.insert({ name: "forgotten" }));
       await wait(1);
       return "ok";
     });
@@ -1643,6 +1644,8 @@ describe("session", () => {
     await ok.ended;
 
     expect(log).toEqual(["response", "log", "nested", "end"]);
+
+    release();
     await expect(forgotten).rejects.toThrow("This session has ended");
     expect((await User.query()).map(row => row.name).sort()).toEqual(["log", "nested"]);
 

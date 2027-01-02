@@ -242,7 +242,7 @@ jobs:
     uses: ./.github/workflows/native.yml
 
   verify:
-    needs: [changes, test, e2e]
+    needs: [changes, test, e2e, dist-smoke]
     if: ${{ always() && needs.changes.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
