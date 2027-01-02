@@ -15,5 +15,7 @@ class Greeting extends Component {
 const App = () => (
   <Session>
     <Greeting />
+    {/* The rest of the app goes here.
+        Anything inside finds this Session. */}
   </Session>
 );
