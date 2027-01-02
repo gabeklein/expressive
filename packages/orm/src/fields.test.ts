@@ -280,7 +280,11 @@ describe("date", () => {
     " 2027-02-30",
     "2027-2-30",
     "2027/02/30",
-    "2027/2/30 10:00"
+    "2027/2/30 10:00",
+    "2027-02-300",
+    "2027-02-3012:00",
+    "2027-01-001",
+    "2027-13"
   ])("will throw on a day outside the calendar, %s", (given) => {
     for (const datatype of ["date", "timestamp", "time"] as const)
       expect(caught(() => column(() => date({ datatype })).set(given))).toBe(`Got '${given}' but value must be a Date or date string.`);
@@ -291,16 +295,23 @@ describe("date", () => {
     expect(column(() => date()).set(given)).toEqual(new Date(given));
   })
 
+  it.each([["2027-02", "2027-02-01"], ["2027", "2027-01-01"]])("will take %s as its first day", (given, first) => {
+    expect(column(() => date({ datatype: "date" })).set(given)).toBe(first);
+  })
+
   it("will keep a day in the first century", () => {
     const field = column(() => date({ datatype: "date" }));
 
-    for (const given of ["0000-02-29", "0050-01-02", "0099-12-31"]) {
+    for (const given of ["0000-02-29", "0049-12-01", "0050-01-02", "0099-12-31"]) {
       const read = field.get(given) as Date;
 
       expect(field.set(given)).toBe(given);
       expect([read.getFullYear(), read.getHours(), read.getMinutes()]).toEqual([+given.slice(0, 4), 0, 0]);
       expect(field.set(read)).toBe(given);
     }
+
+    expect(field.set("0050-1-2")).toBe("0050-01-02");
+    expect(field.set("0050/01/02")).toBe("0050-01-02");
   })
 
   it("will take a leap day", () => {
