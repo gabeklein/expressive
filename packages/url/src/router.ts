@@ -206,12 +206,12 @@ export class Router extends Component {
   /** Resolve a (possibly relative) url against a Route's anchor. */
   resolve(route: Route, url: string): string {
     if (isExternal(url) || url.startsWith('/')) return url;
-    if (url.startsWith('#')) {
-      const anchor = this.anchor(route);
+    const anchor = this.anchor(route);
+    if (/^[?#]/.test(url)) {
       const path = anchor.length > 1 ? anchor.slice(0, -1) : anchor;
-      return normalize(withQuery(path, this.query, url));
+      return normalize(url[0] === '?' ? path + url : withQuery(path, this.query, url));
     }
-    const resolved = toUrl(url, this.anchor(route));
+    const resolved = toUrl(url, anchor);
     return resolved.pathname + resolved.search + resolved.hash;
   }
 }

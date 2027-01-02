@@ -156,6 +156,8 @@ describe('Link', () => {
     ['will resolve relative `to` against nearest Route', '/posts/foo', '/posts/:id', './edit', '/posts/foo/edit'],
     ['will preserve query and fragment in a relative `to`', '/posts/foo', '/posts/:id', './edit?tab=history#form', '/posts/foo/edit?tab=history#form'],
     ['will resolve a fragment against the Route, keeping query', '/posts/foo?view=full#intro', '/posts/:id', '#details', '/posts/foo?view=full#details'],
+    ['will resolve a query against the Route, replacing the one there', '/posts/foo?view=full#intro', '/posts/:id', '?tab=history', '/posts/foo?tab=history'],
+    ['will resolve a query against the root Route', '/?view=full', '/', '?tab=history', '/?tab=history'],
     ['will resolve a fragment against the root Route', '/?view=full', '/', '#details', '/?view=full#details'],
     ['will resolve a parent `to` against nearest Route', '/posts/foo', '/posts/:id', '../bar', '/posts/bar'],
     ['will collapse dot segments in a relative `to`', '/posts/foo', '/posts/:id', './a/../b/./c', '/posts/foo/b/c']
