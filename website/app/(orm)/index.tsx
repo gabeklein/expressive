@@ -1,4 +1,6 @@
 import { Snippet } from '../home/snippet';
+import access from '../home/snippets/orm/access.ts?snippet';
+import lists from '../home/snippets/orm/lists.ts?snippet';
 import relations from '../home/snippets/orm/relations.ts?snippet';
 import rows from '../home/snippets/orm/rows.ts?snippet';
 import user from '../home/snippets/orm/user.ts?snippet';
@@ -10,11 +12,15 @@ export default class Orm extends Vertical {
   site = 'Expressive ORM';
   pages = [
     'getting-started',
+    'fields',
     'relations',
+    'filters',
+    'writes',
     'queries',
     'pages',
     'schema',
-    'databases'
+    'databases',
+    'servers'
   ];
 
   Index() {
@@ -55,6 +61,22 @@ export default class Orm extends Vertical {
           more="About relations">
           <Snippet of={relations} />
         </Feature>
+        <Feature
+          shaded
+          title="A list knows its filter."
+          about="Count it, narrow it or add to it. A new row gets what the filter says, and a narrower list never reaches outside the one it came from."
+          to="/orm/filters"
+          more="Filters and lists">
+          <Snippet of={lists} />
+        </Feature>
+        <Feature
+          flip
+          title="From the table to the page."
+          about="A page imports the class and uses it, with no endpoint between. Rules on the class say whose rows a request may read and write, and they stay on the server."
+          to="/orm/pages"
+          more="Use from a page">
+          <Snippet of={access} />
+        </Feature>
         <Ways
           shaded
           title="Where to go."
@@ -63,6 +85,16 @@ export default class Orm extends Vertical {
               to: '/orm/getting-started',
               label: 'Getting started',
               about: 'Declare a table, then write and query it'
+            },
+            {
+              to: '/orm/fields',
+              label: 'Columns',
+              about: 'Types, defaults, keys and what classes share'
+            },
+            {
+              to: '/orm/queries',
+              label: 'Queries',
+              about: 'Joins, transactions and SQL, typed from what you return'
             },
             {
               to: '/orm/pages',

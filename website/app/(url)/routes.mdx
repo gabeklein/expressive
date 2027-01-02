@@ -1,0 +1,103 @@
+---
+title: Routes and Layouts
+description: How routes nest, which one shows, and where a layout or a not-found page belongs
+---
+
+A route is a component, and routes inside it are its children. There is no configuration beside them: what you nest is what nests on screen.
+
+```tsx
+<Route as={Frame}>
+  <Route as={Home} />
+  <Route to="projects" as={Projects}>
+    <Route as={ProjectList} />
+    <Route to=":id" as={Project} />
+    <Route none as={NoProject} />
+  </Route>
+  <Route none as={NotFound} />
+</Route>
+```
+
+| Address | Shows |
+| --- | --- |
+| `/` | `Frame` around `Home` |
+| `/projects` | `Frame`, `Projects`, `ProjectList` |
+| `/projects/42` | `Frame`, `Projects`, `Project` |
+| `/projects/42/old` | `Frame`, `Projects`, `NoProject` |
+| `/old` | `Frame`, `NotFound` |
+
+## Layouts
+
+A component with routes inside it gets the matching one as `children`:
+
+```tsx
+const Projects = ({ children }: { children?: Component.Node }) => (
+  <section>
+    <h1>Projects</h1>
+    {children}
+  </section>
+);
+```
+
+It stays mounted while the address changes below it, so a search box in it keeps its text, and a list beside the page keeps its place. Make it a `Component` class and its fields are state for the whole section, which any page inside can read with `Projects.get()`.
+
+A route with no `as` groups what is in it, and draws nothing:
+
+```tsx
+<Route to="guides" label="Guides">
+  <Route to="start" as={Start} />
+  <Route to="deploy" as={Deploy} />
+</Route>
+```
+
+## Params
+
+`:id` takes one part of the path, and a trailing `*` takes all that is left:
+
+```tsx
+<Route to="projects/:id" as={Project} /> // match.id
+<Route to="files/*" as={Files} /> // match["*"] is "2027/notes.txt"
+```
+
+Going from one project to another changes `match` and keeps the page: its component isn't built again, and nothing flashes. A page which holds something of its own for each project [loads it by id](/url/loading#load-data-in-the-page).
+
+## Which one shows
+
+Of routes side by side which match, the first in order wins. So put a specific path above a catch-all:
+
+```tsx
+<Route to="projects/new" as={NewProject} />
+<Route to="projects/:id" as={Project} />
+```
+
+A section matches when something inside it does. One with a `none` route also answers for every other address below its path, so nothing after it can. The router throws if you write a route there, rather than let it never show.
+
+## Not found
+
+`none` is for its own section. `/projects/42/old` above keeps the heading and the menu of `Projects`, and says there is no such project.
+
+A page may only learn from the server that a project doesn't exist. Its [guard](/url/loading#guards) returns `null` then, and the same `none` route shows, with the address left as it is.
+
+## One line or two
+
+These match the same addresses:
+
+```tsx
+<Route to="projects/:id" as={Project} />
+
+<Route to="projects">
+  <Route to=":id" as={Project} />
+</Route>
+```
+
+The first is enough for a page on its own. Nest as soon as the section has a second page, a layout, a not-found page or a heading in the menu.
+
+One thing differs. `go({ id })` sets the params in a route's own `to`. In `to="org/:org/user/:user"` one route has both. Nested, the inner route has `user`, and only the outer one can change `org`.
+
+## Where routes are read
+
+Matching reads the JSX, before anything renders. That is how [a menu](/url/menus) can stand above the routes it lists. It follows that:
+
+- `to` belongs in the JSX. A Route subclass which sets it as a field isn't found.
+- Routes inside another component aren't seen until it renders. Give the route around that component a `*`: `<Route to="docs/*" as={Docs} />`.
+
+To add routes from a class, [override `children`](/url/extending#routes-from-data), which matching does read.

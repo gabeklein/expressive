@@ -3,24 +3,7 @@ title: Queries
 description: Joins, pages, transactions and raw SQL
 ---
 
-`where`, `one` and `query` take a filter object, and that covers most reads. This page is for the rest.
-
-## Order
-
-Given no order, a read takes the newest first: by the class's `date.created()` column, else by its counting `id`. Give `asc()` or `desc()` for another.
-
-> `undefined` in a filter drops the condition in `where`, `query` and `count`, so check a value that may be missing. `one` throws instead, and `update` and `delete` refuse a filter with nothing left in it.
-
-## Pages
-
-```ts
-const page = await Post.query({ draft: false }, 2);
-const next = await Post.query({ draft: false }, 2, page[1]);
-
-for await (const batch of Post.query({ draft: false }, 2)) console.log(batch.length); // 2, 2, 1
-```
-
-The third argument is the last row the reader got, so rows added meanwhile don't shift the next page. The row can go to a client and come back as JSON.
+[A filter](/orm/filters) covers most reads. `Query` is for the rest: joins, "or", sums in place, and only the columns you want.
 
 ## Joins
 
@@ -40,7 +23,99 @@ const titles = await Query((where) => {
 });
 ```
 
-Following a relation joins its table. The result is typed from what you return, and `String(query)` is the SQL.
+Following a relation joins its table. The result is typed from what you return: here `{ title: string; by: string }[]`. Return a single column for its values, or a table for its rows.
+
+`String(query)` is the SQL it runs:
+
+```sql
+SELECT
+  post.title AS "title",
+  author.name AS "by"
+FROM
+  post
+  INNER JOIN author ON author.id = post.author_id
+WHERE
+  author.name = 'Ann'
+ORDER BY
+  post.title ASC
+LIMIT
+  3
+```
+
+| For | Write |
+| --- | --- |
+| Equal or not | `where(post.title).equal("Hello")`, `.not("Hello")` |
+| Over or under | `where(post.views).over(10)`, `.under(10)`. `.over(10, true)` includes 10 |
+| One of several | `where(post.id).in([1, 2])` |
+| Several columns at once | `where(post).match({ draft: false, author: ann })` |
+| In order | `where(post.views).desc()`, `.asc()` |
+| At most | `where(20)` |
+| The first row only | `query.one()`. `query.one(true)` throws if there is none |
+
+### With or without
+
+A relation which may be empty is a left join, so its rows are kept. For a table on the other side, pass `true`, and `match` to tie them:
+
+```ts
+const everyone = await Query((where) => {
+  const author = where(Author);
+  const post = where(Post, true);
+
+  where(post).match({ author });
+
+  return { name: author.name, title: post.title };
+});
+// [{ name: "Ann", title: "Hello" }, { name: "Ben", title: undefined }]
+```
+
+## Or
+
+Conditions inside one `where` are alternatives. A group within a group is "and" again:
+
+```ts
+await Query((where) => {
+  const post = where(Post);
+
+  where(
+    where(post.views).over(1000),
+    where(where(post.draft).equal(false), where(post.author.name).equal("Ann"))
+  );
+
+  return post;
+});
+```
+
+That is `views > 1000 OR (draft = false AND name = 'Ann')`.
+
+## Compute
+
+The second argument has arithmetic, for a value to return, compare or sort by:
+
+```ts
+const scores = await Query((where, { add, mul }) => {
+  const post = where(Post);
+
+  return { title: post.title, score: add(mul(post.likes, 10), post.views) };
+});
+```
+
+## Ask again with other values
+
+Return a function, and the query is built once. Each argument is sent as a parameter:
+
+```ts
+const popular = Query((where) => (name: string, least: number) => {
+  const post = where(Post);
+
+  where(post.author.name).equal(name);
+  where(post.views).over(least);
+
+  return post.title;
+});
+
+await popular("Ann", 100);
+await popular("Ben", 5);
+```
 
 ## Change a value in place
 
@@ -87,4 +162,27 @@ const changed = await run`UPDATE account SET balance = 0 WHERE balance < ${least
 
 Each `${}` is sent as a parameter, never as SQL text. Rows come back as the database gives them, with its column names and without types.
 
-Calling `where("...")` with a string inside a `Query` is different: that text goes into the statement as it is. Never build it from input.
+### Optional parts
+
+A search with several boxes is where SQL by hand gets untidy. `sql` is a piece of a statement, and `all` joins the ones which apply:
+
+```ts
+const { all, any, get, list, sql } = db.raw;
+
+const found = await get<{ id: number; title: string }>`
+  SELECT id, title
+  FROM post
+  WHERE ${all(
+    author && sql`author_id = ${author.id}`,
+    ids.length && sql`id IN ${list(ids)}`,
+    term && any(sql`title LIKE ${`%${term}%`}`, sql`body LIKE ${`%${term}%`}`)
+  )}
+  ORDER BY id`;
+```
+
+A condition which is `false`, empty or missing is left out, and with none left every row matches. `any` joins with `OR`. The values are still parameters.
+
+Both run inside the transaction around them, as everything else does.
+
+> [!WARNING]
+> Calling `where("...")` with a string inside a `Query` is different: that text goes into the statement as it is. Never build it from input.

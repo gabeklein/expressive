@@ -229,8 +229,13 @@ router.go(-2);
 Given a number, `go` truncates finite fractional deltas to integer steps. Zero, non-finite,
 and out-of-range deltas do nothing; `go(0)` does not reload the document.
 
-`hash` stays percent-encoded and is not parsed into structured state. Hash-only
-targets such as `<Link to="#comments" />` preserve the current path and query.
+`hash` stays percent-encoded and is not parsed into structured state.
+
+A target of only a hash or a query resolves against the Route's own path, not a deeper
+one showing: in the layout of `/posts` at `/posts/1`, `<Link to="?sort=top" />` goes to
+`/posts?sort=top`. `#comments` keeps the current query, `?sort=top` replaces it. To write
+the query of the page showing, use `query.set`.
+
 Fragment navigation does not scroll or focus an element automatically.
 
 ## The `query` map
@@ -243,7 +248,7 @@ router.query.set('page', '2');  // write - pushes a new history entry, like go
 router.query.delete('sort');    // delete - also navigates
 ```
 
-Writing, deleting, or clearing params pushes a new history entry through the same settlement path as `go`; one that leaves the address as it is adds none. URL-driven changes (navigation, popstate) reconcile the same map, so consumers reading `query.get('foo')` re-render only when that param changes.
+Writing, deleting, or clearing params pushes a new history entry through the same settlement path as `go`; one that leaves the address as it is adds none. All writes in a turn are one entry. None replaces: for text being typed, call `router.go(url, true)` with the whole address, or Back steps through the letters. URL-driven changes (navigation, popstate) reconcile the same map, so consumers reading `query.get('foo')` re-render only when that param changes.
 
 Notes:
 - Keys and values are `string` - URL params carry no other type. Reading an absent key is `undefined`.

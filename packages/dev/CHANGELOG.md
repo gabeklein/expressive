@@ -1,5 +1,21 @@
 # @expressive/dev
 
+## 0.13.0
+
+### Minor Changes
+
+- [#1198](https://github.com/gabeklein/expressive/pull/1198) [`19d9092`](https://github.com/gabeklein/expressive/commit/19d90920e7e3084a53a4af8ab55be72dfd35662e) `expressive dev` offers to tell a project's coding agents where Expressive's guides are. Where no `AGENTS.md`, `CLAUDE.md` or installed `expressive` skill points to them, it asks at each start, until answered yes or no, whether to add a note to `AGENTS.md`. Without a terminal or an answer it changes nothing and prints the guide to read first. A no is remembered and stops both. In CI it does neither.
+
+### Patch Changes
+
+- [#1192](https://github.com/gabeklein/expressive/pull/1192) [`67f1959`](https://github.com/gabeklein/expressive/commit/67f1959387a3ad7fefe57c93a55d2759df1b2f9c) A layout keeps its route's params while a page below it shows: at `/projects/42/tasks`, the route `:id` around `tasks` has `match.id`, where `match` was `undefined` unless its path ended in `*`. `active` and `matches` now follow routes that mount further down, so a breadcrumb or title above them is right after moving into a section.
+
+  `@expressive/dev` no longer adds these params to file routes itself.
+
+- [#1186](https://github.com/gabeklein/expressive/pull/1186) [`9de1f52`](https://github.com/gabeklein/expressive/commit/9de1f52779b3a8e6bed5959e12bbbd8d4633f073) In dev, a call or entity a page imports no longer answers 404 to a request made just after an edit, while the page is read again - a script page or one in a plugin's own file type, such as `.mdx`.
+- Updated dependencies [[`67f1959`](https://github.com/gabeklein/expressive/commit/67f1959387a3ad7fefe57c93a55d2759df1b2f9c), [`95e960b`](https://github.com/gabeklein/expressive/commit/95e960bba481040c41da957dad8550ab9fea8cfa)]:
+  - @expressive/url@0.15.2
+
 ## 0.12.0
 
 ### Minor Changes

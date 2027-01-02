@@ -1,0 +1,105 @@
+---
+title: Extending
+description: Routes from data, a route with a page of its own, and the router itself
+---
+
+`Route`, `Link`, `NavLinks` and `BrowserRouter` are classes. What the props don't cover, a subclass can.
+
+## Routes from data
+
+Override `children` to add routes. They match, and appear in menus, as if you had written them:
+
+```tsx
+class Docs extends Route {
+  pages = set<Record<string, () => Component.Node>>();
+
+  protected get children(): Component.Node {
+    return (
+      <>
+        {Object.entries(this.pages).map(([name, Page]) => (
+          <Route key={name} to={name} as={Page} label={name} />
+        ))}
+        {super.children}
+      </>
+    );
+  }
+}
+
+<Docs to="docs/*" as={DocsFrame} pages={{ start: Start, deploy: Deploy }} />;
+```
+
+`super.children` is what was written inside `<Docs>`. Leave it out, and that is dropped. The `*` is for the routes beside it, which see only the JSX: it says that there is more below `docs`.
+
+The pages can come from a folder, a list of plugins, or what this customer has turned on. Here every section gets the same not-found page, and nobody has to remember it:
+
+```tsx
+class Section extends Route {
+  protected get children(): Component.Node {
+    return (
+      <>
+        {super.children}
+        <Route none as={NotFound} />
+      </>
+    );
+  }
+}
+```
+
+## A route which is its page
+
+Give a Route subclass a `render`, and it is the page and the route in one:
+
+```tsx
+class Project extends Route {
+  render() {
+    const { go, match } = this;
+
+    return (
+      <article>
+        <h1>Project {match!.id}</h1>
+        <button onClick={() => go("tasks")}>Tasks</button>
+        {super.render()}
+      </article>
+    );
+  }
+}
+
+<Project to="projects/:id">
+  <Route as={Overview} />
+  <Route to="tasks" as={Tasks} />
+</Project>;
+```
+
+`render` runs only when the route matches, after its guard. `super.render()` is the matching route inside it.
+
+## Errors in one section
+
+A route can catch what its pages throw, and leave the rest of the app standing:
+
+```tsx
+class Safe extends Route {
+  catch(error: Error): Promise<void> | void {
+    if (error instanceof Redirect) return super.catch(error);
+
+    this.fallback = <p>This section is not available. {error.message}</p>;
+  }
+}
+```
+
+Pass on what you don't handle with `super.catch(error)`: a [`Redirect`](/url/loading#guards) is an error on its way to the nearest route.
+
+## Your own transition
+
+Every navigation goes through one method of the router, `navigate`. It is given the work to do, and must do it:
+
+```ts
+class Animated extends BrowserRouter {
+  protected async navigate(work: () => void) {
+    if (!document.startViewTransition) return super.navigate(work);
+
+    await document.startViewTransition(() => super.navigate(work)).updateCallbackDone;
+  }
+}
+```
+
+With that in place of `BrowserRouter`, the browser fades between pages, and [holds the old one](/url/loading#while-a-page-loads) for as long as the next needs. The router still keeps the order: of two clicks, the later one wins.

@@ -1,5 +1,15 @@
 # @expressive/url
 
+## 0.15.2
+
+### Patch Changes
+
+- [#1192](https://github.com/gabeklein/expressive/pull/1192) [`67f1959`](https://github.com/gabeklein/expressive/commit/67f1959387a3ad7fefe57c93a55d2759df1b2f9c) A layout keeps its route's params while a page below it shows: at `/projects/42/tasks`, the route `:id` around `tasks` has `match.id`, where `match` was `undefined` unless its path ended in `*`. `active` and `matches` now follow routes that mount further down, so a breadcrumb or title above them is right after moving into a section.
+
+  `@expressive/dev` no longer adds these params to file routes itself.
+
+- [#1195](https://github.com/gabeklein/expressive/pull/1195) [`95e960b`](https://github.com/gabeklein/expressive/commit/95e960bba481040c41da957dad8550ab9fea8cfa) `BrowserRouter` no longer adds a history entry for the address already showing, as `Router` never did - a link to the current page, or `query.set` with the value it has, left Back with a step that did nothing. A `Link` whose `to` has a query or hash now has `match` and `active` by its path; it never matched before.
+
 ## 0.15.1
 
 ### Patch Changes
