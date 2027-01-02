@@ -2616,6 +2616,8 @@ describe("types", () => {
 
   it("will not type a getter as a column", () => {
     class User extends Type {
+      readonly id = key();
+      readonly code = str();
       name = str();
       boss = one(User, null);
       age?: number = num(null);
@@ -2636,6 +2638,7 @@ describe("types", () => {
     type Keys = "name" | "boss" | "age" | "nick";
 
     const check = () => {
+      User.query({ id: 1, name: "a" });
       // @ts-expect-error
       User.query({ label: "a" });
       // @ts-expect-error

@@ -199,7 +199,7 @@ declare namespace Type {
    * A relation takes an entity, an id, or an object of the related fields to match.
    */
   type Filter<T extends {}> = {
-    [K in Exclude<keyof T, Exclude<keyof Type, "id">> as Settable<T, K> extends true ? K : never]?: Conds<Matches<T[K]>>;
+    [K in Exclude<keyof T, Exclude<keyof Type, "id">> as K extends "id" ? K : Settable<T, K> extends true ? K : never]?: Conds<Matches<T[K]>>;
   };
 
   /**
