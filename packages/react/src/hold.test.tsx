@@ -1,7 +1,7 @@
 import { Component } from '@expressive/mvc';
 import { Redirect, Route, Router } from '@expressive/url';
 import { act, render } from '@testing-library/react';
-import { Suspense, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mockError, mockPromise, preactDiffers, react19 } from '../test.setup';
@@ -202,6 +202,25 @@ describe('held catch', () => {
       throw new Error(`request ${++count} failed`);
     };
 
+    const Throw = ({ value }: { value: unknown }) => {
+      throw value;
+    };
+
+    const Loads = () => {
+      const [load] = useState(() => cache ||= new Promise((_, fail) => setTimeout(() => fail(new Error('offline')))));
+      const [error, setError] = useState<Error>();
+
+      useEffect(() => {
+        cache = undefined;
+        load.catch(setError);
+      }, [load]);
+
+      if (error) throw error;
+      return 'loading';
+    };
+
+    let cache: Promise<never> | undefined;
+
     class Inner extends Component {
       async catch(error: Error) {
         throw error;
@@ -217,10 +236,36 @@ describe('held catch', () => {
     const cases: [string, ReactNode][] = [
       ['a varying message', <Varies />],
       ['an inner catch rejecting', <Inner><Bad /></Inner>],
-      ['two inner catches rejecting', <Inner><Inner><Bad /></Inner></Inner>]
+      ['two inner catches rejecting', <Inner><Inner><Bad /></Inner></Inner>],
+      ['an inner catch rejecting a string', <Inner><Throw value="boom" /></Inner>],
+      ['content failing after it loads', <Loads />]
     ];
 
     it.each(cases)('will not loop with %s', (_, content) => stops(content));
+
+    it('will not loop where a catch prop updates its parent', async () => {
+      const caught = vi.fn();
+
+      const Parent = () => {
+        const [failures, setFailures] = useState(0);
+
+        return (
+          <Component fallback="failed" catch={() => {
+            caught();
+            if (failures < 20) setFailures(failures + 1);
+            return never();
+          }}>
+            {failures}<Loads />
+          </Component>
+        );
+      };
+
+      const { container } = render(<Parent />);
+      for (let i = 0; i < 5; i++) await settle();
+
+      expect(container.textContent).toBe('failed');
+      expect(caught).toHaveBeenCalledTimes(1);
+    });
 
     react19.it('will not loop with an inner catch throwing', () => stops(<Throws><Bad /></Throws>));
 

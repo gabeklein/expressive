@@ -1,22 +1,16 @@
 import { Component } from '@expressive/mvc';
 
-import { createContext, createElement, type ComponentChildren } from 'preact';
+import type { ComponentChildren } from 'preact';
 import { Component as PreactComponent } from 'preact/compat';
 
-import { commit, derive, handle, pass, type Boundary, type Hold, type State } from '../hold';
-
-const Enclosing = createContext<Boundary | null>(null);
+import { commit, derive, handle, type Hold, type State } from '../hold';
 
 export class ErrorBoundary extends PreactComponent<{
   self: Component;
   children: ComponentChildren;
 }> {
-  static contextType = Enclosing;
-  declare context: Boundary | null;
-
   state: State = {};
   hold?: Hold;
-  gone = false;
   caught?: Error;
   recovering = false;
 
@@ -34,10 +28,10 @@ export class ErrorBoundary extends PreactComponent<{
     // preact re-renders asynchronously, after `recovering` already cleared,
     // so the failed recovery must be detected here. Thrown errors from
     // componentDidCatch continue up the boundary chain in preact.)
-    if (this.recovering) throw pass(error);
+    if (this.recovering) throw error;
 
     this.caught = error;
-    this.setState({ error, fresh: true });
+    this.setState({ error, fresh: true, settling: true });
 
     // Reset on a macrotask: preact schedules re-renders on microtasks, so a
     // catch which resolves while render still throws would otherwise starve
@@ -54,16 +48,12 @@ export class ErrorBoundary extends PreactComponent<{
     if (!this.caught) commit(this);
   }
 
-  componentWillUnmount() {
-    this.gone = true;
-  }
-
   render() {
     const { error } = this.state;
 
     if (error === this.caught) this.caught = undefined;
-    if (!error) return createElement(Enclosing.Provider, { value: this }, this.props.children);
-    if (this.recovering) throw pass(error);
+    if (!error) return this.props.children;
+    if (this.recovering) throw error;
     return this.props.self.fallback;
   }
 };
