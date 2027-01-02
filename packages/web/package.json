@@ -48,6 +48,10 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
+    "./openapi": {
+      "types": "./dist/openapi.d.ts",
+      "default": "./dist/openapi.js"
+    },
     "./jsx-runtime": {
       "types": "./dist/jsx-runtime.d.ts",
       "default": "./dist/jsx-runtime.js"

@@ -14,6 +14,7 @@ export default defineConfig({
     'server/local': 'src/server/local.ts',
     fetch: 'src/fetch.ts',
     node: 'src/node.ts',
+    openapi: 'src/openapi.ts',
     cli: 'src/cli.ts',
     'vite/index': 'src/vite/index.ts'
   },

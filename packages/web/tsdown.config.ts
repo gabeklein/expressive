@@ -13,6 +13,7 @@ export default defineConfig({
     server: 'src/server.ts',
     fetch: 'src/fetch.ts',
     node: 'src/node.ts',
+    openapi: 'src/openapi.ts',
     cli: 'src/cli.ts',
     'jsx-runtime': 'src/jsx-runtime.ts',
     'jsx-dev-runtime': 'src/jsx-dev-runtime.ts',

@@ -39,6 +39,11 @@ export default class Dev extends Model {
     help: "Build for production - dist/server/index.js, and dist/client for the files it serves.",
   });
 
+  openapi = cmd({
+    lazy: () => import("./openapi"),
+    help: "Write an OpenAPI document of the routes in api/.",
+  });
+
   async run() {
     onePlatform();
 

@@ -26,7 +26,7 @@ const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 const SOURCES: InlineConfig["resolve"] = {
   alias: [
     { find: /^@expressive\/([^/]+)$/, replacement: `${PACKAGES}$1/src` },
-    { find: /^@expressive\/(?!(?:dev|web)\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
+    { find: /^@expressive\/(?!(?:dev|web)\/(?:fetch|node|openapi)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
   ],
 };
 
@@ -1685,6 +1685,61 @@ describe("vite host", { timeout: 30_000 }, () => {
     await expect(server.environments.client.pluginContainer.resolveId("@expressive/dev/fetch", join(root, "app/index.tsx"))).rejects.toThrow(dev("fetch"));
     await expect(server.environments.ssr.transformRequest(join(PACKAGES, "dev/src/fetch.ts"))).rejects.toThrow(dev("fetch"));
     await expect(server.environments.ssr.transformRequest(join(PACKAGES, "dev/src/node.ts"))).rejects.toThrow(dev("node"));
+  });
+
+  const DESCRIBED = {
+    "package.json": `{ "name": "shop" }`,
+    "index.ts": `export default { target: "fetch" };`,
+    "api/(openapi.json).ts": `import spec from "@expressive/dev/openapi";\n/** @internal */\nexport const GET = () => spec();`,
+    "api/(stock).ts": "export const GET = () => ({ count: 1 });",
+  };
+
+  const typed = (files: Record<string, string>) => {
+    const root = realpathSync(project(files));
+
+    mkdirSync(join(root, "node_modules"));
+    symlinkSync(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), join(root, "node_modules/typescript"));
+
+    return root;
+  };
+
+  it.each(["fetch", "node"])("will serve the app's OpenAPI document from a %s build, for the route which imports it", async target => {
+    const { default: app } = await built(typed({ ...DESCRIBED, "index.ts": `export default { target: "${target}" };`, "server.ts": `import app from "@expressive/dev/fetch"; export default app;` }));
+    const document = await (await app.fetch(new Request("http://localhost/api/openapi.json"))).json();
+
+    expect(document).toMatchObject({ openapi: "3.1.0", info: { title: "shop" } });
+    expect(Object.keys(document.paths)).toEqual(["/api/stock"]);
+  });
+
+  it("will serve the OpenAPI document in dev, as each edit leaves it", async () => {
+    const root = typed(DESCRIBED);
+    const server = await serve(root);
+    const other = await serve(root);
+    const { default: spec } = await server.ssrLoadModule("/.expressive/openapi.ts");
+    const paths = async () => Object.keys((await spec()).paths);
+
+    await other.close();
+    await server.listen(0);
+
+    const { port } = server.httpServer!.address() as { port: number };
+    const served = await (await fetch(`http://localhost:${port}/api/openapi.json`)).json();
+
+    expect(Object.keys(served.paths)).toEqual(["/api/stock"]);
+
+    writeFileSync(join(root, "api/(late).ts"), "/** @security none */\nexport const GET = () => 1;");
+    expect(await paths()).toEqual(["/api/stock"]);
+    for (const event of ["add", "all"]) server.watcher.emit(event, join(root, "api/(late).ts"));
+    await expect(paths()).rejects.toThrow("@security takes");
+
+    writeFileSync(join(root, "api/(late).ts"), "export const GET = () => 1;");
+    expect(await paths()).toEqual(["/api/late", "/api/stock"]);
+  });
+
+  it("will fail a client import of the OpenAPI document", async () => {
+    const root = typed({ ...DESCRIBED, "app/index.tsx": `import spec from "@expressive/dev/openapi"; export default () => String(spec);` });
+
+    for (const resolve of [SOURCES, ALIASED])
+      await expect(build({ ...clientBuild(root, { write: false }), configFile: false, logLevel: "silent", resolve })).rejects.toThrow("app/index.tsx imports @expressive/dev/openapi - it lists every route, so only a route serves it.");
   });
 
   it("will build @expressive/dev/fetch through an alias to its source", async () => {
