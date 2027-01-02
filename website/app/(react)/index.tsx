@@ -33,7 +33,7 @@ const SOURCES = {
 
 export default class React extends Vertical {
   site = 'Expressive for React';
-  pages = ['migrating-from-hooks', 'comparisons', 'styling'];
+  pages = ['getting-started', 'migrating-from-hooks', 'comparisons', 'styling'];
 
   Index() {
     return (
@@ -51,7 +51,6 @@ export default class React extends Vertical {
         about="Move state, async and effects out of hooks and into a class, one feature at a time. Components go back to showing things."
         glow="oklch(0.68 0.13 220)"
         install={INSTALL}
-        start="/mvc/getting-started"
         demo={
           <>
             <Snippet of={search} />
@@ -78,6 +77,11 @@ export default class React extends Vertical {
           title="Where to go."
           of={[
             {
+              to: '/react/getting-started',
+              label: 'Getting started',
+              about: 'Install it, and put a class in your app'
+            },
+            {
               to: '/react/migrating-from-hooks',
               label: 'Migrating from hooks',
               about: 'One component at a time, side by side'
@@ -103,6 +107,8 @@ export default class React extends Vertical {
           title="Move just one feature out of hooks."
           about="Start with one, leave the rest. See how it feels."
           install={INSTALL}
+          start="/react/getting-started"
+          docs=""
           ask="Ask your agent if MVC is right for you.">
           The agent skill gives your coding agent the full API and best
           practices.

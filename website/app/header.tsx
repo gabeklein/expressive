@@ -38,6 +38,7 @@ style(Header, ($) => ({
     position: 'sticky',
     top: 0,
     zIndex: 40,
+    viewTransitionName: 'site-header',
     height: 56,
     paddingInline: 'max(16px, calc(50% - 760px))',
     edge: 'Bottom',

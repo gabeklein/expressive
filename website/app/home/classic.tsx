@@ -8,10 +8,10 @@ export function Classic() {
       <div _head>
         <h2>Classes are due for a comeback.</h2>
         <p _lead>
-          Everyone knows their bad rap: <code>setState</code>, binding,
-          lifecycle methods. The class was never the trouble. One place for what
-          a component knows and does is still a good idea, and here it is
-          without the rest.
+          We all remember why they fell out of favor: <code>setState</code>,
+          binding, a lifecycle method for everything. The class itself was never
+          the problem. It gives what a component knows and does one place to
+          live, and here it is with only that.
         </p>
       </div>
       <Points>

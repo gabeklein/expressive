@@ -14,7 +14,7 @@ export default class Inspect extends Vertical {
       <Landing
         name="Inspect"
         of="@expressive/inspect"
-        kicker="Live debugging, with your agent"
+        kicker="For your app on localhost"
         title={
           <>
             Your agent sees
@@ -22,7 +22,7 @@ export default class Inspect extends Vertical {
             the app you see.
           </>
         }
-        about="Say what looks wrong in the page you have open. Your agent reads its state straight from memory, tries things as you would, and fixes it while it runs."
+        about="Run your dev server and say what looks wrong. Your agent reads the page’s state straight from memory, tries things as you would, and fixes it while it runs. Builds leave it out."
         glow="oklch(0.7 0.15 75)"
         install="npm install --save-dev @expressive/inspect"
         demo={<Debugging />}>

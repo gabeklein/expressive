@@ -1,0 +1,149 @@
+---
+title: Getting Started
+description: Put a class in the React app you have
+---
+
+```bash
+npm install @expressive/mvc @expressive/react
+```
+
+React 16.14 to 19 will do. Import the adapter once, where your app starts:
+
+```tsx
+// main.tsx
+import "@expressive/react";
+```
+
+Everything else comes from `@expressive/mvc`. Your other components, hooks and libraries stay as they are.
+
+## A component
+
+```tsx
+// counter.tsx
+import { Component } from "@expressive/mvc";
+
+export class Counter extends Component {
+  label = "Clicked";
+  count = 0;
+
+  increment() {
+    this.count++;
+  }
+
+  render() {
+    const { count, increment, label } = this;
+
+    return (
+      <button onClick={increment}>
+        {label} {count} times
+      </button>
+    );
+  }
+}
+```
+
+Use it as any component:
+
+```tsx
+<Counter label="Pressed" />
+```
+
+- **A field is state.** Assign it, and the component renders again if it read that field.
+- **A field is a prop** too, optional and typed. `label` is passed here, and `count` could be.
+- **A method keeps its `this`**, so it goes straight to `onClick`.
+
+There is no `setState`, and nothing to bind or memoize.
+
+<Playground of="essentials/counter" />
+
+## Share it with function components
+
+For state that several components read, leave out `render` and extend `Model`:
+
+```tsx
+// cart.tsx
+import { Component, Model } from "@expressive/mvc";
+
+class Cart extends Model {
+  items: string[] = [];
+
+  get total() {
+    return this.items.length;
+  }
+
+  add(item: string) {
+    this.items = [...this.items, item];
+  }
+}
+
+function AddButton({ item }: { item: string }) {
+  const { add } = Cart.get();
+
+  return <button onClick={() => add(item)}>Add {item}</button>;
+}
+
+function Badge() {
+  const { total } = Cart.get();
+
+  return <span>{total} in cart</span>;
+}
+
+export const Shop = () => (
+  <Component for={Cart}>
+    <AddButton item="Mug" />
+    <Badge />
+  </Component>
+);
+```
+
+`<Component for>` makes a cart for what is inside it, in place of a context and its provider. `Badge` renders again when `total` changes, and `AddButton` never does.
+
+`Cart.get()` is a hook, though its name doesn't say so. Call it at the top of a component, as you would `useContext`.
+
+> Lists are replaced and not pushed to, as in React.
+
+## Run an effect
+
+`new` runs once for each instance. An effect set up there starts when the component is on the page, and returns its cleanup:
+
+```tsx
+// clock.tsx
+import { Component } from "@expressive/mvc";
+
+export class Clock extends Component {
+  now = new Date();
+
+  protected new() {
+    this.get(() => {
+      const timer = setInterval(() => (this.now = new Date()), 1000);
+
+      return () => clearInterval(timer);
+    });
+  }
+
+  render() {
+    const { now } = this;
+
+    return <time>{now.toLocaleTimeString()}</time>;
+  }
+}
+```
+
+## Check your setup
+
+- **React Compiler**: with it on, a function component that calls `.get()` stops updating, without an error. Begin each with `"use no memo"`. Classes need nothing.
+- **Vite**: add `expressive()` from `@expressive/react/vite` beside React's plugin, and an edited class keeps its values on the page.
+- **Next.js**: import `@expressive/react` in each client file which uses a class, in place of once.
+- **Preact 10**: import `@expressive/react/compat` instead.
+
+## Where to next
+
+- [Migrating from hooks](/react/migrating-from-hooks) takes a component you have to a class.
+- [Styling](/react/styling) puts rules beside the component.
+
+The classes are the same with or without React, so the rest is in the MVC docs:
+
+- [Components, in the MVC docs](/mvc/guides/components)
+- [Context, in the MVC docs](/mvc/guides/context)
+- [Forms and refs, in the MVC docs](/mvc/guides/forms-and-refs)
+- [Agent skills, in the MVC docs](/mvc/getting-started#agent-skills)

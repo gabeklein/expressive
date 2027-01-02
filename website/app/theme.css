@@ -61,7 +61,7 @@ a:not(article *) {
 @keyframes arrive {
   from {
     opacity: 0;
-    transform: translateY(-12px);
+    transform: translateY(-5px);
   }
 }
 

@@ -2,8 +2,9 @@ class Shop extends Model {
   quiet = flag({ short: "q", help: "say less" });
 
   orders = cmd({ from: Orders });
-  import = cmd({ lazy: () => import("./import.ts") });
+  refund = cmd({ from: Refund });
 }
 
 // shop orders --open -q
-// shop help import
+// shop refund 1042 --reason late
+// shop help refund

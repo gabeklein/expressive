@@ -58,7 +58,18 @@ export class Orders extends Model {
 }
 ```
 
-Without `help` beside it, a `lazy` command is loaded to list it. Give it there when the file is heavy.
+## Load when called
+
+A `lazy` command's file is read when that command runs, or its own help is asked for. Running another never touches it:
+
+```ts
+class Shop extends Model {
+  import = cmd({ lazy: () => import("./import.ts"), help: "Load products." });
+  report = cmd({ lazy: () => import("./report.ts"), help: "Write the report." });
+}
+```
+
+Give `help` here, beside `lazy`. Without it, listing the commands has to load each file to read its description.
 
 ## Options in common
 

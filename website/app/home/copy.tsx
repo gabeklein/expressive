@@ -19,10 +19,14 @@ export class Copy extends Component {
 
     return (
       <button type="button" onClick={copy}>
-        <span _label>{label}</span>
         <span _line>
-          <span _command>{command}</span>
+          <span _label>{label}</span>
           <small>{copied ? 'copied' : 'copy'}</small>
+        </span>
+        <span
+          _command
+          style={{ fontSize: `clamp(10px, ${165 / command.length}cqi, 0.875rem)` }}>
+          {command}
         </span>
       </button>
     );
@@ -32,6 +36,7 @@ export class Copy extends Component {
 style(Copy, ($) => ({
   _button: {
     display: 'grid',
+    containerType: 'inline-size',
     gap: 4,
     width: '100%',
     padding: [10, 16],
@@ -52,9 +57,10 @@ style(Copy, ($) => ({
   _command: {
     minWidth: 0,
     fontFamily: $.mono,
-    fontSize: '0.875rem',
     lineHeight: '20px',
-    overflowWrap: 'break-word'
+    whiteSpace: 'nowrap',
+    overflowX: 'auto',
+    scrollbarWidth: 'none'
   },
   _small: { fontSize: '0.75rem', color: $.soft }
 }));

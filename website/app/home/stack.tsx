@@ -2,7 +2,7 @@ import { Link } from '@expressive/web';
 import { Component } from '@expressive/mvc';
 
 import { Segments } from '../segments';
-import { Inbox, Notes, Ordered, Plans, Shared } from './live';
+import { Inbox, Ordered, Plans, Shared, Tasks } from './live';
 import { Routed } from './routed';
 import { Section } from './section';
 import { Snippet } from './snippet';
@@ -25,9 +25,9 @@ interface Layer {
 const LAYERS: Record<string, Layer> = {
   Data: {
     title: 'A table is a class.',
-    about: 'Its rows are live objects. Save one, and the screen follows.',
+    about: 'Its fields are the columns. A row is an object you can change, and a change is saved.',
     source: data,
-    live: <Notes />,
+    live: <Tasks />,
     to: '/orm'
   },
   Server: {

@@ -1,12 +1,12 @@
 /** Parts of the site with a home page and docs of their own - one folder of `app/` each. */
 export const SECTIONS = [
+  { to: '/react', label: 'React', about: 'The same classes, in your React app' },
   { to: '/mvc', label: 'MVC', about: 'State and components as classes' },
-  { to: '/web', label: 'Web', about: 'Pages, importable server functions, and MDX' },
+  { to: '/web', label: 'Web', about: 'Pages, server calls and a build' },
   { to: '/url', label: 'URL', about: 'Nested routes, and the menu they make' },
   { to: '/orm', label: 'ORM', about: 'Tables as classes, on SQLite or Postgres' },
   { to: '/dom', label: 'DOM', about: 'Rendering, built-in styles, and email' },
-  { to: '/react', label: 'React', about: 'Same classes, but with React' },
-  { to: '/inspect', label: 'Inspect', about: 'Your agent, in the app you have open' },
+  { to: '/inspect', label: 'Inspect', about: 'Your agent, in your app on localhost' },
   { to: '/cli', label: 'CLI', about: 'Commands of your own, as classes' }
 ];
 

@@ -1,5 +1,5 @@
 import { Docs } from '@expressive/mdx';
-import type { Component } from '@expressive/mvc';
+import { Component } from '@expressive/mvc';
 
 import { Compare } from './compare';
 import { Playground } from './playground';
@@ -12,11 +12,20 @@ export class Vertical extends Docs {
   label = 'Overview';
   edit = 'https://github.com/gabeklein/expressive/edit/main/website';
 
+  /** The page last settled on is the home page. */
+  protected home = false;
+
   Compare = Compare;
   Playground = Playground;
 
   /** While the pages are open over an article, only they and the button to close them take focus. */
   protected new() {
+    this.get(() =>
+      this.router.get(({ navigating, path }) => {
+        if (!navigating) this.home = !framing(path);
+      })
+    );
+
     this.get(({ menu }) => {
       if (!menu) return;
 
@@ -66,23 +75,33 @@ export class Vertical extends Docs {
   }
 
   render(): Component.Node {
-    const { Frame, Index, Nav, children, router } = this;
+    const { Frame, Index, Nav, children, home, router } = this;
+    const docs = !!framing(router.path);
+    /** Still there until the page it leads to has loaded. */
+    const leaving = docs && home && router.navigating;
 
-    return framing(router.path) ? (
-      <div id="docs">
-        <Frame>{children}</Frame>
-      </div>
-    ) : (
-      <div _home>
-        <aside aria-label="Pages">
-          <nav>
-            <Nav />
-          </nav>
-        </aside>
-        <div _landing>
-          <Index />
-        </div>
-      </div>
+    return (
+      <>
+        {(leaving || !docs) && (
+          <div _home>
+            <aside aria-label="Pages">
+              <nav>
+                <Nav />
+              </nav>
+            </aside>
+            <div _landing>
+              <Index />
+            </div>
+          </div>
+        )}
+        {docs && (
+          <div id="docs" hidden={leaving}>
+            <Component>
+              <Frame>{children}</Frame>
+            </Component>
+          </div>
+        )}
+      </>
     );
   }
 }
@@ -104,6 +123,7 @@ style(Vertical, ($) => ({
       top: 56,
       height: 'calc(100vh - 56px)',
       overflowY: 'auto',
+      viewTransitionName: 'mdx-side',
       scrollbarWidth: 'none',
       fontSize: '0.875rem'
     }

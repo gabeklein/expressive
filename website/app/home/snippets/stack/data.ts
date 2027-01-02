@@ -1,10 +1,16 @@
 import { Type, bool, str } from '@expressive/sql';
 
-export class Note extends Type {
-  text = str();
+// A table, and its columns
+export class Task extends Type {
+  title = str();
   done = bool({ fallback: false });
 }
 
-const note = await Note.one({ done: false });
+// Add a row
+await Task.new({ title: 'Call Ann' });
 
-await note.set({ done: true });
+// Find the open ones
+const open = await Task.where({ done: false });
+
+// Change one, and it is saved
+await open[0].set({ done: true });

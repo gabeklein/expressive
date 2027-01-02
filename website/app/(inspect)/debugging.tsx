@@ -135,7 +135,10 @@ export class Debugging extends Component {
             <i />
             <i />
             <i />
-            <span>localhost:5173</span>
+            <span>
+              <mark>localhost</mark>:5173
+            </span>
+            <small>your dev server</small>
           </div>
           <div _cart>
             {this.item('mug', 'Mug')}
@@ -227,7 +230,15 @@ style(Debugging, ($) => ({
       background: 'currentColor',
       opacity: 0.3
     },
-    _span: { marginInlineStart: 8 }
+    _span: { marginInlineStart: 8 },
+    _mark: {
+      padding: [2, 6],
+      fontWeight: 600,
+      color: $.accent,
+      background: `color-mix(in oklab, ${$.accent} 14%, transparent)`,
+      borderRadius: 5
+    },
+    _small: { marginInlineStart: 'auto', fontSize: '12px' }
   },
   _cart: { padding: [6, 20, 10] },
   _row: {
