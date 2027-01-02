@@ -1,0 +1,67 @@
+---
+title: Getting Started
+description: Ask a page that is open in your browser what it holds
+---
+
+`expressive dev` of [`@expressive/web`](/web/getting-started) has the inspector on already, and its build leaves it out. In any other Vite app, add the plugin:
+
+```bash
+npm install --save-dev @expressive/inspect
+```
+
+```ts
+// vite.config.ts
+import inspect from "@expressive/inspect/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({ plugins: [inspect()] });
+```
+
+It works on the dev server only. React, Preact and `@expressive/dom` are all the same to it, since it looks at Models and Components rather than at what renders them.
+
+## The first answer
+
+Open the app in a browser, then ask from a terminal:
+
+```bash
+curl localhost:5173/__inspect
+```
+
+```json
+[{ "id": "ni9yeg", "url": "http://localhost:5173/", "title": "App", "top": true }]
+```
+
+Each open page is listed, frames included. With one open, leave its id out. With several, put it in the address, `/__inspect/ni9yeg`, or the answer is an error with the list. An id lasts until the page reloads.
+
+The body of a request is a list: a method, then its arguments.
+
+```bash
+curl localhost:5173/__inspect -d '["get", "Composer"]'
+```
+
+```json
+{ "$ref": "Composer-IN33F5", "$type": "Composer", "draft": "", "status": "idle" }
+```
+
+Yours may have a few more fields, such as a Component's own `props`.
+
+## Names
+
+`Composer.draft` is the field `draft` on the first live `Composer`. The path goes on through what it holds, as `Sidebar.control.value` does.
+
+- Several of one class: use the id, as `Composer-IN33F5.draft`, or go through the owner. Ids change with each load.
+- Two classes of the same name: the answer is an error, and the id or the owner says which.
+- A production build shortens class names. In development they are as written.
+
+`["models"]` lists every instance with its id, and `["tree"]` shows which owns which.
+
+## Who may ask
+
+Only programs on the same machine. A request from a web page is refused, and so is one which came through a proxy or a tunnel that says so in its headers.
+
+> [!WARNING]
+> Some ways to share a port add no such headers, `ssh -R` among them. Whoever reaches the dev server through one can read and change the state of the app. Secure a server you expose.
+
+## With an agent
+
+An agent that can run `curl` needs nothing else. It learns the commands from the package, in `node_modules/@expressive/inspect/skills`. Point it there in your `AGENTS.md`, or [add the skills](/llms.txt).

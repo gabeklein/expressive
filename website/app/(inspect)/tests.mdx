@@ -1,0 +1,69 @@
+---
+title: Tests
+description: Check the instance, in the same process or through a browser
+---
+
+## In the same process
+
+`act` runs something and returns what it changed, which makes a short test of a Model:
+
+```ts
+import { attach, find } from "@expressive/inspect";
+import { expect, it } from "vitest";
+import { Composer } from "./composer";
+
+attach();
+
+it("will clear the draft once sent", async () => {
+  const composer = Composer.new();
+  const frames = await find("Composer")!.act(() => composer.submit(), {
+    until: { "Composer.status": "sent" }
+  });
+
+  expect(frames.map(({ events }) => events.map(({ key }) => key))).toEqual([
+    ["status"],
+    ["draft", "status"]
+  ]);
+
+  composer.set(null);
+});
+```
+
+`attach()` has to run before the instances are made. Here, unlike over HTTP, an `until` which never comes throws.
+
+## Through a browser
+
+```ts
+import { inspect } from "@expressive/inspect/bridge";
+import { expect, test } from "@playwright/test";
+
+test("sends the draft", async ({ page }) => {
+  await page.goto("/");
+  await page.fill("input", "Hi");
+
+  const api = inspect(page);
+
+  expect(await api.get("Composer.draft")).toBe("Hi");
+
+  await api.act(() => page.click("text=Send"), {
+    until: { "Composer.status": "sent" }
+  });
+
+  expect(await api.get("Composer.draft")).toBe("");
+});
+```
+
+Drive the page as a user would, and check the instance. Keep checks of the page itself for what only the page shows.
+
+`inspect` takes anything with an `evaluate` method, such as a Puppeteer page. For an app in a frame, give it the frame.
+
+This needs the inspector in the page. The dev server has it. To test a build, import it first in the entry, behind a flag your production build drops:
+
+```ts
+import { inspect } from "@expressive/inspect";
+
+if (import.meta.env.MODE !== "production") {
+  inspect.attach();
+  globalThis.__EXPRESSIVE_INSPECT__ = inspect;
+}
+```

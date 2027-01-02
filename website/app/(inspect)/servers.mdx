@@ -1,0 +1,61 @@
+---
+title: Servers
+description: The same questions, to a process without a page
+---
+
+Models on a server answer too. Load the handler before anything makes one, and mount it while developing:
+
+```ts
+// server.ts
+import { createServer } from "node:http";
+
+const dev = process.env.NODE_ENV != "production";
+const inspect = dev && (await import("@expressive/inspect/http")).handle;
+const { app } = await import("./app.ts");
+
+createServer((req, res) => {
+  if (inspect && req.url == "/__inspect") return inspect(req, res);
+
+  app(req, res);
+}).listen(3000);
+```
+
+```bash
+curl localhost:3000/__inspect -d '["tree"]'
+```
+
+Importing it inside the condition lets the package stay a development dependency. `app.ts` is imported after it, since an instance made before the inspector is on is never seen.
+
+On Bun:
+
+```ts
+Bun.serve({
+  routes: inspect ? { "/__inspect": inspect } : undefined,
+  fetch: app
+});
+```
+
+`app.use("/__inspect", inspect)` mounts it on Express. Put it before anything else that reads the body.
+
+Only callers on the same machine get an answer. A host that doesn't say where a request came from can't be used, which rules out Workers and Next's route handlers.
+
+## Without a handler
+
+A Node process started with `--inspect` can be asked from a script, and needs no route:
+
+```bash
+node --inspect --import @expressive/inspect/install app.js
+```
+
+```ts
+import { devtools, inspect } from "@expressive/inspect/bridge";
+
+const target = await devtools();
+const api = inspect(target);
+
+console.log(await api.tree());
+target.close();
+```
+
+> [!WARNING]
+> The debug port runs any code sent to it. Keep it on `127.0.0.1`, where Node puts it.

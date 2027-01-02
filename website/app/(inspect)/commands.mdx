@@ -1,0 +1,71 @@
+---
+title: Commands
+description: Read, set, call and follow what changes
+---
+
+Each one is the body of a request to [`/__inspect`](/inspect/getting-started):
+
+| To | Send |
+| --- | --- |
+| List what is live | `["models"]` |
+| See what owns what | `["tree"]` |
+| Read a field, or a whole instance | `["get", "Composer.draft"]` |
+| Read several at once | `["get", "Composer", { "draft": true, "status": true }]` |
+| Change a field | `["set", "Composer.draft", "Hi"]` |
+| Call a method | `["call", "Composer.submit"]` |
+| Call one and see what changed | `["act", ["call", "Composer.submit"]]` |
+
+Reading runs none of your code. A getter nobody has used yet, or data that hasn't loaded, is listed under `absent` in `models` and reads as nothing.
+
+Prefer a call to a `set`. A method does what a user's click would, and `set` goes around it.
+
+## Act
+
+```bash
+curl localhost:5173/__inspect -d '["act", ["call", "Composer.submit"], { "until": { "Composer.status": "sent" } }]'
+```
+
+```json
+{
+  "value": null,
+  "frames": [
+    { "seq": 4, "at": 1798853318287, "events": [
+      { "id": "Composer-IN33F5", "type": "Composer", "key": "status", "kind": "update", "value": "sending" }
+    ] },
+    { "seq": 5, "at": 1798853318591, "events": [
+      { "id": "Composer-IN33F5", "type": "Composer", "key": "draft", "kind": "update", "value": "" },
+      { "id": "Composer-IN33F5", "type": "Composer", "key": "status", "kind": "update", "value": "sent" }
+    ] }
+  ],
+  "settled": true,
+  "pending": [],
+  "missing": []
+}
+```
+
+A frame is a group of changes made together. `value` is what the method returned.
+
+Without `until`, it waits for the page to go quiet, for a second at most. Work which waits on a request may be quiet before its answer, so name the value to wait for. `"timeout": 3000` beside `until` allows more time.
+
+`"settled": false` means the time ran out. `pending` then names what never came, and `missing` what isn't there at all.
+
+## Follow along
+
+Every page keeps a record of its changes, the last 500 frames. To see what something you do by hand sets off, note where it is, do it, then ask for the rest:
+
+```bash
+curl localhost:5173/__inspect -d '["journal.seq"]'
+curl localhost:5173/__inspect -d '["journal.frames", { "since": 9 }]'
+```
+
+It has the names of the fields and not their values, until you ask for those with `["journal.record", { "level": "values" }]`. `["journal.summary"]` is shorter: how often each field changed, and its last value.
+
+## When something looks wrong
+
+`["health"]` counts what usually explains it:
+
+- `copies` over 1: two versions of `@expressive/mvc` are loaded, and the inspector sees one.
+- `orphans`: instances made and never used, as by a render which was thrown away.
+- `caught`: errors by kind, handled or not.
+
+A long text is cut at 240 characters and a list at 24 items, so ask for the part you need.

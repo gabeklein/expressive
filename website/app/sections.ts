@@ -5,7 +5,8 @@ export const SECTIONS = [
   { to: '/url', label: 'URL', about: 'Nested routes, and the menu they make' },
   { to: '/orm', label: 'ORM', about: 'Tables as classes, on SQLite or Postgres' },
   { to: '/dom', label: 'DOM', about: 'Rendering, built-in styles, and email' },
-  { to: '/react', label: 'React', about: 'Same classes, but with React' }
+  { to: '/react', label: 'React', about: 'Same classes, but with React' },
+  { to: '/inspect', label: 'Inspect', about: 'A running app, from a terminal' }
 ];
 
 /** Without the slash a static host adds to a folder. */
