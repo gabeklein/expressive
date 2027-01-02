@@ -107,8 +107,11 @@ Errors thrown while rendering go to [`Component.catch()`](/mvc/api/component#cat
 Fetches an instance of this class from context.
 
 ```tsx
-const { user } = UserProfile.get(); // throws if not provided
-const maybe = Theme.get(false); // Theme | undefined
+// throws if not provided
+const { user } = UserProfile.get();
+
+// Theme | undefined
+const maybe = Theme.get(false);
 ```
 
 Called while a component renders, it uses that component's context, subscribes it to the properties it reads, and re-renders it if the provided instance is replaced or arrives later. Anywhere else, an event handler or a timer included, it reads the root context, untracked; no host is needed for that.
@@ -125,10 +128,17 @@ import { Context, Model } from '@expressive/mvc';
 class User extends Model {
   id = 0;
 
-  static get<T extends User>(this: Model.Extends<T>, id?: T['id'] | false): T {
-    if (typeof id != 'number') return (id === false ? super.get(false) : super.get()) as T;
+  static get<T extends User>(
+    this: Model.Extends<T>,
+    id?: T['id'] | false
+  ): T {
+    if (id === false) return super.get(false) as T;
+    if (typeof id != 'number') return super.get() as T;
 
-    return Context.get(this, (context) => context.get(Directory).find(id) as T);
+    return Context.get(
+      this,
+      (context) => context.get(Directory).find(id) as T
+    );
   }
 }
 ```
@@ -169,9 +179,14 @@ state.get(null); // true if destroyed
 ### `get(Type, required?)` - context lookup
 
 ```ts
-const parent = child.get(Parent); // throws if not found
-const maybe = child.get(Parent, false); // undefined if not found
-const user = session.get(User, 5); // User.get(5), from session's context
+// throws if not found
+const parent = child.get(Parent);
+
+// undefined if not found
+const maybe = child.get(Parent, false);
+
+// User.get(5), from session's context
+const user = session.get(User, 5);
 ```
 
 To watch instances of a type as they arrive, use the [`get(Type, callback)` instruction](/mvc/api/instructions#get), or `Context.get(state).get(Type, callback)` outside a class.
@@ -179,8 +194,11 @@ To watch instances of a type as they arrive, use the [`get(Type, callback)` inst
 ### `get(Model)` - owner
 
 ```ts
-const owner = child.get(Model); // throws if it has none
-const maybe = child.get(Model, false); // undefined if it has none
+// throws if it has none
+const owner = child.get(Model);
+
+// undefined if it has none
+const maybe = child.get(Model, false);
 
 const stop = parent.get(Model, (child) => {
   return () => {
@@ -194,7 +212,8 @@ const stop = parent.get(Model, (child) => {
 ### `set()` - await pending flush
 
 ```ts
-const updated = await state.set(); // names of the fields which changed
+// names of the fields which changed
+const updated = await state.set();
 ```
 
 Waits for this instance's pending updates. The list is readable at once too - `state.set()[0]` - and empty if nothing is pending. While an async `new()` holds the instance it waits for that, and rejects if the instance is destroyed first. It also activates an instance created with `new` instead of `.new()`.
@@ -203,7 +222,9 @@ Waits for this instance's pending updates. The list is readable at once too - `s
 
 ```ts
 state.set({ count: 5, name: 'Alice' });
-state.set(saved, true); // silent - no events, no report if destroyed
+
+// silent - no events, no report if destroyed
+state.set(saved, true);
 ```
 
 Assigns known properties, `_` fields included, and replaces methods, which are bound like the originals. Unknown keys, computeds and `is` are ignored.
@@ -228,9 +249,14 @@ const stop = state.set('count', (key, self) => {
   console.log('count is now', self.count);
 });
 
-state.set('my-event', onEvent); // custom events too
-state.set(null, () => console.log('destroyed')); // null - destruction
-state.set((key, self) => console.log('updated:', key)); // every key
+// custom events too
+state.set('my-event', onEvent);
+
+// null - destruction
+state.set(null, () => console.log('destroyed'));
+
+// every key
+state.set((key) => console.log('updated:', key));
 ```
 
 Runs synchronously on every assignment which changes the value, and on `set(key)`. It does not run on registration. Without a key it hears every key and custom event, but not destruction.
@@ -240,7 +266,9 @@ The callback can return a function, called once when the batch settles - once al
 ### `set(key)` - dispatch an event
 
 ```ts
-state.set('count'); // an update event, without changing the value
+// an update event, without changing the value
+state.set('count');
+
 state.set('my-event'); // custom event
 state.set(Symbol('x')); // symbol event
 ```

@@ -6,13 +6,20 @@ description: TypeScript type aliases on the Model namespace
 Types live on the thing they describe: `Model.*`, `Component.*`, `Context.*`, and `set.*`, `get.*`, `ref.*`, `def.*`, `has.*`, `map.*` for the instructions. Import the owner and the types come with it:
 
 ```ts
-import type { Component, Context, Model } from '@expressive/mvc';
+import type {
+  Component,
+  Context,
+  Model
+} from '@expressive/mvc';
 ```
 
 ## Classes
 
 ```ts
-function lookup<T extends Model>(Type: Model.Extends<T>): T | undefined;
+function lookup<T extends Model>(
+  Type: Model.Extends<T>
+): T | undefined;
+
 function create<T extends Model>(Type: Model.Type<T>): T;
 ```
 
@@ -28,8 +35,11 @@ class FormState extends Model {
   _handle = null;
 }
 
-type Properties = Model.Property<FormState>; // 'foo' | 'bar' | '_handle'
-type Fields = Model.Field<FormState>; // 'foo' | 'bar'
+// 'foo' | 'bar' | '_handle'
+type Properties = Model.Property<FormState>;
+
+// 'foo' | 'bar'
+type Fields = Model.Field<FormState>;
 ```
 
 - `Model.Property<T>` - keys of `T` without the inherited members (`get`, `set`, `is`, etc.). The key set for what can be assigned: `Model.Assign<T>` and component props.
@@ -66,7 +76,13 @@ type Assign<T> = Record<string, unknown> & {
 What [`Model.new()`](/mvc/api/state#modelnewargs) accepts, for a constructor which passes its arguments on:
 
 ```ts
-type Args<T> = (Args<T> | Init<T> | Overlay<T> | Context | void)[];
+type Args<T> = (
+  | Args<T>
+  | Init<T>
+  | Overlay<T>
+  | Context
+  | void
+)[];
 ```
 
 `Overlay<T>` accepts the same objects as `Model.Assign<T>`; it is not exported.
@@ -79,7 +95,12 @@ A callback among them:
 type Init<T> = (
   this: T,
   thisArg: T
-) => Promise<void> | (() => void) | Args<T> | Overlay<T> | void;
+) =>
+  | Promise<void>
+  | (() => void)
+  | Args<T>
+  | Overlay<T>
+  | void;
 ```
 
 ### `Model.On<T>`
@@ -89,7 +110,15 @@ The handler object of [`Model.on()`](/mvc/api/state#modelonhandler):
 ```ts
 interface On<T> {
   type?(type: Model.Extends<T>): void;
-  setup?(this: T, self: T): void | (() => void) | Promise<void> | Args<T> | Overlay<T>;
+  setup?(
+    this: T,
+    self: T
+  ):
+    | void
+    | (() => void)
+    | Promise<void>
+    | Args<T>
+    | Overlay<T>;
   ready?(this: T, self: T): void | (() => void);
   method?(this: T, key: string, fn: Function, self: T): void;
   catch?(
@@ -112,7 +141,10 @@ type OnEvent<T> = (
 ) => void | (() => void) | null;
 
 // get(effect)
-type Effect<T, R = EffectCallback | Promise<void> | null | void> = (
+type Effect<
+  T,
+  R = EffectCallback | Promise<void> | null | void
+> = (
   this: T,
   current: T,
   update: readonly Event<T>[]
@@ -124,7 +156,8 @@ type EffectCallback = (update: boolean | null) => void;
 type Release<R = void> = (() => void) & PromiseLike<R>;
 
 // what set() returns
-type Updated<T> = readonly Event<T>[] & PromiseLike<readonly Event<T>[]>;
+type Updated<T> = readonly Event<T>[] &
+  PromiseLike<readonly Event<T>[]>;
 ```
 
 Awaiting a `Model.Release` gives the value of the latest run of an async effect. A sync effect returns its cleanup, so there is none.

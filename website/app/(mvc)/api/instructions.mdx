@@ -40,7 +40,8 @@ A required value. Reading it throws a promise which resolves on assignment, and 
 
 ```ts
 bio = set('', (next, prev) => {
-  if (next.length > 280) throw false; // reject - never stored
+  // reject - never stored
+  if (next.length > 280) throw false;
 });
 ```
 
@@ -144,9 +145,14 @@ A downstream callback may return `false` to leave the instance out. Its cleanup 
 ### `get(Model)` - owner
 
 ```ts
-owner = get(Model); // the Model which owns this one - throws if none
-maybe = get(Model, false); // undefined at the root
-owned = get(Model, true); // every Model this one owns
+// the Model which owns this one - throws if none
+owner = get(Model);
+
+// undefined at the root
+maybe = get(Model, false);
+
+// every Model this one owns
+owned = get(Model, true);
 ```
 
 `Model` reads ownership instead of context - see [`state.get(Model)`](/mvc/api/state#getmodel---owner).
@@ -177,7 +183,8 @@ interface ref.Object<T> {
   is: Model; // the instance the field belongs to
   key: string;
   get(): T | null;
-  get(callback: (value: T) => void): () => void; // on each assignment
+  // on each assignment
+  get(callback: (value: T) => void): () => void;
 }
 ```
 

@@ -16,7 +16,11 @@ class Counter extends Component {
   }
 
   render() {
-    return <button onClick={this.increment}>{this.count}</button>;
+    return (
+      <button onClick={this.increment}>
+        {this.count}
+      </button>
+    );
   }
 }
 
@@ -185,7 +189,10 @@ Every Component is a Suspense boundary for its own `render()` and for its childr
 ```tsx
 class DataView extends Component {
   fallback = (<span>Loading...</span>);
-  data = set(async () => fetch('/api/data').then((r) => r.json()));
+  data = set(async () => {
+    const res = await fetch('/api/data');
+    return res.json();
+  });
 
   render() {
     return <pre>{JSON.stringify(this.data, null, 2)}</pre>;

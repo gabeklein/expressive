@@ -79,7 +79,9 @@ class Cart extends Model {
 function AddButton({ item }: { item: string }) {
   const { add } = Cart.get();
 
-  return <button onClick={() => add(item)}>Add {item}</button>;
+  return (
+    <button onClick={() => add(item)}>Add {item}</button>
+  );
 }
 
 function Badge() {
@@ -115,7 +117,9 @@ export class Clock extends Component {
 
   protected new() {
     this.get(() => {
-      const timer = setInterval(() => (this.now = new Date()), 1000);
+      const timer = setInterval(() => {
+        this.now = new Date();
+      }, 1000);
 
       return () => clearInterval(timer);
     });
@@ -164,7 +168,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import expressive from "@expressive/react/vite";
 
-export default defineConfig({ plugins: [react(), expressive()] });
+export default defineConfig({
+  plugins: [react(), expressive()]
+});
 ```
 
 Editing a method, getter, `render()` or subcomponent then updates the instances on the page, and they keep their values. Changing a field reloads the page. Changing `new()` does neither: instances already on the page do not run it again, so reload to see it.

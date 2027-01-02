@@ -96,7 +96,8 @@ test('resolves when the request does', async () => {
 
 ```ts
 test('round-trips a form', () => {
-  const snapshot = Form.new({ name: 'Alice', email: 'a@b.c' }).get();
+  const form = Form.new({ name: 'Alice', email: 'a@b.c' });
+  const snapshot = form.get();
   const restored = Form.new();
 
   restored.set(snapshot);

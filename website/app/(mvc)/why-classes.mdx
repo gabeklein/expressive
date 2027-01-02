@@ -35,7 +35,9 @@ class UserSettings extends Model {
 
   // follows the fields it reads
   get dirty() {
-    return this.name !== this.initial.name || this.email !== this.initial.email;
+    const { name, email, initial } = this;
+
+    return name !== initial.name || email !== initial.email;
   }
 
   async save() {
@@ -45,7 +47,10 @@ class UserSettings extends Model {
       const body = new FormData();
       body.append('name', this.name);
       body.append('email', this.email);
-      await fetch(`/api/users/${this.userId}`, { method: 'PUT', body });
+      await fetch(`/api/users/${this.userId}`, {
+        method: 'PUT',
+        body
+      });
       this.initial = { name: this.name, email: this.email };
     } catch (e) {
       this.error = (e as Error).message;
@@ -94,7 +99,10 @@ function UserSettings({ userId }: { userId: string }) {
       const body = new FormData();
       body.append('name', name);
       body.append('email', email);
-      await fetch(`/api/users/${userId}`, { method: 'PUT', body });
+      await fetch(`/api/users/${userId}`, {
+        method: 'PUT',
+        body
+      });
       setInitial({ name, email });
     } catch (e) {
       setError((e as Error).message);
@@ -130,7 +138,13 @@ const UserSettingsPage = ({ userId }: { userId: string }) => (
 );
 
 function UserSettingsForm() {
-  const { is: settings, name, dirty, saving, save } = UserSettings.get();
+  const {
+    is: settings,
+    name,
+    dirty,
+    saving,
+    save
+  } = UserSettings.get();
 
   return (
     <>
@@ -138,7 +152,9 @@ function UserSettingsForm() {
         value={name}
         onChange={(e) => (settings.name = e.target.value)}
       />
-      <button disabled={!dirty || saving} onClick={save}>Save</button>
+      <button disabled={!dirty || saving} onClick={save}>
+        Save
+      </button>
     </>
   );
 }
@@ -160,7 +176,8 @@ The form owns nothing, so a second view of the same feature is a second function
 test('marks form dirty after edit', async () => {
   const form = UserSettings.new({ userId: 'u1' });
 
-  await form.get(async ($) => $.initial); // wait for it to load
+  // wait for it to load
+  await form.get(async ($) => $.initial);
 
   form.name = 'New Name';
   expect(form.dirty).toBe(true);

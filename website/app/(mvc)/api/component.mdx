@@ -12,7 +12,11 @@ class Counter extends Component {
   count = 0;
 
   render() {
-    return <button onClick={() => this.count++}>{this.count}</button>;
+    return (
+      <button onClick={() => this.count++}>
+        {this.count}
+      </button>
+    );
   }
 }
 
@@ -121,7 +125,10 @@ See [the guide](/mvc/guides/components#subcomponents) for when to use one.
 An activated Component instance is itself a renderable element - place it as `{instance}`, alone or in an array:
 
 ```tsx
-const items = [Item.new({ label: 'First' }), Item.new({ label: 'Second' })];
+const items = [
+  Item.new({ label: 'First' }),
+  Item.new({ label: 'Second' })
+];
 
 <ul>{items}</ul>;
 ```
@@ -135,7 +142,10 @@ const items = [Item.new({ label: 'First' }), Item.new({ label: 'Second' })];
 The bare `Component` class - not a subclass - with a `for` attribute provides one instance to its children. [Context](/mvc/guides/context#providing-with-component-for) shows it in use.
 
 ```tsx
-<Component for={Session} name="Ada" is={(session) => void session.load()}>
+<Component
+  for={Session}
+  name="Ada"
+  is={(session) => void session.load()}>
   <App />
 </Component>
 ```

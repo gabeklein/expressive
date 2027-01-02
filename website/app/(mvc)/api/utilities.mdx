@@ -20,18 +20,30 @@ import { Context } from '@expressive/mvc';
 const ctx = new Context({ AppState, UserState });
 const app = ctx.get(AppState);
 
-const child = ctx.push({ PageControl }, () => console.log('page closed'));
+const child = ctx.push({ PageControl }, () => {
+  console.log('page closed');
+});
+
 child.pop();
 ```
 
 ### Constructor forms
 
 ```ts
-new Context();                        // empty
-new Context(parentContext);           // child of parent
-new Context(StateClass);              // create, register and activate a state
-new Context(stateInstance);           // register (and activate) an existing instance
-new Context({ a: A, b: instance });   // several at once
+// empty
+new Context();
+
+// child of parent
+new Context(parentContext);
+
+// create, register and activate a state
+new Context(StateClass);
+
+// register (and activate) an existing instance
+new Context(stateInstance);
+
+// several at once
+new Context({ a: A, b: instance });
 ```
 
 Every input is registered before any activates, so siblings resolve each other with `get`. Keys are only used to name a bad input in the error.
@@ -39,18 +51,41 @@ Every input is registered before any activates, so siblings resolve each other w
 ### Methods
 
 ```ts
-ctx.get(Type);                        // upstream lookup - throws if missing
-ctx.get(Type, false);                 // optional - undefined if missing
-ctx.get(Type, callback);              // watch above and below - returns unsubscribe
-ctx.get(Type, callback, false);       // watch above only
-ctx.get(Type, callback, true);        // watch below only
-ctx.add(state, explicit?);            // register one instance, without activating it
-ctx.push(input?, cleanup?);           // create a child context with inputs registered
-ctx.pop();                            // tear down this context and descendants
-Context.get(state);                   // static - a state's home context
-Context.get();                        // static - the rendering component's context, else root
-Context.get(Type, compute);           // static - resolve a static get (overrides)
-Context.root;                         // process-wide registry
+// upstream lookup - throws if missing
+ctx.get(Type);
+
+// optional - undefined if missing
+ctx.get(Type, false);
+
+// watch above and below - returns unsubscribe
+ctx.get(Type, callback);
+
+// watch above only
+ctx.get(Type, callback, false);
+
+// watch below only
+ctx.get(Type, callback, true);
+
+// register one instance, without activating it
+ctx.add(state, explicit?);
+
+// create a child context with inputs registered
+ctx.push(input?, cleanup?);
+
+// tear down this context and descendants
+ctx.pop();
+
+// static - a state's home context
+Context.get(state);
+
+// static - the rendering component's context, else root
+Context.get();
+
+// static - resolve a static get (overrides)
+Context.get(Type, compute);
+
+// process-wide registry
+Context.root;
 ```
 
 - A watch calls back with `(found, downstream)` for those present and those which arrive later. What it returns runs when the instance leaves.
@@ -156,7 +191,13 @@ Methods are bound on first read, one function per instance. `unbind` gives the o
 The layer beneath `Model`, for tooling and for classes of your own.
 
 ```ts
-import { event, listener, observer, touch, watch } from '@expressive/mvc/observable';
+import {
+  event,
+  listener,
+  observer,
+  touch,
+  watch
+} from '@expressive/mvc/observable';
 ```
 
 ### `watch(target, callback, recursive?, transition?)`
@@ -192,9 +233,14 @@ const stop = listener(state, (key) => {
 Dispatch a signal.
 
 ```ts
-event(state, 'my-event');           // same as state.set('my-event')
-event(state);                       // ready - activates an instance made with `new`
-event(state, null);                 // same as state.set(null)
+// same as state.set('my-event')
+event(state, 'my-event');
+
+// ready - activates an instance made with `new`
+event(state);
+
+// same as state.set(null)
+event(state, null);
 ```
 
 `event(target, key, true)` records a key without telling listeners. They still get `false` when the batch settles.
@@ -220,7 +266,8 @@ class Counter {
 }
 
 const counter = new Counter();
-event(counter); // ready - a watcher runs nothing before this
+// ready - a watcher runs nothing before this
+event(counter);
 
 watch(counter, ({ count }) => console.log(count)); // 0
 counter.count = 1; // 1
@@ -245,7 +292,9 @@ function accept<T extends Record<string, unknown>>(
   classes: T,
   replace?: readonly string[]
 ): T;
-function replaced(listener: (event: Replaced) => void): () => void;
+function replaced(
+  listener: (event: Replaced) => void
+): () => void;
 
 interface Replaced {
   id: string;

@@ -10,7 +10,8 @@ Two copies of `@expressive/mvc` in one app do not see each other: a class from o
 The packages built on the core declare it as a **peer dependency**, so the app installs it and all of them resolve that copy. When the symptom appears, look for a second one:
 
 ```bash
-npm ls @expressive/mvc   # or: pnpm why @expressive/mvc, bun pm ls
+# or: pnpm why @expressive/mvc, bun pm ls
+npm ls @expressive/mvc
 ```
 
 Two paths in that list mean a package depended on the core instead of peering on it, or a range kept two versions apart. A copy bundled into a library's own build does not show up in the list at all. Align the ranges and install again.

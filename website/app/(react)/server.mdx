@@ -23,7 +23,9 @@ export class Sidebar extends Component {
     const { open, items } = this;
 
     return (
-      <aside data-open={open} onClick={() => (this.open = !open)}>
+      <aside
+        data-open={open}
+        onClick={() => (this.open = !open)}>
         {items.join()}
       </aside>
     );
@@ -81,7 +83,9 @@ To fetch once, fetch in the framework, in a server component or a loader, and pa
 
 ```tsx
 let app!: App;
-const html = renderToString(<App is={(a) => void (app = a)} />);
+const html = renderToString(
+  <App is={(a) => void (app = a)} />
+);
 
 Context.get(app)!.pop();
 ```

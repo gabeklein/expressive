@@ -21,7 +21,8 @@ Call it in the constructor of the class that declares the instructions:
 import { Model, def } from '@expressive/mvc';
 
 function clamped(value: number, min: number, max: number) {
-  const clamp = (next: number) => Math.min(max, Math.max(min, next));
+  const clamp = (next: number) =>
+    Math.min(max, Math.max(min, next));
 
   return def<number>((key, self, state) => {
     if (key in state) state[key] = clamp(state[key]);
@@ -65,7 +66,10 @@ function title(value: string) {
   return def<string>((key, self, state) => {
     document.title = key in state ? state[key] : value;
 
-    return { value, set: (next) => void (document.title = next) };
+    return {
+      value,
+      set: (next) => void (document.title = next)
+    };
   });
 }
 
@@ -108,7 +112,10 @@ function stored<T>(name: string, fallback: T) {
     if (saved !== null) state[key] = JSON.parse(saved);
     else if (!(key in state)) state[key] = fallback;
 
-    return { set: (next) => localStorage.setItem(name, JSON.stringify(next)) };
+    return {
+      set: (next) =>
+        localStorage.setItem(name, JSON.stringify(next))
+    };
   });
 }
 

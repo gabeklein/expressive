@@ -17,9 +17,14 @@ Reads through the plain instance do not subscribe:
 
 ```ts
 state.get((current) => {
-  console.log(current.value); // subscribes to `value`
-  console.log(current.is.other); // does not - `is` is the instance
-  console.log(state.other); // does not
+  // subscribes to `value`
+  console.log(current.value);
+
+  // does not - `is` is the instance
+  console.log(current.is.other);
+
+  // does not
+  console.log(state.other);
 });
 ```
 
@@ -54,9 +59,20 @@ A computed is a property derived from other properties. Use a normal class gette
 ```ts
 class Stats extends Model {
   values: number[] = [];
-  get count() { return this.values.length; }
-  get sum() { return this.values.reduce((a, b) => a + b, 0); }
-  get average() { return this.count === 0 ? 0 : this.sum / this.count; }
+
+  get count() {
+    return this.values.length;
+  }
+
+  get sum() {
+    return this.values.reduce((a, b) => a + b, 0);
+  }
+
+  get average() {
+    const { count, sum } = this;
+
+    return count === 0 ? 0 : sum / count;
+  }
 }
 ```
 
@@ -123,7 +139,10 @@ class TodoList extends Component {
       if (saved) this.items = JSON.parse(saved);
 
       return this.set('items', () => {
-        localStorage.setItem('todos', JSON.stringify(this.items));
+        localStorage.setItem(
+          'todos',
+          JSON.stringify(this.items)
+        );
       });
     });
   }

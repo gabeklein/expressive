@@ -20,7 +20,9 @@ class ContactForm extends Component {
   first = ref<HTMLInputElement>((el) => el.focus());
 
   get emailError() {
-    return /^.+@.+\..+$/.test(this.email) ? undefined : 'Enter a valid email.';
+    return /^.+@.+\..+$/.test(this.email)
+      ? undefined
+      : 'Enter a valid email.';
   }
 
   get valid() {
@@ -108,7 +110,9 @@ class ProfileForm extends Model {
   }
 
   get dirty() {
-    return this.name !== this.saved.name || this.email !== this.saved.email;
+    const { name, email, saved } = this;
+
+    return name !== saved.name || email !== saved.email;
   }
 }
 ```
@@ -129,7 +133,9 @@ class Search extends Model {
       if (!query) return;
 
       const abort = new AbortController();
-      const timer = setTimeout(() => this.search(query, abort.signal), 300);
+      const timer = setTimeout(() => {
+        this.search(query, abort.signal);
+      }, 300);
 
       return () => {
         clearTimeout(timer);

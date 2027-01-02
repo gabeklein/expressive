@@ -33,8 +33,11 @@ A `Component` shows its own `fallback` while something `render()` read is loadin
 The factory is **lazy**: it runs the first time something reads the field. A second argument changes that:
 
 ```tsx
-data = set(async () => fetchData(), true); // runs at activation
-avatar = set(async () => fetchAvatar(), false); // undefined while loading, no suspense
+// runs at activation
+data = set(async () => fetchData(), true);
+
+// undefined while loading, no suspense
+avatar = set(async () => fetchAvatar(), false);
 ```
 
 With `true`, effects and `await state.set()` wait for the result, and a failure is reported even if nothing reads the field - see [below](#error-handling).
@@ -70,10 +73,14 @@ The factory runs once. Assign a new value to refresh:
 
 ```tsx
 class Feed extends Model {
-  posts = set(async () => fetch('/api/posts').then((r) => r.json()));
+  posts = set(async () => {
+    const res = await fetch('/api/posts');
+    return res.json();
+  });
 
   async refresh() {
-    this.posts = await fetch('/api/posts').then((r) => r.json());
+    const res = await fetch('/api/posts');
+    this.posts = await res.json();
   }
 }
 ```

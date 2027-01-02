@@ -68,7 +68,9 @@ class Session extends Model {
   get greeting() {
     const { user, _authorized } = this;
 
-    return _authorized ? `Welcome back, ${user}` : 'Please sign in';
+    return _authorized
+      ? `Welcome back, ${user}`
+      : 'Please sign in';
   }
 
   signIn(user: string, token: string) {

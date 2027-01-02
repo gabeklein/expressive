@@ -141,7 +141,12 @@ function SettingsPanel() {
 function Editor() {
   const { is: draft, name } = Draft.get();
 
-  return <input value={name} onChange={(e) => (draft.name = e.target.value)} />;
+  return (
+    <input
+      value={name}
+      onChange={(e) => (draft.name = e.target.value)}
+    />
+  );
 }
 ```
 
@@ -155,8 +160,11 @@ Inside a Model class, the `get` instruction declares a context dependency as a f
 import { Model, get } from '@expressive/mvc';
 
 class Panel extends Model {
-  theme = get(Theme); // required - throws if not in context
-  maybe = get(OptionalSvc, false); // optional - T | undefined
+  // required - throws if not in context
+  theme = get(Theme);
+
+  // optional - T | undefined
+  maybe = get(OptionalSvc, false);
 }
 ```
 
@@ -180,8 +188,12 @@ class Tab extends Model {
 }
 
 <Component for={TabGroup}>
-  <Component for={Tab} label="Home"><HomeTab /></Component>
-  <Component for={Tab} label="Profile"><ProfileTab /></Component>
+  <Component for={Tab} label="Home">
+    <HomeTab />
+  </Component>
+  <Component for={Tab} label="Profile">
+    <ProfileTab />
+  </Component>
 </Component>;
 ```
 

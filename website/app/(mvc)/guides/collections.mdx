@@ -66,8 +66,11 @@ game.get(($) => {
   console.log($.board.get(0));
 });
 
-game.board.set(0, 'X'); // reruns the effect
-game.board.set(5, 'O'); // does not - the effect only read index 0
+// reruns the effect
+game.board.set(0, 'X');
+
+// does not - the effect only read index 0
+game.board.set(5, 'O');
 ```
 
 `push` appends, `put(index, ...values)` inserts, and `pop(index?, count?)` removes.
@@ -109,7 +112,9 @@ A factory decides what joins. Returning `undefined` or `null` adds nothing, and 
 ```ts
 class Inbox extends Model {
   messages = has((dto: MessageDto) =>
-    dto.deleted ? undefined : new Message({ info: dto, id: dto.id })
+    dto.deleted
+      ? undefined
+      : new Message({ info: dto, id: dto.id })
   );
 }
 ```
@@ -152,8 +157,11 @@ form.get(($) => {
   console.log($.values.get('email'));
 });
 
-form.values.set('email', 'ada@example.com'); // reruns the effect
-form.values.set('name', 'Ada'); // does not - the effect only read email
+// reruns the effect
+form.values.set('email', 'ada@example.com');
+
+// does not - the effect only read email
+form.values.set('name', 'Ada');
 ```
 
 Given a factory, `set` calls it, and stores the result under its first argument:
@@ -186,11 +194,16 @@ class Cell extends Model {
 
 class Sheet extends Model {
   plain = map<string, { value: string }>();
-  cells = map((id: string, value = '') => new Cell({ value }));
+  cells = map(
+    (id: string, value = '') => new Cell({ value })
+  );
 
   edit(id: string, value: string) {
-    this.plain.get(id)!.value = value; // no update
-    this.cells.get(id)!.value = value; // updates readers of this cell
+    // no update
+    this.plain.get(id)!.value = value;
+
+    // updates readers of this cell
+    this.cells.get(id)!.value = value;
   }
 }
 ```
