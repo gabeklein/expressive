@@ -445,6 +445,7 @@ export default () => db.transaction(() => {
 
 - Make the gate's Models inside: one made before the transaction that queries in `new()` hangs the request. Return the reply. Gates are in `expressive-rpc/gates.md`.
 - On SQLite and PGlite the folder's requests then run one at a time. `PGConnection` runs transactions side by side, so two can still be given the same `row`.
+- A hook there that `fetch`es the app, or awaits a query begun outside the transaction, hangs on SQLite and PGlite, and every later read and write waits with it, even once the client gives up. Call the server function directly, which joins, or return a function, which runs after commit.
 - A host without interactive transactions needs a database trigger.
 
 ## Live rows

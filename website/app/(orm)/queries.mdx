@@ -141,7 +141,7 @@ await db.transaction(async () => {
 
 Everything awaited inside joins the transaction, with nothing to pass along. A throw undoes it: the rows, and the objects in memory. A transaction inside another joins it and is not a savepoint, so if you catch its error, what it wrote is kept.
 
-On SQLite, other statements on the connection wait for it to end, so keep slow work such as a request to another service outside.
+On SQLite, other statements on the connection wait for it to end, so keep slow work such as a request to another service outside. A request to the app itself hangs there if it reads or writes: it waits for the transaction, which waits for its answer. Every later read and write waits with them. Call the server function directly, which joins the transaction.
 
 ## Raw SQL
 

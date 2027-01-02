@@ -90,7 +90,7 @@ Post.on({
 
 Each runs before the write. A throw stops it, and the caller gets the error.
 
-A function it returns runs after, once the write can no longer be undone: in a [transaction](/orm/queries#transactions), after the commit, and never if it is rolled back. So a file isn't removed for a delete which didn't happen. An error there is logged, and the write stands. That suits an email or a file, and not a row which must be there: write that in the same transaction.
+A function it returns runs after, once the write can no longer be undone: in a [transaction](/orm/queries#transactions), after the commit, and never if it is rolled back. So a file isn't removed for a delete which didn't happen. An error there is logged, and the write stands. That suits an email or a file, and not a row which must be there: write that in the same transaction. On SQLite and PGlite, a hook inside a transaction which `fetch`es the app, or waits for a query begun outside, [hangs](/orm/queries#transactions). Do that in the function it returns.
 
 - The row given to `update` is read before the write, and not in one step with it. Two updates at the same moment can be given the same row, so a rule which must hold then belongs in the database, or in an update [by filter](#many-at-once).
 - Hooks run for an insert, and for an update or delete of one row. They don't run for a write by filter, a `Query`, or rows the database deletes itself by `onDelete`.
