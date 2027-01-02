@@ -1,6 +1,6 @@
 import { def } from '@expressive/mvc';
 
-import { day, midnight } from './day';
+import { day, midnight, misdated } from './day';
 import { Config, configure, Field, Fixed, Nullable, Omissible, Optional, scoped } from './Field';
 import { now } from './query/Value';
 import { type Type } from './Type';
@@ -425,7 +425,7 @@ class TimeColumn extends Field<Date> {
     if (!value)
       return undefined;
 
-    const date = value instanceof Date || typeof value == "string" || typeof value == "number"
+    const date = value instanceof Date || typeof value == "string" && !misdated(value) || typeof value == "number"
       ? this.parse(value)
       : undefined;
 
@@ -509,7 +509,7 @@ declare namespace date {
 /**
  * A Date column - options as `str()`.
  *
- * A write takes a Date, a date string or epoch milliseconds, and throws for anything unparseable. `0` and `""` count as no value.
+ * A write takes a Date, a date string or epoch milliseconds, and throws for anything unparseable or a day the calendar lacks, such as `2027-02-30`. `0` and `""` count as no value.
  */
 function date<T extends date.Options[]>(...config: T & Exact<T, date.Datatypes>): Infer<T, Date> {
   return column(date, TimeColumn, { kind: Date, datatype: "timestamp" }, ...config);

@@ -1406,6 +1406,27 @@ describe("unsupported", () => {
 describe("calendar days", () => {
   afterEach(() => vi.unstubAllEnvs());
 
+  it("will refuse a day outside the calendar from a page", async () => {
+    class Task extends Ruled {
+      due = date({ datatype: "date" });
+      at = date(null);
+    }
+
+    const db = Memory.new({ Task });
+    Task.read = () => true;
+    Task.write = () => true;
+
+    const type: Any = Thin["client"]({ address: AT.address, name: "Task" }, Task["server"](AT));
+    const task = await type.where(true).insert({ due: "2028-02-29" });
+    const refused = (given: string) => ({ code: "invalid", message: `Got '${given}' but value must be a Date or date string.` });
+
+    await expect(type.insert({ due: "2027-13-01" })).rejects.toMatchObject(refused("2027-13-01"));
+    await expect(task.set({ due: "2027-02-30" })).rejects.toMatchObject(refused("2027-02-30"));
+    await expect(task.set({ at: "2027-02-30T10:00:00.000Z" })).rejects.toMatchObject(refused("2027-02-30T10:00:00.000Z"));
+    await expect(type.query({ due: "2027-02-30" })).rejects.toMatchObject(refused("2027-02-30"));
+    expect(await db.select("task", [])).toMatchObject([{ due: "2028-02-29" }]);
+  });
+
   for (const zone of ["America/New_York", "Asia/Tokyo"])
     it(`will keep the day between a UTC server and ${zone}`, async () => {
       class Task extends Ruled {
