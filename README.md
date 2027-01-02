@@ -99,9 +99,9 @@ npx expressive dev build     # the same app for production, in dist/
 node dist/server/index.js
 ```
 
-**The database comes with it.** The first run creates the file and its tables, and a later run adds new columns that are optional or have a default. On Node 24 or Bun there is no database to install, schema file, generated client or migration command before the first row. Moving to Postgres, embedded Postgres (PGlite) or memory for tests changes one import and one line, plus the driver's package where it needs one. Two related tables and a query across them are [one file and no command](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/first-database), against three files and one command with Drizzle, or three and two with Prisma, each laid out as its docs do.
+**The database comes with it.** The first run creates the file and its tables, and a later run adds new columns that are optional or have a default. On Node 24 or Bun there is no database to install, schema file or migration command before the first row. Moving to Postgres, embedded Postgres (PGlite) or memory for tests changes one import and one line, plus the driver's package where it needs one. Two related tables and a query across them are [one file and no command](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/first-database), against three files and one command with Drizzle, or three and two with Prisma, each in its documented setup.
 
-**Features stack.** With UI components, forms, server calls, Postgres, email, typed environment and a command line, an app installs [56 packages](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/features-stacking), against 261 for a typical Next.js stack.
+**Features stack.** With UI components, forms, server calls, Postgres, email, typed environment and a command line, an app installs [56 packages](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/features-stacking), against 261 for one common Next.js stack. Each pick is listed there, and `@expressive/ui` covers less than Radix today.
 
 What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconfig.json` adds type checking.
 
