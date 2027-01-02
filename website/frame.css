@@ -9,3 +9,10 @@ html:root[data-quiet] {
 [data-quiet] .record:empty {
   display: none;
 }
+
+/* Safari zooms the whole page in on a field of smaller text. */
+@media (pointer: coarse) {
+  :is(input, select, textarea):not([type='range'], [type='checkbox']) {
+    font-size: 16px !important;
+  }
+}
