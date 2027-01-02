@@ -92,6 +92,8 @@ expressive dev build           dist/server/index.js
 node dist/server/index.js      run it - on the variable PORT, else index.ts's port, else 3000
 ```
 
+Where no AGENTS.md, CLAUDE.md or installed `expressive` skill points to the guides in `node_modules`, `expressive dev` asks a person at the terminal once whether to add a note to AGENTS.md. With no terminal it prints the guide to read and changes nothing; in CI, neither.
+
 ### Server edits in dev
 
 A save runs that file again and the files importing it. Variables and static fields there start over. A Model made at a file's top level with `X.new()` keeps its state, runs edited methods, and has its listeners registered once.
