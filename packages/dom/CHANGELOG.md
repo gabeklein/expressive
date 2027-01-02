@@ -1,5 +1,11 @@
 # @expressive/dom
 
+## 0.15.2
+
+### Patch Changes
+
+- [#1207](https://github.com/gabeklein/expressive/pull/1207) [`915d195`](https://github.com/gabeklein/expressive/commit/915d195f4c27a78ce3cb20a3c6c86a05384a8046) A controlled field keeps what was typed while the render its handler caused is still to come, as with an input bound to the route's query. It went back to the old value in between, which dropped fast keystrokes, moved the caret to the end and broke input methods.
+
 ## 0.15.1
 
 ### Patch Changes

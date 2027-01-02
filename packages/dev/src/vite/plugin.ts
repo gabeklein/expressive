@@ -301,7 +301,14 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   const ownsApi = (file: string) => !!apiRoute(file);
 
   const scans = new Map<string, { read: Map<string, string | undefined>; scan: Promise<RouteScan> }>();
-  const bases = new Set<string>();
+
+  /** What the tables of routes and gates are read from, each by its stamp then - the first kept, so a table read before a change is seen to be stale. */
+  const bases = new Map<string, string | undefined>();
+  const basedOn = (file: string) => {
+    const key = normalizePath(file);
+
+    if (!bases.has(key)) bases.set(key, stampOf(file));
+  };
 
   const cached = (file: string, sources: Sources, scan: (source: string, sources: Sources) => Promise<RouteScan>) => {
     let known = scans.get(file);
@@ -310,7 +317,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const read = new Map([[file, stampOf(file)]]);
       const watch = (file: string) => {
         read.set(file, stampOf(file));
-        bases.add(normalizePath(file));
+        basedOn(file);
       };
 
       scans.set(file, (known = { read, scan: scan(readFileSync(file, "utf8"), { ...sources, watch }) }));
@@ -629,6 +636,12 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     return modules.filter((_, i) => altered[i]);
   };
   const isPrivate = (file: string) => !!privateOf(file) || inApi(file);
+
+  /** The stamp each of the app's modules on the dev server last loaded at, by id. */
+  const loaded = new Map<string, string | undefined>();
+  /** The files a request had run again before the watcher told of it, each by its stamp then. */
+  const renewed = new Map<string, string | undefined>();
+  const isRenewed = (file: string) => renewed.has(file) && renewed.get(file) === stampOf(file);
   const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
   const SERVER_CODE = "`_` modules and api/ hold server code; the client gets none of it.";
   let scripts: Map<string, string> | undefined;
@@ -862,7 +875,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
         if (!hotter) return;
 
-        hotter.reload(update);
+        hotter.reload(update, isRenewed(update.file));
         return [];
       },
     },
@@ -1127,6 +1140,19 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       }
 
       runner = host;
+
+      const { moduleGraph, pluginContainer } = ssr;
+      const load = pluginContainer.load.bind(pluginContainer);
+      const changed = moduleGraph.onFileChange.bind(moduleGraph);
+
+      moduleGraph.onFileChange = file => void (isRenewed(file) || changed(file));
+
+      pluginContainer.load = id => {
+        if (!/^\0|\/node_modules\//.test(id)) loaded.set(id, stampOf(fileOf(id)));
+
+        return load(id);
+      };
+
       const generator = server.environments[ROUTES_ENV];
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 
@@ -1204,7 +1230,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       let table: Promise<ApiRoute[]> | undefined;
 
-      const sources: Sources = { ...serverSources(server), watch: file => bases.add(normalizePath(file)) };
+      const sources: Sources = { ...serverSources(server), watch: basedOn };
 
       const scan = async (route: ApiFile, into: Exposure) => {
         try {
@@ -1215,6 +1241,44 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         } catch (error) {
           server.config.logger.error(`${route.name}: ${error}`);
         }
+      };
+
+      /** Has the tables read again where a folder, a file that may hold a gate or one it is read with isn't as it was, before the watcher tells of it. */
+      const refresh = () => {
+        const changed = [...bases].filter(([file, at]) => stampOf(file) !== at);
+
+        if (!changed.length) return;
+
+        for (const [file] of changed) bases.delete(file);
+        table = apiScan = serverTable = serverListing = undefined;
+      };
+
+      /** Counts a tree's folders, and its files that may hold a gate, among what the tables are read from. */
+      const watchGates = (dir: string, holds: (file: string) => boolean, above: string[] = []) => {
+        const chain = descend(dir, above);
+
+        if (!chain) return;
+
+        basedOn(dir);
+        for (const { full, isDir } of entriesOf(dir))
+          if (isDir) watchGates(full, holds, chain);
+          else if (holds(full)) basedOn(full);
+      };
+
+      /** Has the app's modules loaded run again where not as last saved, before the watcher tells of it - an old gate, or what one imports, might let in what the new one refuses. */
+      const renew = async () => {
+        const changed = [...loaded].filter(([id, at]) => stampOf(fileOf(id)) !== at).map(([id]) => id);
+
+        for (const id of changed) {
+          const file = fileOf(id);
+          const at = stampOf(file);
+
+          stale(file);
+          loaded.set(id, at);
+          renewed.set(file, at);
+        }
+
+        if (changed.length) await host.renew(changed);
       };
 
       const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
@@ -1259,6 +1323,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         return unwritten([...new Set([...indexes, ...found()])])
           .then(() => {
             apiScan = undefined;
+            watchGates(apiDir, file => FOLDER.test(file));
             indexes = found();
             return tableOf(apiFiles()!.routes);
           })
@@ -1286,6 +1351,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const serverTableOf = async (last = new Map<string, string[][]>()): Promise<ServerTable> => {
         await unwritten([...new Set([...serverFound, ...(await serverList()).map(({ file }) => file)])]);
         serverListing = undefined;
+        watchGates(project.appDir!, file => !!privateOf(file)?.module);
 
         const checked = await serverChecked(sources);
 
@@ -1503,14 +1569,15 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         try {
           const owned = existsSync(apiDir) && owns(routing, new URL(request.url).pathname);
 
+          const calling = !owned && !!privacy && request.method === "POST";
+
           if (privatePath(request)) return await send(res, new Response("Not found.", { status: 404 }));
+          if (owned || calling) refresh();
 
           let broken: string | undefined;
           const serverRouting = serverRoutingOf();
           const called =
-            !owned &&
-            !!privacy &&
-            request.method === "POST" &&
+            calling &&
             (await serverRouting.table().then(
               table => !(broken = refusal(table, request)) && isCall(serverRouting, request),
               error => ((broken = names([...(lastTable?.paths.values() ?? [])].flat(), request) ? (error as Error).message : undefined), false),
@@ -1518,6 +1585,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
           if (broken) return await send(res, Response.json({ message: stripVTControlCharacters(broken) }, { status: 500 }));
           if (!called && (owned ? stubbed(request) : skipped(request))) return next();
+          if (!owned && !calling) refresh();
+          await renew();
           const settings = await api.config();
 
           if (!owned && !called && !settings.handle) return next();
@@ -1757,6 +1826,8 @@ async function buildConfig(project: Project, resolve?: UserConfig["resolve"]): P
 const STUB = ["t", "v", "import"];
 
 const VITE_INLINE_LIMIT = 4096;
+
+const fileOf = (id: string) => id.split("?")[0];
 
 /** A text's hash, read the same with or without a byte order mark or CRLF line ends. */
 const digest = (text: string) => createHash("sha256").update(normal(text)).digest("hex");
