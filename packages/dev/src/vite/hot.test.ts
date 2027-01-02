@@ -578,40 +578,93 @@ describe("Models", () => {
     expect(await said).toBe("new");
   });
 
-  it.each([
-    ["inside", ""],
-    ["outside", "../"],
-  ])("will run a file %s the app once where asked for as another imports it, before it has loaded", async (_, up) => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "hot-")));
+  describe("with a file asked for by two URLs at once", () => {
+    const DATA = `${MVC}class Db extends Model { at = seen.runs = (seen.runs || 0) + 1; } export const db = Db.new(); export const word = "old"; await new Promise(resolve => setTimeout(resolve, 20));`;
 
-    done.push(() => rmSync(dir, { recursive: true, force: true }));
+    /** Holds the code of `data.ts` back from all who ask for it until told. */
+    function holding() {
+      let give!: () => void;
+      const held = new Promise<void>(resolve => (give = resolve));
+      const asked = new Promise<void>(resolve => {
+        seen.reading = async (id: string) => {
+          if (!id.endsWith("data.ts")) return;
 
-    const { load } = await app({
-      [`${up}data.ts`]: `${MVC}class Db extends Model { at = seen.runs = (seen.runs || 0) + 1; } export const db = Db.new(); await new Promise(resolve => setTimeout(resolve, 20));`,
-      "gate.ts": `export { db } from "./${up}data";`,
-    }, false, join(dir, "app"));
+          resolve();
+          await held;
+        };
+      });
 
-    let read!: () => void;
-    const reading = new Promise<void>(resolve => (read = resolve));
+      return { asked, give };
+    }
 
-    seen.reading = async (id: string) => {
-      if (!id.endsWith("data.ts")) return;
+    it.each([
+      ["inside", "", `export * from "./data";`],
+      ["outside", "../", `export * from "./../data";`],
+      ["inside", "", `export const { db } = await import(import.meta.dirname + "/data.ts");`],
+      ["inside", "", `export const { db } = await import([".", "data"].join("/"));`],
+    ])("will run one %s the app once, as another imports it: %s%s", async (_, up, gate) => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "hot-")));
 
-      seen.waiting = true;
-      await reading;
-    };
+      done.push(() => rmSync(dir, { recursive: true, force: true }));
 
-    const gate = load("gate.ts");
+      const { load } = await app({ [`${up}data.ts`]: DATA, "gate.ts": gate }, false, join(dir, "app"));
+      const { asked, give } = holding();
+      const first = load("gate.ts");
 
-    await vi.waitFor(() => expect(seen.waiting).toBe(true));
+      await asked;
 
-    const data = load(`${up}data.ts`);
+      const second = load(`${up}data.ts`);
 
-    await new Promise(resolve => setTimeout(resolve, 20));
-    read();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      give();
 
-    expect((await gate).db).toBe((await data).db);
-    expect(seen.runs).toBe(1);
+      expect((await first).db).toBe((await second).db);
+      expect(seen.runs).toBe(1);
+    });
+
+    const GET = `export const get = () => import([".", "data"].join("/"));`;
+
+    it.each([
+      ["it", "data.ts", `export const word = "new"; seen.runs++;`],
+      ["what it imports", "word.ts", `export const word = "new";`],
+    ])("will run it again where %s is edited while it loads", async (_, file, text) => {
+      const { load, emit, logs, write } = await app({
+        "data.ts": `export { word } from "./word"; seen.runs = (seen.runs || 0) + 1; if (seen.runs == 1) await new Promise(resolve => (seen.go = resolve));`,
+        "word.ts": `export const word = "old";`,
+        "get.ts": GET,
+      });
+      const { get } = await load("get.ts");
+      const first = load("data.ts");
+
+      await vi.waitFor(() => expect(seen.go).toBeDefined());
+      write(file, text);
+      emit(file);
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect((await get()).word).toBe("new");
+      expect(seen.runs).toBe(2);
+
+      seen.go();
+      await first;
+      await vi.waitFor(() => expect(logs.at(-1)).toContain("ran again"), { timeout: 5000 });
+      expect((await load("data.ts")).word).toBe("new");
+    });
+
+    it("will run one which failed again once an edit fixes it", async () => {
+      const { load, edit } = await app({ "data.ts": `export const word = "old"; throw new Error("no");`, "get.ts": GET });
+      const { get } = await load("get.ts");
+      const { asked, give } = holding();
+      const both = Promise.allSettled([get(), load("data.ts")]);
+
+      await asked;
+      await new Promise(resolve => setTimeout(resolve, 20));
+      give();
+
+      expect((await both).map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+
+      await edit("data.ts", `"old"; throw new Error("no");`, `"new";`);
+      expect([(await get()).word, (await load("data.ts")).word]).toEqual(["new", "new"]);
+    });
   });
 
   it("will keep one in a file first imported during a request", async () => {

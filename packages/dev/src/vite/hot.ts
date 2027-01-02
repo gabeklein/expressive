@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -325,10 +325,25 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const { state } of run.rest.values()) retire(state);
   };
 
+  /** When Vite last had a module's code out of date, as an edit to it or to what it imports does - where `code` is what it has now. */
+  const versionOf = (id: string, code?: string) => {
+    const node = environment.moduleGraph.getModuleById(id);
+    const text = (code: string) => code.slice(0, code.lastIndexOf("//# sourceMappingURL="));
+
+    // The map names the URL a file was asked for by.
+    if (node && (code === undefined || (node.transformResult && text(node.transformResult.code) === text(code)))) return `${node.lastInvalidationTimestamp} ${node.lastHMRTimestamp}`;
+  };
+
+  /** The version each module last ran. */
+  const ranAs = new WeakMap<EvaluatedModuleNode, string | undefined>();
+
   const evaluator = new (class extends ESModulesEvaluator {
     async runInlinedModule(context: any, code: string, module?: Readonly<EvaluatedModuleNode>) {
       const { id } = module!;
       const before = last.get(id);
+
+      ranAs.set(module!, versionOf(id, code));
+
       const run: Run = { made: new Map(), rest: new Map(before?.made), count: new Map(), at: "", held: [], stops: [], running: true, host };
 
       const take: Take = (name, type, text, uses, calls) => {
@@ -404,6 +419,15 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
   const runner: ModuleRunner = createServerModuleRunner(environment, { evaluator, hmr: { logger: false } });
 
+  const invalidate = runner.evaluatedModules.invalidateModule.bind(runner.evaluatedModules);
+
+  // A module asked for by two URLs at once is fetched for each, and the runner would drop the run begun with the first answer as the second arrives.
+  runner.evaluatedModules.invalidateModule = node => {
+    const version = node.promise && ranAs.get(node);
+
+    if (!version || version !== versionOf(node.id)) invalidate(node);
+  };
+
   const prepare = async () => {
     const { mvc, hot } = await runner.import(ENTRY).catch(() => runner.import(FALLBACK));
 
@@ -476,15 +500,12 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const node of dropped) {
       environment.moduleGraph.getModuleById(node.id)?.importedModules.forEach(({ id }) => suspects.add(id!));
       node.imports.forEach(id => modules.getModuleById(id)!.importers.delete(node.id));
-      modules.invalidateModule(node);
+      invalidate(node);
       broken.delete(node.id);
     }
 
     return dropped.size;
   };
-
-  /** A file's URL as Vite has it where imported. Under two at once, the runner runs a file twice - each waits for its code, and the last to get it drops the run the first began. */
-  const urlOf = (id: string) => (id.startsWith(`${root}/`) ? id.slice(root.length) : `/@fs/${id.replace(/^\//, "")}`);
 
   const ran = (id: string) => !!runner.evaluatedModules.getModuleById(id)?.promise;
 
@@ -659,12 +680,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       const found = await environment.pluginContainer.resolveId(url);
 
       await queue;
+      if (found) roots.set(url, found.id);
 
-      const at = found && existsSync(found.id) ? urlOf(found.id) : url;
-
-      if (found) roots.set(at, found.id);
-
-      const module = await load(at);
+      const module = await load(url);
 
       await settled();
       return module;

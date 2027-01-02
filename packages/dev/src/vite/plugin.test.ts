@@ -4288,6 +4288,20 @@ describe("vite host", { timeout: 30_000 }, () => {
         expect(await Promise.all([first, ...rest])).toEqual(Array(11).fill([403, 403]));
       });
 
+      it("will run it where saved while the old one loads, asked for by two URLs", async () => {
+        const { calls, save } = await gated(
+          `import { status } from "../../lib/rule"; await import(/* @vite-ignore */ ["..", "..", "lib", "rule"].join("/")); ${answer}`,
+          { "lib/rule.ts": `await new Promise(resolve => setTimeout(resolve, 100)); ${open}` },
+        );
+        const before = calls();
+
+        await new Promise(resolve => setTimeout(resolve, 60));
+        save("lib/rule.ts", shut);
+        expect(await calls()).toEqual([403, 403]);
+        await before;
+        expect(await calls()).toEqual([403, 403]);
+      });
+
       it("will run it after a request which failed to have it run", async () => {
         const { server, calls, save } = await gated(`import { status } from "../../lib/rule"; ${answer}`);
 
