@@ -3,6 +3,7 @@ export const SECTIONS = [
   { to: '/react', label: 'React', about: 'The same classes, in your React app' },
   { to: '/mvc', label: 'MVC', about: 'State and components as classes' },
   { to: '/web', label: 'Web', about: 'Pages, server calls and a build' },
+  { to: '/dev', label: 'Dev', about: 'An API on its own, with hot reload' },
   { to: '/url', label: 'URL', about: 'Nested routes, and the menu they make' },
   { to: '/orm', label: 'ORM', about: 'Tables as classes, on SQLite or Postgres' },
   { to: '/dom', label: 'DOM', about: 'Rendering, built-in styles, and email' },

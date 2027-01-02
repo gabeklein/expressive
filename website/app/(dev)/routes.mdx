@@ -1,0 +1,167 @@
+---
+title: Routes
+description: File names, params, request bodies, replies, errors and streams
+---
+
+## Names
+
+| File | Serves |
+| --- | --- |
+| `api/(hello).ts` | `/api/hello` |
+| `api/photo/[id].ts` | `/api/photo/7` |
+| `api/photo/(new).ts` | `/api/photo/new`, ahead of `[id]` |
+| `api/files/[...path].ts` | `/api/files/a/b`, but not `/api/files` |
+| `api/admin/index.ts` | nothing: it is the [gate](/dev/gates) for the folder |
+| `api/store.ts` | nothing: it is code for other files |
+
+Folders are plain names. `api/photo/(new).ts` has a folder `photo`, and the route for `/api/photo` itself is `api/(photo).ts` beside it. Paths are case-sensitive, and everything is under `/api`.
+
+## Methods
+
+Export a function for each of `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`. `HEAD` runs `GET` and drops the body. Any other method gets a 405 listing the ones you have.
+
+Params are on `this`, so write `function`, as an arrow has no `this` of its own:
+
+```ts
+// api/photo/[id].ts
+import { NotFound } from "@expressive/dev/server";
+import { photos } from "../store";
+
+export function GET(this: { id: string }) {
+  const photo = photos.get(this.id);
+
+  if (!photo) throw new NotFound(`No photo ${this.id}.`);
+
+  return photo;
+}
+```
+
+```ts
+// api/store.ts
+export const photos = new Map([["7", { title: "Harbour" }]]);
+```
+
+A param is always a decoded string that nobody checked. `/api/photo/a%2Fb` gives `"a/b"`, so never join one onto a file path. A rest param is a `string[]`.
+
+The type on `this` is your own statement: rename the file, and TypeScript will not notice.
+
+## The request
+
+`Current.get()` is the request in progress. It works in a route, a gate, and any function they call, with nothing passed down.
+
+```ts
+// api/(orders).ts
+import { Current } from "@expressive/dev/server";
+
+function order(body: unknown) {
+  const { item, count } = body as { item: unknown; count: unknown };
+
+  if (typeof item != "string" || !Number.isInteger(count))
+    throw new Error("Send an item and a whole count.");
+
+  return { item, count: count as number };
+}
+
+export async function POST() {
+  const { json, url } = Current.get();
+  const { item, count } = await json(order);
+
+  return { item, count, gift: url.searchParams.has("gift") };
+}
+```
+
+- `json(check?)` reads a JSON body. The check gives it a type; if the check throws, the reply is a 400 with its message. A schema library's parse function fits there.
+- `text()` reads it as a string. Both stop at 1 MB with a 413.
+- `request` is the standard `Request`: headers, `formData()`, and a `signal` that aborts when the client leaves. It has no size limit.
+- `url`, `params`, `env` and `setHeader(name, value)` do what they say.
+
+For cookies, declare the ones you use:
+
+```ts
+// api/(theme).ts
+import { Cookies } from "@expressive/dev/server";
+
+class Prefs extends Cookies {
+  theme = "light";
+}
+
+export const GET = () => ({ theme: Prefs.get().theme });
+
+export const POST = () => {
+  Prefs.set({ theme: "dark" });
+};
+```
+
+They are sent `HttpOnly` and `SameSite=Lax` unless you say otherwise.
+
+## The reply
+
+| Return | Reply |
+| --- | --- |
+| object, array, number, `null` | 200, JSON |
+| string | 200, text |
+| nothing | 204 |
+| `Response` | as it is |
+| `ReadableStream`, async generator | streamed |
+| Model, `Map`, class instance | 500: return its values, as with `show.get()` |
+
+For another status, return `Response.json(value, { status: 201 })`.
+
+To answer first and work after, use `send`:
+
+```ts
+// api/(hook).ts
+import { Current } from "@expressive/dev/server";
+import { record } from "../lib/record";
+
+export async function POST() {
+  const { json, send } = Current.get();
+  const event = await json();
+
+  await send(202);
+  await record(event);
+}
+```
+
+The work after `send` runs in this process, once. If the process stops, it is lost.
+
+## Errors
+
+Throw an error with a status and the client gets `{ "message": … }` with it. There is one for each common status: `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `UnprocessableEntity`, `TooManyRequests` and others. For any other status, extend `HttpError`. `throw new Redirect("/api/photo/7")` answers 302.
+
+Only the message is sent. To send more, return a `Response`.
+
+Anything else thrown is logged and answers 500. In development the reply carries its message. A built server says only `Internal error.`
+
+## Streams
+
+An async generator sends each piece as it is yielded:
+
+```ts
+// api/(countdown).ts
+export async function* GET() {
+  for (let n = 3; n > 0; n--) {
+    yield `${n}\n`;
+    await new Promise(done => setTimeout(done, 200));
+  }
+}
+```
+
+A stream has no content type unless you call `setHeader`. For server-sent events, set `text/event-stream`: [Shared state](/dev/state#push-changes) has one that follows a Model.
+
+## Mount another app
+
+A `default` export answers every method on its path and below. Return a fetch handler to hand the request over:
+
+```ts
+// api/(legacy).ts
+import { app } from "../lib/legacy";
+
+export default () => app.fetch;
+```
+
+The path is not rewritten: the handler sees `/api/legacy/users/1`. Gates above it still run first. This is how to bring an existing router, or a library that ships a handler, such as one for sign-in.
+
+## Files
+
+`public/` is served from `/`. `public/docs/index.html` answers `/docs`. Everything in the folder is public, names starting with a dot included. Built files under `/assets/` get a long cache; the rest get no cache headers.

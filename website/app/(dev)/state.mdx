@@ -1,0 +1,175 @@
+---
+title: Shared State
+description: Models that live as long as the server, pushed to clients and kept in a database
+---
+
+A Model made at the top of a module is shared by every request. So is any variable there, in this server or any other. A Model adds what tends to grow around such a variable: a place for its timers to start and stop, values computed from others, and a way to be told when something changes.
+
+These examples continue the ticket counter from [Getting Started](/dev/getting-started).
+
+## Push changes
+
+`show.get(callback)` runs the callback now, and again whenever a value it read changes. Point it at a stream, and clients follow the Model:
+
+```ts
+// api/(watch).ts
+import { Current } from "@expressive/dev/server";
+import { show } from "../models/show";
+
+export function GET() {
+  const { request, setHeader } = Current.get();
+  const text = new TextEncoder();
+
+  setHeader("content-type", "text/event-stream");
+
+  return new ReadableStream({
+    start(to) {
+      const stop = show.get(({ free }) => {
+        to.enqueue(text.encode(`data: ${JSON.stringify({ free })}\n\n`));
+      });
+
+      request.signal.addEventListener("abort", stop);
+    }
+  });
+}
+```
+
+```bash
+curl -N localhost:3000/api/watch
+# data: {"free":3}
+# data: {"free":2}     after another client's POST /api/hold/ada
+```
+
+No route has to announce anything. A hold that expires is sent too, as it changes `free`.
+
+## Test it without a server
+
+```ts
+// models/show.test.ts
+import { expect, it } from "vitest";
+import { Show } from "./show";
+
+it("holds a seat until it is sold", () => {
+  const show = Show.new({ seats: 1 });
+
+  show.hold("ada");
+
+  expect(show.free).toBe(0);
+  expect(() => show.hold("bob")).toThrow("Sold out.");
+
+  show.set(null); // stops its timer
+});
+```
+
+For the routes and gates, start the development server inside the test:
+
+```ts
+// api/api.test.ts
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { expressive } from "@expressive/dev/vite";
+import { createServer, type ViteDevServer } from "vite";
+
+let server: ViteDevServer;
+let origin: string;
+
+beforeAll(async () => {
+  server = await createServer({ configFile: false, plugins: [expressive()] });
+  await server.listen(4466);
+  origin = server.resolvedUrls!.local[0];
+});
+
+afterAll(() => server.close());
+
+it("answers 404 for a hold nobody has", async () => {
+  expect((await fetch(origin + "api/hold/nobody")).status).toBe(404);
+});
+```
+
+Its modules are its own copies: `show` in the test is not the `show` the server uses.
+
+## Keep what matters
+
+Memory ends with the process. Put what must last in a database, here [`@expressive/sql`](/orm/getting-started) with a SQLite file:
+
+```ts
+// models/ticket.ts
+import { SQLiteConnection, Type, date, num, str, unique } from "@expressive/sql";
+
+export class Ticket extends Type {
+  name = str(unique);
+  price = num();
+  sold = date.created();
+}
+
+export const db = await SQLiteConnection.new({ Ticket }, "tickets.db");
+```
+
+```ts
+// api/(tickets).ts
+import { Ticket } from "../models/ticket";
+
+export const GET = () => Ticket.query();
+```
+
+`query` gives plain objects, ready to return. A table's own access rules do not apply to code in a route, so the [gate](/dev/gates) decides who gets here.
+
+## Undo a half-finished request
+
+Buying a ticket charges a card and then writes a row. If the row fails, the charge has to go back. [Steps](https://github.com/gabeklein/expressive/tree/main/packages/steps#readme) keeps each action beside its undo:
+
+```ts
+// models/purchase.ts
+import { Steps } from "@expressive/steps";
+import { pay, refund } from "../lib/pay";
+import { show } from "./show";
+import { Ticket } from "./ticket";
+
+export class Purchase extends Steps {
+  name = "";
+  charge = "";
+
+  async run() {
+    this.pay();
+    await this;
+
+    return { name: this.name, charge: this.charge };
+  }
+
+  protected async pay() {
+    const { price } = show.quote(this.name);
+
+    this.charge = await pay(this.name, price);
+    this.then.on({ reset: () => refund(this.charge) });
+    this.issue(price);
+  }
+
+  protected async issue(price: number) {
+    await Ticket.insert({ name: this.name, price });
+    show.holds.delete(this.name);
+    show.seats -= 1;
+  }
+}
+```
+
+```ts
+// api/buy/[name].ts
+import { Purchase } from "../../models/purchase";
+
+export async function POST(this: { name: string }) {
+  return await Purchase.new({ name: this.name });
+}
+```
+
+A name that already has a ticket fails the `unique` column, and the charge is refunded. A run lives in memory: if the process dies between the charge and the row, nothing refunds it. `seats` is in memory too, so after a restart it is 3 again: a real server would count the tickets sold as it starts.
+
+## More than one server
+
+Each process has its own Models. Run two copies of this server, and each holds its own three seats: a seat held on one is free on the other, and `/api/watch` shows only the changes of the copy it reached. The same goes for hosts that start and stop copies on demand, where a Model may last one request.
+
+| Keep in a Model | Keep in the database |
+| --- | --- |
+| what one process may forget: caches, open connections, progress of a job | what must be true everywhere: stock, balances, sign-ins, limits |
+
+In the example above, two copies can both take the money for the last seat. The `unique` column stops a second ticket for one name, but nothing counts seats across copies. To sell from several servers, the holds belong in a table.
+
+One long-running process is a fair choice for a tool, a game room, a device hub or a small shop. When you need the second one, [Postgres](/orm/databases#live-rows) can tell every copy when a row it has loaded changes.
