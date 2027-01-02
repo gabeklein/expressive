@@ -40,7 +40,7 @@ Beside `test`, each only when `changes` says the diff reaches it:
 
 - `dist-smoke` - any package affected. `dist-smoke.ts` (see below) on Node 24, so a dist a consumer
   cannot load fails the PR that caused it rather than the release.
-- `e2e` - `examples/` or a package it imports changed. Every example page's Playwright spec on React and dom.
+- `e2e` - `examples/`, a package's own example pages, or a package they import changed. Every example page's Playwright spec on React and dom.
 - `native` - calls `native.yml` for a PR labeled `react-native`.
 - `hot` - a package `hot-probe.ts` imports changed. `hot-probe.ts`, the hot-reload gauntlet in Chrome on React and dom.
   Not yet a required check.

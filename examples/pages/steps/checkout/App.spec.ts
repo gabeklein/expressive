@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, test } from '../../../e2e';
+import { expect, test } from '@examples/e2e';
 
 test.beforeEach(async ({ page, open }) => {
   await page.clock.install({ time: 0 });

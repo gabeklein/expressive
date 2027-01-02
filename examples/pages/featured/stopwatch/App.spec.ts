@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will start, stop and reset', async ({ page, open }) => {
   await page.clock.install({ time: 0 });

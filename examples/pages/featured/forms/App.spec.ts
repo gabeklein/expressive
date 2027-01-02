@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will show starting values, bind inputs, preview values and submit', async ({ page, open }) => {
   const alerts: string[] = [];

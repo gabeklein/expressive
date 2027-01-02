@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, globSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -13,6 +13,8 @@ const pages = (dir: string): string[] =>
 test('will have a spec beside every example', () => {
   test.skip(test.info().project.name != 'react', 'host-independent');
 
-  const missing = pages('pages').filter((dir) => !existsSync(join(dir, 'App.spec.ts')));
+  const missing = ['pages', ...globSync('../packages/*/examples')]
+    .flatMap(pages)
+    .filter((dir) => !existsSync(join(dir, 'App.spec.ts')));
   expect(missing).toEqual([]);
 });

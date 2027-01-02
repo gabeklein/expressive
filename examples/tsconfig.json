@@ -14,6 +14,7 @@
     "types": ["vite/client"],
     "paths": {
       "@common/*": ["./common/*"],
+      "@examples/*": ["./*"],
       "@expressive/dom/*": ["../packages/dom/src/*"],
       "@expressive/inspect/*": ["../packages/inspect/src/*"],
       "@expressive/jsx/*": ["../packages/jsx/src/*"],
@@ -21,6 +22,6 @@
       "@expressive/*": ["../packages/*/src"]
     }
   },
-  "include": ["**/*.ts", "**/*.tsx"],
+  "include": ["**/*.ts", "**/*.tsx", "../packages/mvc/examples", "../packages/url/examples"],
   "exclude": ["node_modules", "dist"]
 }

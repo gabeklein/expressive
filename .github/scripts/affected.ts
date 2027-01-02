@@ -6,6 +6,13 @@ const [base, head = 'HEAD'] = process.argv.slice(2);
 if (!base)
   throw new Error('Usage: bun .github/scripts/affected.ts <base-ref> [head-ref]');
 
+/** Pages in a package's `examples/`, in a group with a manifest. The e2e job covers them, not the package's tests. */
+const isPage = (file: string) => {
+  const group = file.match(/^packages\/[^/]+\/examples\/[^/]+\//);
+
+  return !!group && existsSync(`${group[0]}index.ts`);
+};
+
 const QUIET = ['website/', 'skills/', '.changeset/', '.agents/', '.claude/'];
 
 const CONSUMERS = {
@@ -41,7 +48,7 @@ for (const file of changed) {
   const inPackage = file.match(/^packages\/([^/]+)\//);
   const isDoc = file.endsWith('.md') && (!file.includes('/') || !!inPackage && !file.includes('/src/'));
   const isQuiet = QUIET.some(prefix => file.startsWith(prefix));
-  const isConsumer = Object.values(CONSUMERS).some(({ dir }) => dir && file.startsWith(dir));
+  const isConsumer = isPage(file) || Object.values(CONSUMERS).some(({ dir }) => dir && file.startsWith(dir));
 
   if (isDoc || isQuiet || isConsumer)
     continue;
@@ -67,7 +74,7 @@ for (let grew = true; grew; ) {
 const touches = (job: keyof typeof CONSUMERS) => {
   const { dir, reads } = CONSUMERS[job];
   const deps = mentions(reads.map(read).join('\n'));
-  const ownChange = !!dir && changed.some(file => file.startsWith(dir));
+  const ownChange = !!dir && changed.some(file => file.startsWith(dir) || job == 'e2e' && isPage(file));
 
   return everything || ownChange || [...deps].some(dep => affected.has(dep));
 };

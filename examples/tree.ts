@@ -11,15 +11,17 @@ export interface Directory {
   file?: string;
 }
 
-export const BASE = './pages/';
-
-const manifests = import.meta.glob<GroupModule>('./pages/**/index.ts', { eager: true });
+const manifests = import.meta.glob<GroupModule>(
+  ['./pages/**/index.ts', '../packages/*/examples/*/index.ts'],
+  { eager: true }
+);
 
 const titleCase = (s: string) =>
   s.split(/[-/]/).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 
+/** Where a page is within `pages/`, or within the `examples/` of a package. */
 const strip = (key: string) =>
-  (key.startsWith(BASE) ? key.slice(BASE.length) : key).replace(/\/?index\.ts$/, '');
+  key.replace(/^.*?\/(pages|examples)\//, '').replace(/\/?index\.ts$/, '');
 
 /**
  * Ordered tree of examples, keyed off directory manifests (root = '').
@@ -28,9 +30,12 @@ const strip = (key: string) =>
  */
 export const tree = (() => {
   const dirs: Record<string, GroupModule> = {};
+  const folders: Record<string, string> = {};
 
-  for (const key in manifests)
+  for (const key in manifests) {
     dirs[strip(key)] = manifests[key];
+    folders[strip(key)] = key.replace(/index\.ts$/, '');
+  }
 
   const build = (dir: string): Directory[] => {
     const manifest = dirs[dir]?.default ?? [];
@@ -48,7 +53,7 @@ export const tree = (() => {
         label,
         path,
         children,
-        file: children ? undefined : `${BASE}${path}/App.tsx`,
+        file: children ? undefined : `${folders[dir]}${slug}/App.tsx`,
       };
     });
   };
