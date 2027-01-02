@@ -1267,18 +1267,31 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       /** Has the app's modules loaded run again where not as last saved, before the watcher tells of it - an old gate, or what one imports, might let in what the new one refuses. */
       const renew = async () => {
-        const changed = [...loaded].filter(([id, at]) => stampOf(fileOf(id)) !== at).map(([id]) => id);
+        const changed = [...loaded].filter(([id, at]) => stampOf(fileOf(id)) !== at).map(([id]) => ({ id, file: fileOf(id), at: stampOf(fileOf(id)) }));
 
-        for (const id of changed) {
-          const file = fileOf(id);
-          const at = stampOf(file);
+        if (!changed.length) return;
 
+        for (const { id, file, at } of changed) {
           stale(file);
+          if (!at && existsSync(file.slice(0, -extname(file).length))) moduleGraph.getModuleById(id)?.importers.forEach(importer => moduleGraph.invalidateModule(importer));
+        }
+
+        await host.renew(changed.map(({ id }) => id));
+
+        for (const { id, file, at } of changed) {
           loaded.set(id, at);
           renewed.set(file, at);
         }
+      };
 
-        if (changed.length) await host.renew(changed);
+      let renewing = Promise.resolve();
+
+      /** Renews for one request at a time, so none runs what another is having run again. */
+      const renewal = () => {
+        const done = renewing.then(renew);
+
+        renewing = done.catch(() => {});
+        return done;
       };
 
       const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
@@ -1586,7 +1599,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           if (broken) return await send(res, Response.json({ message: stripVTControlCharacters(broken) }, { status: 500 }));
           if (!called && (owned ? stubbed(request) : skipped(request))) return next();
           if (!owned && !calling) refresh();
-          await renew();
+          await renewal();
           const settings = await api.config();
 
           if (!owned && !called && !settings.handle) return next();
