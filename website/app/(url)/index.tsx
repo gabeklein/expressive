@@ -26,7 +26,7 @@ export default class Url extends Vertical {
         }
         about="Nest routes as the address does. The same tree decides what shows, what frames it and what the menu lists, in React, Preact or without either."
         glow="oklch(0.65 0.16 200)"
-        install="npm install @expressive/url @expressive/mvc"
+        install="npm install @expressive/url @expressive/mvc @expressive/react"
         examples="/url/examples/overview"
         demo={
           <>

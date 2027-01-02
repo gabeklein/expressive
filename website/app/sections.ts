@@ -13,6 +13,12 @@ export const SECTIONS = [
 /** Without the slash a static host adds to a folder. */
 export const trim = (path: string) => path.replace(/(.)\/$/, '$1');
 
+/** The address search engines keep: an example's page in its docs, over the one in the playground. */
+export const canonical = (path: string) =>
+  trim(path)
+    .replace(/^\/examples\/router\//, '/url/examples/')
+    .replace(/^\/examples\//, '/mvc/examples/');
+
 /** The section a page is in. */
 export const within = (path: string) =>
   SECTIONS.find(({ to }) => `${trim(path)}/`.startsWith(`${to}/`));

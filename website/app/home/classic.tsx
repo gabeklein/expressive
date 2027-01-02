@@ -8,10 +8,10 @@ export function Classic() {
       <div _head>
         <h2>Classes are due for a comeback.</h2>
         <p _lead>
-          React moved on to hooks in 2019, and you may never have written one.
-          Away went <code>setState</code>, binding and lifecycle methods. So did
-          the good part: one place for what a component knows and does. Here it
-          is back, without the rest.
+          React moved on to hooks in 2019, and you may never have written a
+          class component. Away went <code>setState</code>, binding and
+          lifecycle methods. So did the good part: one place for what a
+          component knows and does. Here it is back, without the rest.
         </p>
       </div>
       <Points>

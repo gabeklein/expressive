@@ -40,6 +40,28 @@ function introduction(dir: string): Node[] {
   );
 }
 
+const words = ({ value, children = [] }: Node): string =>
+  value ?? children.map(words).join('');
+
+/** What search engines show for an example: how its introduction begins, or its title. */
+function description(tree: Node, [first]: Node[]): Node {
+  const title = tree.children
+    ?.find(({ type }) => type == 'yaml')
+    ?.value?.match(/^title: *(.+)$/m)?.[1];
+
+  return {
+    type: 'mdxJsxFlowElement',
+    name: 'meta',
+    attributes: Object.entries({
+      name: 'description',
+      content: first
+        ? words(first).replace(/\s+/g, ' ')
+        : `${title} built with Expressive, its full source beside the running program.`
+    }).map(([name, value]) => ({ type: 'mdxJsxAttribute', name, value })),
+    children: []
+  };
+}
+
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /**
@@ -85,7 +107,15 @@ export function remarkPlayground() {
         name: 'quiet',
         value: 'all'
       });
-      tree.children!.splice(tree.children!.indexOf(node), 0, ...introduction(dir));
+
+      const intro = introduction(dir);
+
+      tree.children!.splice(
+        tree.children!.indexOf(node),
+        0,
+        description(tree, intro),
+        ...intro
+      );
     }
   };
 }

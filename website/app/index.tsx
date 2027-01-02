@@ -4,7 +4,7 @@ import { Model, get, type Component } from '@expressive/mvc';
 import { Stats } from './community';
 import { Header } from './header';
 import { NotFound } from './not-found';
-import { framing, trim } from './sections';
+import { canonical, framing, trim } from './sections';
 import './theme.css';
 
 const Home = () => import('./home');
@@ -76,7 +76,10 @@ export default class Site extends Route {
       <html lang="en">
         <head>
           <title>Expressive MVC</title>
-          <link rel="canonical" href={`https://expressive.dev${trim(path)}`} />
+          <link
+            rel="canonical"
+            href={`https://expressive.dev${canonical(path)}`}
+          />
           <link rel="icon" href="/favicon.ico" sizes="48x48 32x32 16x16" />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <link rel="apple-touch-icon" href="/brand/icon-touch.png" />
