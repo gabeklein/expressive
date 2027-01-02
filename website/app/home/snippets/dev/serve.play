@@ -1,0 +1,22 @@
+api/(notes).ts
+import { Current } from "@expressive/dev/server";
+
+const notes = ["Buy milk"];
+
+export const GET = () => notes;
+
+export async function POST() {
+  const note = await Current.get().text();
+
+  notes.push(note);
+  return notes;
+}
+---
+$ npx expressive dev build
+✓ built in 9ms
+$ node dist/server/index.js &
+Expressive running at http://localhost:3000/
+$ curl localhost:3000/api/notes
+["Buy milk"]
+$ curl localhost:3000/api/notes -d "Walk dog"
+["Buy milk","Walk dog"]

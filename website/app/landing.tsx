@@ -68,6 +68,7 @@ export function Landing({
               start={start}
               docs=""
               examples={examples}
+              label="How to get started"
             />
           }
           facts={[of, released, 'MIT'].filter(Boolean).join(' · ')}>

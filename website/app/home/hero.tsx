@@ -163,17 +163,19 @@ export function Start({
   start = '/mvc/getting-started',
   docs = '/mvc/introduction',
   examples = '/examples',
+  label = 'Get Started',
   last
 }: {
   start?: string;
   docs?: string;
   examples?: string;
+  label?: string;
   last?: boolean;
 }) {
   return (
     <>
       <Link _link _main _large={last} to={start}>
-        Get Started
+        {label}
       </Link>
       {docs && (
         <Link _link _large={last} to={docs}>

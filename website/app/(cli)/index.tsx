@@ -1,15 +1,16 @@
 import { Comparison } from '../home/comparison';
+import { Play } from '../home/play';
 import { Snippet } from '../home/snippet';
 import commander from '../home/snippets/cli/commander.ts?snippet';
+import greeted from '../home/snippets/cli/greet.play?play';
 import greet from '../home/snippets/cli/greet.ts?snippet';
 import resize from '../home/snippets/cli/resize.ts?snippet';
-import help from '../home/snippets/cli/help.sh?snippet';
+import help from '../home/snippets/cli/help.play?play';
 import lazy from '../home/snippets/cli/lazy.ts?snippet';
 import shop from '../home/snippets/cli/shop.ts?snippet';
 import test from '../home/snippets/cli/test.ts?snippet';
 import { Feature, Landing, Ways } from '../landing';
 import { Vertical } from '../vertical';
-import { Tries } from './tries';
 
 export default class Cli extends Vertical {
   site = 'Expressive CLI';
@@ -34,7 +35,9 @@ export default class Cli extends Vertical {
         demo={
           <>
             <Snippet of={greet} />
-            <Tries />
+            <div style={{ marginTop: '12px' }}>
+              <Play of={greeted} />
+            </div>
           </>
         }>
         <Comparison
@@ -51,7 +54,7 @@ export default class Cli extends Vertical {
           about="Names, defaults and descriptions are read from the same fields, so the help always says what the command takes."
           to="/cli/getting-started#help-and-mistakes"
           more="About help">
-          <Snippet of={help} />
+          <Play of={help} />
         </Feature>
         <Feature
           shaded

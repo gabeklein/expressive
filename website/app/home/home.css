@@ -56,3 +56,64 @@ pre [data-mark] {
     background-position: -100% 50%;
   }
 }
+
+/* Built with its times, and plays only inside [data-play]. At rest it is as it ends. */
+[data-line],
+[data-typed],
+[data-play] :is(ins, del) {
+  display: inline-block;
+  text-decoration: none;
+}
+
+[data-typed],
+[data-play] :is(ins, del) {
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+[data-play] del {
+  width: 0;
+}
+
+[data-play]:not([data-play='done']) {
+  [data-line] {
+    animation: appear 1ms var(--at) both;
+  }
+
+  :is([data-typed], ins) {
+    animation: type var(--for) var(--at) steps(var(--n)) both;
+  }
+
+  del {
+    animation: type var(--for) var(--at) steps(var(--n)) reverse both;
+  }
+}
+
+[data-play='waiting'] * {
+  animation-play-state: paused !important;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes type {
+  from {
+    width: 0;
+    box-shadow: inset -2px 0 currentColor;
+  }
+  99% {
+    box-shadow: inset -2px 0 currentColor;
+  }
+  to {
+    width: calc(var(--n) * 1ch);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-play] * {
+    animation: none !important;
+  }
+}

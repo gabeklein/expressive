@@ -1,0 +1,11 @@
+index.ts
+import { config } from "@expressive/dev";
+
+export default config({ target: "fetch" });
+---
+$ npx expressive dev build
+✓ built in 22ms
+$ ls dist/server
+index.js	package.json
+$ npm publish
++ notes-service@1.0.0

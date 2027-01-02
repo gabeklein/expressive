@@ -101,6 +101,14 @@ export function remarkPlayground() {
 
       if (!whole) continue;
 
+      const lines = node.children.map(({ value }) => value!.split('\n').length);
+
+      node.attributes!.push({
+        type: 'mdxJsxAttribute',
+        name: 'lines',
+        value: String(Math.max(...lines))
+      });
+
       node.name = 'Playground';
       node.attributes!.push({
         type: 'mdxJsxAttribute',

@@ -1,5 +1,8 @@
 // api/admin/index.ts
-import { Current, Unauthorized } from "@expressive/dev/server";
+import {
+  Current,
+  Unauthorized
+} from "@expressive/dev/server";
 
 const { ADMIN_KEY } = process.env;
 

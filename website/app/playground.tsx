@@ -15,17 +15,26 @@ export class Playground extends Component {
   quiet: 'text' | 'all' = 'text';
   files = '';
   height = 480;
+  /** In the longest of its files. */
+  lines = 0;
   /** What shows where there is room for one. */
   mode: 'code' | 'preview' = 'preview';
   stacked = false;
   runs = 0;
 
   render() {
-    const { files, height, is, mode, of, props, quiet, runs, stacked } = this;
+    const { files, height, is, lines, mode, of, props, quiet, runs, stacked } = this;
+    const whole = quiet == 'all';
 
     return (
-      <figure _whole={quiet == 'all'}>
-        <div _panes style={{ height: `${height}px` }}>
+      <figure _whole={whole}>
+        <div
+          _panes
+          style={{
+            height: whole
+              ? `clamp(${height}px, ${lines * 19 + 80}px, 100svh - 120px)`
+              : `${height}px`
+          }}>
           <div _modes role="group" aria-label="Panel">
             {(['code', 'preview'] as const).map((each) => (
               <button
@@ -39,7 +48,10 @@ export class Playground extends Component {
               </button>
             ))}
           </div>
-          <Panes min={120} direction={stacked ? 'column' : 'row'}>
+          <Panes
+            min={120}
+            sizes={whole && !stacked ? [3, 2] : [1, 1]}
+            direction={stacked ? 'column' : 'row'}>
             <div _pane _off={mode != 'code'}>
               <div _source>
                 <Tabs labels={files.split(',')}>{props.children}</Tabs>
@@ -71,9 +83,13 @@ style(Playground, ($) => ({
     '--ui-accent': $.accent,
     '--ui-highlight': '#7864f799'
   },
-  /** With no headings beside it, it has their room, over the empty column. */
+  /** With no headings beside it, it has their room, over the empty column, and what is left up to the header's end. */
   _whole: {
-    $xl: { position: 'relative', zIndex: 1, marginInlineEnd: -252 }
+    $xl: {
+      position: 'relative',
+      zIndex: 1,
+      marginInlineEnd: 'calc(-252px - clamp(0px, (100vw - 1440px) * 0.1875, 90px))'
+    }
   },
   _panes: { position: 'relative' },
   _pane: {

@@ -1,7 +1,7 @@
 api/
-  (show).ts           GET  /api/show
-  hold/[name].ts      POST /api/hold/ada
+  (notes).ts          GET, POST  /api/notes
+  notes/[id].ts       GET        /api/notes/7
   admin/index.ts      who gets into admin/
-  admin/(sales).ts    GET  /api/admin/sales
-models/
-  show.ts
+  admin/(stats).ts    GET        /api/admin/stats
+lib/
+  store.ts

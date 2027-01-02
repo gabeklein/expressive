@@ -9,17 +9,19 @@ Save a file, and it runs again with the files that import it. The Models they ma
 With the ticket counter from [Getting Started](/dev/getting-started) running, hold a seat:
 
 ```bash
-curl -X POST localhost:3000/api/hold/ada   # {"name":"ada","price":20,"seconds":60}
+curl -X POST localhost:3000/api/hold/ada
+# {"name":"ada","price":20,"seconds":60}
 ```
 
 Now double the price in `quote()` and save:
 
 ```ts
-return { name, price: this.price * 2, seconds: Math.ceil((until - Date.now()) / 1000) };
+price: this.price * 2,
 ```
 
 ```bash
-curl localhost:3000/api/hold/ada           # {"name":"ada","price":40,"seconds":57}
+curl localhost:3000/api/hold/ada
+# {"name":"ada","price":40,"seconds":57}
 ```
 
 The hold is still there, its clock still running, priced by the new method.

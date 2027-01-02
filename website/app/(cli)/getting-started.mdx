@@ -60,13 +60,24 @@ import { arg, list, main, opt } from "@expressive/cli";
 import { Model } from "@expressive/mvc";
 
 class Resize extends Model {
-  source = arg({ type: "file", exists: true, ext: [".png", ".jpg"], required: true });
-  width = opt({ type: "number", default: 800, valid: (n) => n > 0 });
+  source = arg({
+    type: "file",
+    exists: true,
+    ext: [".png", ".jpg"],
+    required: true
+  });
+  width = opt({
+    type: "number",
+    default: 800,
+    valid: (n) => n > 0
+  });
   since = opt({ parse: (text) => new Date(text) });
   tags = list({ short: "t", split: "," });
 
   run() {
-    console.log(this.source, this.width, this.since?.getFullYear(), this.tags);
+    const { since, source, tags, width } = this;
+
+    console.log(source, width, since?.getFullYear(), tags);
   }
 }
 
