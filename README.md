@@ -89,7 +89,7 @@ The answer lists what changed, and whether the page has finished reacting, with 
 
 ## A whole app
 
-Two files like those are the app. There is nothing else to configure: no Vite config, `index.html`, route table, schema file or generated client.
+Two files like those are the app. There is nothing else to configure: no Vite config, `index.html` or route table.
 
 ```bash
 npm install @expressive/web @expressive/sql @expressive/mvc
@@ -99,7 +99,9 @@ npx expressive dev build     # the same app for production, in dist/
 node dist/server/index.js
 ```
 
-The first run creates the database and its tables. Packages add to the same command: `expressive env` checks the `.env` files without printing a secret, and `expressive sql check` lists what a schema change would do. What can be set, such as the port, goes in one typed file, `index.ts`, and a `tsconfig.json` of a few lines adds type checking.
+**The database comes with it.** The first run creates the file and its tables, and a later run adds new columns. There is no server to install, schema file, generated client or migration command before the first row. SQLite, Postgres, Postgres in a folder or memory for tests is one import and one line. Two related tables and a query across them are [one file and no command](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/first-database), against three files and one command with Drizzle.
+
+What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconfig.json` of a few lines adds type checking, and `npx expressive env` checks the `.env` files without printing a secret.
 
 [One page](packages/web/skills/expressive-web/app.md) has a complete app to start from, for a person or an agent. [Another](https://expressive.dev/llm/stack.md) says where each layer stops.
 
