@@ -109,11 +109,11 @@ What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconf
 
 ## Reviewing what an agent wrote
 
-Someone still has to read the change. Expressive keeps what they read small and in one place.
+Someone still has to read the change. Expressive keeps it in fewer files, and each rule in one place.
 
-- **Fewer files to open.** An agent made the same three changes to [a Jira clone](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/RESULTS.md) on its original React stack and on a port to Expressive. Two of them touched about half the files: 7 against 15, and 4 or 5 against 9. The third was about even. That is two runs of each setup, with every diff there to read.
-- **One place for a rule.** Who may see or change a row is on its class, next to its columns. A page can't widen it.
-- **Checked while it runs.** The agent, or the reviewer, can [use the open page](#let-an-agent-use-the-running-app) by class and field name.
+- **Fewer files to open.** An agent made the same three changes to [a Jira clone](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/RESULTS.md) on its original stack (React, Express, TypeORM) and on a port to Expressive. Leaving tests out, one took 5 or 6 files against 14 to 16, and one 3 or 4 against 8 or 9. The third was about even. The diffs themselves were about as long, apart from the first. These are two runs of each setup, and files were counted after the fact, so read it as a sign, not a proof. Every diff is there to read.
+- **One place for a rule.** Which rows a page may read or write is on the row's class, and a page can't widen it. A server function the app exports answers for itself.
+- **Checked while it runs.** The agent, or the reviewer, can [use the open page](#let-an-agent-use-the-running-app) by class and field name. Those runs didn't.
 
 Every package carries its own guide for the agent, matching the installed version:
 
@@ -123,7 +123,7 @@ node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md
 
 Agents don't look there unprompted. `npx skills add gabeklein/expressive` tells them to, as does [one line in `AGENTS.md`](https://expressive.dev/mvc/getting-started/#agent-skills).
 
-Models learned React in training and have to read about Expressive, so a task costs more today. The [benchmarks](https://github.com/gabeklein/expressive-benchmarks) have the figures and every run.
+Models learned React in training. Expressive they have to read about, and a task costs more today. The [benchmarks](https://github.com/gabeklein/expressive-benchmarks) have the figures and every run.
 
 ## In a React app
 
