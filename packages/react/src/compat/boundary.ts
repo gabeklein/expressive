@@ -3,7 +3,7 @@ import { Component } from '@expressive/mvc';
 import { createContext, createElement, type ComponentChildren } from 'preact';
 import { Component as PreactComponent } from 'preact/compat';
 
-import { commit, derive, handle, type Boundary, type Hold, type State } from '../hold';
+import { commit, derive, handle, pass, type Boundary, type Hold, type State } from '../hold';
 
 const Enclosing = createContext<Boundary | null>(null);
 
@@ -34,7 +34,7 @@ export class ErrorBoundary extends PreactComponent<{
     // preact re-renders asynchronously, after `recovering` already cleared,
     // so the failed recovery must be detected here. Thrown errors from
     // componentDidCatch continue up the boundary chain in preact.)
-    if (this.recovering) throw error;
+    if (this.recovering) throw pass(error);
 
     this.caught = error;
     this.setState({ error, fresh: true });
@@ -63,7 +63,7 @@ export class ErrorBoundary extends PreactComponent<{
 
     if (error === this.caught) this.caught = undefined;
     if (!error) return createElement(Enclosing.Provider, { value: this }, this.props.children);
-    if (this.recovering) throw error;
+    if (this.recovering) throw pass(error);
     return this.props.self.fallback;
   }
 };

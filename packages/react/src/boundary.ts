@@ -1,7 +1,7 @@
 import { Component } from '@expressive/mvc';
 import React from 'react';
 import { Context } from './context';
-import { commit, derive, handle, isRedirect, type Boundary, type Hold, type State } from './hold';
+import { commit, derive, handle, isRedirect, pass, type Boundary, type Hold, type State } from './hold';
 
 interface Entry {
   committed?: boolean;
@@ -107,7 +107,7 @@ export class ErrorBoundary extends React.Component<{
     const { error } = this.state;
 
     if (!error) return React.createElement(Enclosing.Provider, { value: this }, this.props.children);
-    if (this.recovering) throw error;
+    if (this.recovering) throw pass(error);
     if (!this.holds(error)) return this.props.self.fallback;
 
     let pending = this.holding.get(error);

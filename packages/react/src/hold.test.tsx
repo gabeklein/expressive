@@ -4,7 +4,7 @@ import { act, render } from '@testing-library/react';
 import { Suspense, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { mockError, mockPromise, react19 } from '../test.setup';
+import { mockError, mockPromise, preactDiffers, react19 } from '../test.setup';
 import '.';
 
 const never = () => new Promise<void>(() => {});
@@ -250,6 +250,34 @@ describe('held catch', () => {
     }
   });
 
+  it('will call catch for an error beside new children showing their own', async () => {
+    const inner = <Component fallback="inner" catch={never}><Bad /></Component>;
+    let fail!: () => void;
+
+    class Later extends Component {
+      failed = false;
+
+      new() {
+        fail = () => void (this.failed = true);
+      }
+
+      render() {
+        return this.failed ? <Bad why="worse" /> : 'fine ';
+      }
+    }
+
+    const { caught, show, text } = setup(<Bad />);
+    await settle();
+    await show([<Later key="later" />, <b key="inner">{inner}</b>]);
+    expect(text()).toBe('fine inner');
+
+    await act(async () => fail());
+    await settle();
+
+    expect(text()).toBe('failed: worse');
+    expect(caught.mock.calls).toEqual([['boom'], ['worse']]);
+  });
+
   it('will call catch again once an inner catch recovered', async () => {
     const gate = mockPromise();
     let fixed = false;
@@ -350,6 +378,45 @@ describe('held catch', () => {
       expect(await go('/x/ok')).toBe('ok');
       expect(await go('/other')).toBe('other');
       expect(await go('/x/bad')).toBe('failed: /x/bad');
+    });
+
+    preactDiffers('will show an error in a wrapped section which rendered again', async () => {
+      const router = Router.new();
+      let section!: Section;
+
+      class Section extends Route {
+        note = 0;
+        fallback = 'failed';
+
+        catch() {
+          return never();
+        }
+
+        render() {
+          return <div>{this.note}{super.render()}</div>;
+        }
+      }
+
+      router.path = '/x/ok';
+
+      const { container } = render(
+        <Component for={router}>
+          <Route>
+            <Section to="x" is={(x) => void (section = x)}>
+              <Route to="bad" as={Bad} />
+              <Route to="ok" as={() => 'ok'} />
+            </Section>
+          </Route>
+        </Component>
+      );
+
+      await settle();
+      await act(async () => void section.note++);
+      await settle();
+      await act(async () => router.go('/x/bad'));
+      await settle();
+
+      expect(container.textContent).toBe('failed');
     });
 
     it('will call catch for the same error at another page', async () => {

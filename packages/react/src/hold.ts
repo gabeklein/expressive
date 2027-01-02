@@ -19,7 +19,7 @@ interface Hold {
   at: unknown;
   fallback: Component.Node;
   shown: Component.Node;
-  /** Content is back on screen, though a boundary in `failing` may yet pass its error up. */
+  /** Content is back on screen, though a boundary in `failing` may yet pass an error up. */
   replaced?: boolean;
   failing: Set<Boundary>;
 }
@@ -35,6 +35,14 @@ interface Boundary {
 
 function isRedirect(error: unknown) {
   return !!(error as Branded | undefined)?.[REDIRECT];
+}
+
+/** Errors a boundary passed on rather than content throwing them. */
+const PASSED = new WeakSet<object>();
+
+function pass(error: unknown) {
+  if (error instanceof Error) PASSED.add(error);
+  return error;
 }
 
 function differs(a: Record<string, unknown>, b: Record<string, unknown> = {}) {
@@ -82,7 +90,7 @@ function handle(on: Boundary, error: Error, reset: (next: State) => void) {
 
   // Content failing again under a pending `catch` is one failure - a `catch` which updates what
   // renders it would otherwise never stop.
-  if (last && last.at === at && !redirect && (!last.replaced || last.failing.size)) {
+  if (last && last.at === at && !redirect && (!last.replaced || last.failing.size && PASSED.has(error))) {
     last.error = error;
     last.replaced = false;
 
@@ -99,7 +107,7 @@ function handle(on: Boundary, error: Error, reset: (next: State) => void) {
 
   const { fallback } = is;
   const hold = redirect ? last : on.hold = { error, at, fallback, shown: fallback, failing: new Set() };
-  const caught = Promise.resolve((self.props.catch || self.catch)!.call(self, error, is));
+  const caught = attempt(() => (self.props.catch || self.catch)!.call(self, error, is));
 
   if (hold && !redirect) hold.shown = is.fallback;
 
@@ -112,11 +120,20 @@ function handle(on: Boundary, error: Error, reset: (next: State) => void) {
 
     const next = hold ? hold.fallback : fallback;
 
+    pass(error);
     reset({ error, fresh: true, fallback: next });
     is.set({ fallback: next }, true);
   };
 
   return caught.then(() => settle(), settle);
+}
+
+function attempt(run: () => Promise<void> | void) {
+  try {
+    return Promise.resolve(run());
+  } catch (error) {
+    throw pass(error);
+  }
 }
 
 /** Follow what a commit left on screen - the error's fallback, or content in its place. */
@@ -148,5 +165,5 @@ function release(on: Boundary) {
   if (!hold.failing.size) on.hold = undefined;
 }
 
-export { commit, derive, handle, isRedirect };
+export { commit, derive, handle, isRedirect, pass };
 export type { Boundary, Hold, State };
