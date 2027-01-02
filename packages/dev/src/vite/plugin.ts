@@ -147,17 +147,19 @@ export function expressive(Type?: Model.Type<Platform>): [Plugin<Host>, ...Plugi
   const platform = Type?.new();
   const end = () => void platform?.set(null);
 
-  return [altered(yielding(host(true, platform), end), { closeServer: end }), ...added(platform).map(option => each(option, plugin => yielding(plugin)))];
+  const [plugin, read] = host(true, platform);
+
+  return [altered(yielding(plugin, end), { closeServer: end }), yielding(read), ...added(platform).map(option => each(option, plugin => yielding(plugin)))];
 }
 
 /** The host and `platform`'s plugins, as `expressive dev` and its `build` run them. */
 export function command(dotenv: boolean, kept?: Kept, platform?: Platform): [Plugin<Host>, ...PluginOption[]] {
-  const plugin: Plugin<Host> = Object.assign(host(dotenv, platform, kept, () => [plugin, ...added(platform)]), { [COMMAND]: true });
+  const [plugin, read]: [Plugin<Host>, Plugin] = host(dotenv, platform, kept, () => [plugin, ...added(platform)]);
 
-  return [plugin, ...added(platform)];
+  return [Object.assign(plugin, { [COMMAND]: true }), read, ...added(platform)];
 }
 
-function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => PluginOption[]): Plugin<Host> {
+function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => PluginOption[]): [Plugin<Host>, Plugin] {
   const owner = platform?.name ?? OWN;
   let root = process.cwd();
   let project: Project;
@@ -549,8 +551,25 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     }
   };
 
+  const former = (from: string) => `\0${from}`;
+
+  /** Count what `from` imports anew, serving what it did before until `settled`. */
+  const setAside = (from: string) => {
+    for (const [file, taken] of imports) {
+      const names = taken.get(from);
+
+      if (names) record(file, former(from), names);
+      taken.delete(from);
+    }
+  };
+
+  const settled = (from: string) => {
+    for (const taken of imports.values()) taken.delete(former(from));
+  };
+
   const dropped = (from: string) => {
     reading.delete(from);
+    settled(from);
     for (const taken of imports.values()) taken.delete(from);
   };
 
@@ -1036,11 +1055,10 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         return;
       }
 
-      const read = async (into?: Imported) => {
-        if (!types.has(extname(path))) await opens(this, code, path, into);
-      };
+      const whole = id === path;
 
-      await (id === path ? reread(path, read) : read());
+      if (!types.has(extname(path))) await (whole ? reread(path, into => opens(this, code, path, into)) : opens(this, code, path));
+      else if (whole) setAside(path);
     },
 
     async moduleParsed({ id, code }) {
@@ -1574,7 +1592,23 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       },
     } };
 
-  return self;
+  /** Resolves what a plugin's page imports once it is compiled, as Vite next does, so `resolveId` has recorded all of it before what its last read found is let go. */
+  const compiled: Plugin = {
+    name: "expressive:compiled",
+    apply: "serve",
+    enforce: "post",
+    async transform(code, id, options) {
+      if (options?.ssr || !types.has(extname(id))) return;
+
+      try {
+        await Promise.all([...importsOf(`${id}.js`, code).keys()].map(spec => this.resolve(spec, id)));
+      } finally {
+        settled(id);
+      }
+    },
+  };
+
+  return [self, compiled];
 }
 
 const SERVER_ONLY = "a (name) route serves HTTP on the server, so the client imports nothing from it; import calls from a plain module.";

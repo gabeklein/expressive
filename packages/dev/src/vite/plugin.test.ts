@@ -3808,6 +3808,61 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await statuses()).toEqual([200, 404]);
     });
 
+    it("will serve what a plugin's page imported until it has been read again, its parts' imports kept, in dev", async () => {
+      const table = (name: string) => `import { Table } from 'store'; export class ${name} extends Table {}`;
+      const root = realpathSync(project({
+        ...STORE,
+        "app/index.tsx": PAGE,
+        "app/guide.page": "import { Note } from '../api/notes'; import { Pen } from '../api/pens';",
+        "api/notes.ts": table("Note"),
+        "api/pens.ts": table("Pen"),
+        "api/inks.ts": table("Ink"),
+      }));
+      const reached = vi.fn();
+      let held: Promise<void> | undefined;
+      const page: Plugin = {
+        name: "page",
+        enforce: "pre",
+        api: { expressiveRoutes: { extensions: [".page"] } },
+        load: id => (id.endsWith("?part") ? "import { Ink } from '../api/inks'; export const part = Ink;" : undefined),
+        transform: (code, id) => (id.endsWith(".page") ? `${code}\nexport default () => null;` : undefined),
+        async resolveId(id, importer) {
+          if (!held || id !== "../api/pens" || !importer?.endsWith("/app/guide.page")) return;
+
+          reached();
+          await held;
+        },
+      };
+      const server = await serve(root, expressive(), SOURCES, [page]);
+      await server.listen(0);
+
+      const statuses = () => Promise.all(["notes/note", "pens/pen", "inks/ink"].map(async path => (await fetch(new URL(`/api/${path}`, server.resolvedUrls!.local[0]), sent([{}]))).status));
+      const again = (code: string) => {
+        writeFileSync(join(root, "app/guide.page"), code);
+        server.environments.client.moduleGraph.invalidateAll();
+        return server.transformRequest("/app/guide.page");
+      };
+
+      await server.transformRequest("/app/guide.page");
+      expect(await statuses()).toEqual([200, 200, 404]);
+
+      let release!: () => void;
+
+      held = new Promise(resolve => (release = resolve));
+
+      const read = again("import { Pen } from '../api/pens';");
+      await vi.waitFor(() => expect(reached).toHaveBeenCalled());
+      expect(await statuses()).toEqual([200, 200, 404]);
+
+      await server.transformRequest("/app/guide.page?part");
+      release();
+      await read;
+      expect(await statuses()).toEqual([404, 200, 200]);
+
+      await again("import { Note } from '../api/notes';");
+      expect(await statuses()).toEqual([200, 404, 404]);
+    });
+
     it("will refuse a remote class an index and a module on its path both export", async () => {
       const server = await serve(project({
         ...STORE,
