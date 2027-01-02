@@ -1,0 +1,53 @@
+---
+title: Reference
+description: Everything on this.then, and where it is explained
+---
+
+Hover any of these in an editor for the details, which come with the package.
+
+## In a step
+
+| `this.then…` | |
+| --- | --- |
+| `(this.a(), this.b())` | Run [in parallel](/steps/parallel) |
+| `(items, this.step)` | The same, one step per item |
+| `(this.yes, this.no)` | [Wait](/steps/waiting) until one is called |
+| `({ min: 5 })` | [Pause](/steps/retries#wait-before-trying-again) before the next step |
+| `.on({ reset })` | Say how to [undo](/steps/undo) this step |
+| `.commit()` | [Undo nothing](/steps/undo#a-point-of-no-return) from here back |
+| `.only(3)` | Let [a few through](/steps/parallel#a-few-at-a-time) at a time |
+| `.end()` | [Finish the run](/steps/order#end-early) here |
+| `.signal` | An `AbortSignal` for the call the step makes. See [Cancel](/steps/undo#cancel) |
+| `.retried` | How often this step was [tried again](/steps/retries) |
+
+Beside `reset`, `on` takes `catch`, `abort` and `close`, for a failure below this step, an end without completing, and any end at all.
+
+On the step you called:
+
+| `this.step()…` | |
+| --- | --- |
+| `.catch(handler)` | [Handle](/steps/retries) a failure in it, or in what it called |
+| `.catch()` | [Carry on](/steps/order#carry-on-past-a-failure) without it |
+
+In a handler, `this.then.retry()` tries it again, and `this.then.restore()` puts its fields back early.
+
+## From outside
+
+| | |
+| --- | --- |
+| `job.run(…)` | Start a run, or [put one in line](/steps/order#run-again) |
+| `await job` | Join the run in progress, or start one |
+| `job.then.status` | [Where it stands](/steps/pages#what-there-is-to-show), with `active`, `error`, `waiting`, `queue` and `runs` beside it |
+| `job.then.stop()` | End it, and keep what was done |
+| `job.then.abort()` | End it, and undo what was done |
+| `job.then.end()` | End it as if finished: `run` returns its result |
+| `job.then.get()` | A plain copy of where it stands |
+
+## Hooks
+
+| | |
+| --- | --- |
+| `before(step, args)` | Ahead of each step |
+| `after(step, entry)` | When one is done, or has failed. `entry` has its arguments, the fields it wrote, and any error |
+
+Both are ordinary functions, not steps: they can't be `async`, and an error in one fails the run.
