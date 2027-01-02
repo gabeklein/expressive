@@ -7,7 +7,9 @@ If a run is short, a route can wait for it and answer with the result:
 
 ```ts
 export async function POST() {
-  return { booked: await Trip.new({ to: "Porto" }).run() };
+  const trip = Trip.new({ to: "Porto" });
+
+  return { booked: await trip.run() };
 }
 ```
 
@@ -23,8 +25,13 @@ import { Model } from "@expressive/mvc";
 import { NotFound } from "@expressive/dev/server";
 import { Trip } from "./trip.ts";
 
+interface Booking {
+  trip: Trip;
+  done: Promise<void>;
+}
+
 export class Trips extends Model {
-  all = new Map<string, { trip: Trip; done: Promise<void> }>();
+  all = new Map<string, Booking>();
 
   book(to: string) {
     const id = crypto.randomUUID();
@@ -50,7 +57,8 @@ export class Trips extends Model {
   async close() {
     const all = [...this.all.values()];
 
-    for (const { trip } of all) trip.then.abort("The server is stopping.");
+    for (const { trip } of all)
+      trip.then.abort("The server is stopping.");
 
     await Promise.all(all.map(({ done }) => done));
   }
@@ -67,7 +75,8 @@ import { trips } from "../models/trips.ts";
 function place(body: unknown) {
   const { to } = body as { to: unknown };
 
-  if (typeof to != "string") throw new Error("Say where to.");
+  if (typeof to != "string")
+    throw new Error("Say where to.");
 
   return to;
 }
@@ -89,18 +98,31 @@ export function GET(this: { id: string }) {
   const { flight, hotel, then } = trips.find(this.id);
   const { error, status } = then;
 
-  return { status, flight, hotel, error: error ? String(error) : undefined };
+  return {
+    status,
+    flight,
+    hotel,
+    error: error ? String(error) : undefined
+  };
 }
 
 export function DELETE(this: { id: string }) {
-  trips.find(this.id).then.abort("Cancelled by the customer.");
+  const trip = trips.find(this.id);
+
+  trip.then.abort("Cancelled by the customer.");
 }
 ```
 
 ```bash
-curl localhost:3000/api/trips --json '{"to":"Lisbon"}'   # {"id":"6f1c…"}
-curl localhost:3000/api/trips/6f1c…   # {"status":"running","flight":"flight-1","hotel":""}
-curl localhost:3000/api/trips/6f1c…   # {"status":"failed","flight":"","hotel":"","error":"Error: No rooms left."}
+curl localhost:3000/api/trips --json '{"to":"Lisbon"}'
+# {"id":"6f1c…"}
+
+curl localhost:3000/api/trips/6f1c…
+# {"status":"running","flight":"flight-1","hotel":""}
+
+curl localhost:3000/api/trips/6f1c…
+# {"status":"failed","flight":"","hotel":"",
+#  "error":"Error: No rooms left."}
 ```
 
 > [!WARNING]
@@ -131,7 +153,9 @@ export function GET(this: { id: string }) {
       const stop = trip.get(({ flight, hotel, then }) => {
         const { status } = then;
 
-        to.enqueue(text.encode(`data: ${JSON.stringify({ status, flight, hotel })}\n\n`));
+        const data = JSON.stringify({ status, flight, hotel });
+
+        to.enqueue(text.encode(`data: ${data}\n\n`));
       });
 
       request.signal.addEventListener("abort", stop);
@@ -152,7 +176,8 @@ import { createServer } from "node:http";
 import handler from "@expressive/dev/node";
 import { trips } from "./models/trips.ts";
 
-const server = createServer(handler).listen(Number(process.env.PORT) || 3000);
+const port = Number(process.env.PORT) || 3000;
+const server = createServer(handler).listen(port);
 
 process.on("SIGTERM", async () => {
   server.close();
@@ -181,7 +206,9 @@ class Travel extends Model {
   async run() {
     const trip = Trip.new({ to: this.to });
 
-    process.once("SIGINT", () => trip.then.abort("Interrupted."));
+    process.once("SIGINT", () =>
+      trip.then.abort("Interrupted.")
+    );
 
     console.log(await trip.run());
   }

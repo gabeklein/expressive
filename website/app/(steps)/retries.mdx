@@ -27,7 +27,9 @@ export class Stay extends Steps {
   }
 
   protected async find() {
-    if (this.then.retried) this.then({ sec: this.then.retried });
+    const { retried } = this.then;
+
+    if (retried) this.then({ sec: retried });
 
     this.book();
   }
@@ -99,7 +101,11 @@ Join a time limit to the step's own signal:
 
 ```ts
 protected async load() {
-  const signal = AbortSignal.any([this.then.signal, AbortSignal.timeout(5000)]);
+  const signal = AbortSignal.any([
+    this.then.signal,
+    AbortSignal.timeout(5000)
+  ]);
+
   const reply = await fetch(this.url, { signal });
 
   this.text = await reply.text();

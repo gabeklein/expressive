@@ -24,7 +24,8 @@ Steps in parallel have the same fields. This album loses a picture, and nothing 
 
 ```ts
 // files.ts
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const wait = (ms: number) =>
+  new Promise((done) => setTimeout(done, ms));
 
 export const files = {
   async send(name: string) {
@@ -36,7 +37,8 @@ export const files = {
   async check(url: string) {
     await wait(50);
 
-    if (url.includes("blurry")) throw new Error("Too blurry.");
+    if (url.includes("blurry"))
+      throw new Error("Too blurry.");
   },
 
   async remove(url: string) {
@@ -72,7 +74,8 @@ class Album extends Steps {
   }
 
   protected async upload(name: string) {
-    this.url = await files.send(name); // every picture writes here
+    // every picture writes here
+    this.url = await files.send(name);
     this.check(name);
   }
 
@@ -92,7 +95,10 @@ console.log(gallery.pictures);
 ```
 
 ```
-{ 'sea.jpg': '/files/hill.jpg', 'hill.jpg': '/files/hill.jpg' }
+{
+  'sea.jpg': '/files/hill.jpg',
+  'hill.jpg': '/files/hill.jpg'
+}
 ```
 
 While the first picture was being checked, the second wrote its own `url` over it. Whether that happens depends on timing, so it may pass every test and fail later.
@@ -135,7 +141,9 @@ export class Photo extends Steps {
 
   protected async list() {
     await gallery.add(this.name, this.url);
-    this.then.on({ reset: () => gallery.remove(this.name) });
+    this.then.on({
+      reset: () => gallery.remove(this.name)
+    });
   }
 }
 ```
@@ -169,7 +177,11 @@ export class Album extends Steps {
 // upload.ts
 import { Album } from "./album.ts";
 
-console.log(await Album.new().run(["sea.jpg", "blurry.jpg", "hill.jpg"]));
+const album = Album.new();
+
+console.log(
+  await album.run(["sea.jpg", "blurry.jpg", "hill.jpg"])
+);
 ```
 
 ```
@@ -207,7 +219,9 @@ export class StrictAlbum extends Album {
   protected async add(name: string) {
     const photo = this.photos.add({ name });
 
-    this.then.signal.addEventListener("abort", () => photo.then.abort());
+    this.then.signal.addEventListener("abort", () =>
+      photo.then.abort()
+    );
 
     const url = await photo.run();
 

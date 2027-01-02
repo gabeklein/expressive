@@ -16,7 +16,12 @@ export class Expense extends Steps {
     this.outcome = "";
 
     if (amount < 100) this.approve();
-    else this.then(this.approve, this.reject, this.expire());
+    else
+      this.then(
+        this.approve, // named: an answer
+        this.reject,
+        this.expire() // called: starts now
+      );
 
     await this;
 
@@ -59,13 +64,18 @@ await outcome; // "approved"
 An answer is only there while it is wanted. At any other time, `expense.approve` is `undefined`. On a page, that decides which buttons show:
 
 ```tsx
-{expense.approve && <button onClick={() => expense.approve()}>Approve</button>}
+{expense.approve && (
+  <button onClick={() => expense.approve()}>
+    Approve
+  </button>
+)}
 ```
 
 On a server, check it first, as a request may come late or twice:
 
 ```ts
-if (!expense.approve) throw new Conflict("Already decided.");
+if (!expense.approve)
+  throw new Conflict("Already decided.");
 
 await expense.approve();
 ```

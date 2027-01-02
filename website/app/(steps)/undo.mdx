@@ -46,7 +46,10 @@ Three cases need some thought:
 
   ```ts
   this.then.on({
-    reset: () => flights.cancel(id).catch((error) => report(error, id))
+    reset: () =>
+      flights
+        .cancel(id)
+        .catch((error) => report(error, id))
   });
   ```
 
@@ -82,7 +85,8 @@ A call that is already out has to finish first. Pass it `this.then.signal`, and 
 
 ```ts
 protected async compare() {
-  const reply = await fetch(this.url, { signal: this.then.signal });
+  const { signal } = this.then;
+  const reply = await fetch(this.url, { signal });
 
   this.prices = await reply.json();
 }

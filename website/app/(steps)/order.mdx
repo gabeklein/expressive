@@ -43,7 +43,10 @@ A step is called or it isn't, so a plain `if` decides:
 // invoice.ts
 import { Steps } from "@expressive/steps";
 
-const RATES: Record<string, number> = { PT: 0.23, DE: 0.19 };
+const RATES: Record<string, number> = {
+  PT: 0.23,
+  DE: 0.19
+};
 
 export class Invoice extends Steps {
   country = "";
@@ -54,7 +57,8 @@ export class Invoice extends Steps {
     this.total = amount;
     this.sent = "";
 
-    if (this.country in RATES) this.addTax(RATES[this.country]);
+    if (this.country in RATES)
+      this.addTax(RATES[this.country]);
 
     this.send();
 
@@ -95,10 +99,16 @@ A plain loop works when the number is known: `for (const name of names) this.sen
 import { has } from "@expressive/mvc";
 import { Steps } from "@expressive/steps";
 
-async function read(url: string): Promise<{ rows: string[]; next?: number }> {
+interface Page {
+  rows: string[];
+  next?: number;
+}
+
+async function read(url: string): Promise<Page> {
   const reply = await fetch(url);
 
-  if (!reply.ok) throw new Error(`The server said ${reply.status}.`);
+  if (!reply.ok)
+    throw new Error(`The server said ${reply.status}.`);
 
   return reply.json();
 }
@@ -117,7 +127,9 @@ export class Pull extends Steps {
   }
 
   protected async load(page: number) {
-    const { rows, next } = await read(`${this.url}?page=${page}`);
+    const { rows, next } = await read(
+      `${this.url}?page=${page}`
+    );
 
     this.rows.push(...rows);
 

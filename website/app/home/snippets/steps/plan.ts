@@ -1,8 +1,12 @@
 async run() {
   this.reserve();
   this.pay();
-  this.then(this.pack(), this.sendReceipt()); // together
-  this.askForReview().catch(); // fine if it fails
+
+  // these two together
+  this.then(this.pack(), this.sendReceipt());
+
+  // fine if it fails
+  this.askForReview().catch();
 
   await this;
 }

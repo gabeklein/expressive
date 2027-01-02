@@ -38,11 +38,17 @@ export class Booking extends Component {
         {flight && <p>Flight: {flight}</p>}
         {hotel && <p>Hotel: {hotel}</p>}
         {running ? (
-          <button onClick={() => then.abort()}>Cancel</button>
+          <button onClick={() => then.abort()}>
+            Cancel
+          </button>
         ) : (
           <>
-            <button onClick={() => book("Porto")}>Porto</button>
-            <button onClick={() => book("Lisbon")}>Lisbon</button>
+            <button onClick={() => book("Porto")}>
+              Porto
+            </button>
+            <button onClick={() => book("Lisbon")}>
+              Lisbon
+            </button>
           </>
         )}
       </section>

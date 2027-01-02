@@ -25,7 +25,8 @@ These stand in for real services, so the example runs as it is. There are no roo
 
 ```ts
 // travel.ts
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const wait = (ms: number) =>
+  new Promise((done) => setTimeout(done, ms));
 
 export class Full extends Error {}
 
@@ -104,7 +105,9 @@ console.log(await Trip.new({ to: "Porto" }).run());
 
 const trip = Trip.new({ to: "Lisbon" });
 
-await trip.run().catch((error) => console.log(error.message));
+await trip
+  .run()
+  .catch((error) => console.log(error.message));
 
 console.log(trip.then.status, [trip.flight]);
 ```

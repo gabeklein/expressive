@@ -18,16 +18,18 @@ afterEach(() => {
 it("books both", async () => {
   const trip = Trip.new({ to: "Porto" });
 
-  await expect(trip.run()).resolves.toBe("flight-1, hotel-1");
+  expect(await trip.run()).toBe("flight-1, hotel-1");
 });
 
-it("cancels the flight when there is no hotel", async () => {
-  vi.spyOn(hotels, "book").mockRejectedValue(new Error("Hotel is down."));
+it("cancels the flight without a hotel", async () => {
+  const error = new Error("Hotel is down.");
+
+  vi.spyOn(hotels, "book").mockRejectedValue(error);
 
   const cancel = vi.spyOn(flights, "cancel");
   const trip = Trip.new({ to: "Porto" });
 
-  await expect(trip.run()).rejects.toThrow("Hotel is down.");
+  await expect(trip.run()).rejects.toBe(error);
 
   expect(cancel).toHaveBeenCalledWith("flight-1");
   expect(trip.flight).toBe("");
@@ -42,8 +44,16 @@ Waits use ordinary timers, so fake ones work. This is the expense from [Waiting]
 
 ```ts
 // expense.test.ts
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  it,
+  vi
+} from "vitest";
 import { Expense } from "./expense.ts";
+
+const DAY = 24 * 60 * 60 * 1000;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -56,7 +66,7 @@ afterEach(() => {
 it("gives up after three days", async () => {
   const outcome = Expense.new().run(250);
 
-  await vi.advanceTimersByTimeAsync(3 * 24 * 60 * 60 * 1000);
+  await vi.advanceTimersByTimeAsync(3 * DAY);
 
   await expect(outcome).resolves.toBe("nobody answered");
 });
@@ -65,7 +75,9 @@ it("takes an answer", async () => {
   const expense = Expense.new();
   const outcome = expense.run(250);
 
-  await vi.waitUntil(() => expense.then.status == "waiting");
+  await vi.waitUntil(
+    () => expense.then.status == "waiting"
+  );
   await expense.approve();
 
   await expect(outcome).resolves.toBe("approved");
@@ -97,7 +109,12 @@ it("sends a large invoice for review", async () => {
 
   await invoice.run(1000);
 
-  expect(invoice._log).toEqual(["run", "addTax", "send", "review"]);
+  expect(invoice._log).toEqual([
+    "run",
+    "addTax",
+    "send",
+    "review"
+  ]);
 });
 ```
 
