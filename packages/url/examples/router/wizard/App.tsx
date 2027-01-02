@@ -3,22 +3,6 @@ import './App.css';
 import { Model, Component } from '@expressive/mvc';
 import { Route, Router } from '@expressive/url';
 
-export default () => (
-  <div className="container">
-    <h1>Wizard</h1>
-    <p>
-      Steps are sibling routes, not a counter. Each entry guard names the first
-      missing step, so direct navigation, Back, and Continue obey the same rules.
-    </p>
-    <Wizard />
-    <small>
-      The parent Route exposes its children in declaration order and its active
-      child. Progress and controls derive from that route tree instead of
-      duplicating navigation state.
-    </small>
-  </div>
-);
-
 class Application extends Model {
   name = '';
   email = '';
@@ -32,7 +16,7 @@ class Application extends Model {
   }
 }
 
-class Wizard extends Component {
+export default class Wizard extends Component {
   application = new Application();
   router = new Router({ path: '/name' });
 

@@ -3,26 +3,7 @@ import './App.css';
 import Button from '@common/Button';
 import { Component, get, has, ref } from '@expressive/mvc';
 
-export default () => (
-  <div className="container">
-    <h1>Lifecycle</h1>
-    <p>
-      Three seams, three phases. <code>new()</code> runs at construction,
-      synchronously and during server render too, so it belongs to setup the
-      instance carries with it. An effect declared there waits for commit and
-      runs only on the client - where timers, listeners and anything reaching
-      for <code>window</code> go. <code>ref()</code> fires when its element
-      attaches.
-    </p>
-    <Demo />
-    <small>
-      Toggle the probe to watch each seam fire, then unwind in reverse. The
-      transcript lives on the demo, which outlives the probe writing to it.
-    </small>
-  </div>
-);
-
-class Demo extends Component {
+export default class Demo extends Component {
   showing = true;
   entries = has<string>();
 

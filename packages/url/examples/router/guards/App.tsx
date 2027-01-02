@@ -5,25 +5,6 @@ import { Link, Route, Router } from '@expressive/url';
 
 const DOCS = ['charter', 'ledger'];
 
-export default () => (
-  <div className="container">
-    <h1>Guards</h1>
-    <p>
-      A <code>redirect</code> function is an entry guard: returning a path
-      redirects, returning nothing admits, and <code>null</code> cedes to the
-      scope's <code>none</code> Route. Session and router are fields of the
-      component declaring the routes, so the guard reads both directly.
-    </p>
-    <Guarded />
-    <small>
-      Signed out, both vault links land on sign-in. Signed in, known documents
-      open and unknown ones get the vault's not-found page, not the app's. Each
-      document is checked on entry. During the check the current screen
-      holds; <code>fallback</code> shows only on a cold load.
-    </small>
-  </div>
-);
-
 class Session extends Model {
   user: string | null = null;
 
@@ -32,7 +13,7 @@ class Session extends Model {
   }
 }
 
-class Guarded extends Component {
+export default class Guarded extends Component {
   session = new Session();
   router = new Router();
 

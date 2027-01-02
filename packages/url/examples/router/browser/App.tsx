@@ -4,30 +4,17 @@ import type { Component } from '@expressive/mvc';
 import { BrowserRouter, Link, Route } from '@expressive/url';
 
 export default () => (
-  <div className="container">
-    <h1>Browser history</h1>
-    <p>
-      <code>BrowserRouter</code> binds the router to the address bar and browser
-      history. A nested <code>none</code> Route catches misses inside its section;
-      the root one catches the rest.
-    </p>
-    <BrowserRouter>
-      <Route as={Frame}>
-        <Route as={Home} />
-        <Route to="projects" as={Projects}>
-          <Route as={ProjectIndex} />
-          <Route to=":id" as={Project} />
-          <Route none as={ProjectNotFound} />
-        </Route>
-        <Route none as={NotFound} />
+  <BrowserRouter>
+    <Route as={Frame}>
+      <Route as={Home} />
+      <Route to="projects" as={Projects}>
+        <Route as={ProjectIndex} />
+        <Route to=":id" as={Project} />
+        <Route none as={ProjectNotFound} />
       </Route>
-    </BrowserRouter>
-    <small>
-      Browser Back and Forward walk these pages - the URL is the source of
-      truth. The projects layout persists across every page
-      below <code>/projects</code>, its own not-found page included.
-    </small>
-  </div>
+      <Route none as={NotFound} />
+    </Route>
+  </BrowserRouter>
 );
 
 const Frame = (props: { children?: Component.Node }) => {

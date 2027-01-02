@@ -1,4 +1,9 @@
 .inv {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+  width: 100%;
   max-width: 26rem;
 }
 

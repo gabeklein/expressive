@@ -3,26 +3,10 @@ import './App.css';
 import { Component, get } from '@expressive/mvc';
 
 export default () => (
-  <div className="container">
-    <h1>Upstream</h1>
-    <p>
-      <code>get(Form)</code> locates the nearest form by class, not by prop. A{' '}
-      <code>Component</code> is in context for everything it renders, so the form
-      provides itself just by being one - and every field below finds it, however
-      deep it sits.
-    </p>
+  <>
     <Form />
-    <p>
-      With <code>false</code> the lookup is optional. This is the same Field class,
-      rendered outside any form: it finds nothing, says so, and still works.
-    </p>
     <Field label="Nickname" />
-    <small>
-      One class covers both placements because the answer is typed{' '}
-      <code>Form | undefined</code> - the compiler makes you handle the standalone
-      case, rather than a missing provider making you find out at runtime.
-    </small>
-  </div>
+  </>
 );
 
 class Form extends Component {

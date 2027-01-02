@@ -5,25 +5,6 @@ import { Component, Model, has } from '@expressive/mvc';
 
 const server = createServer();
 
-export default () => (
-  <div className="container">
-    <h1>Private fields</h1>
-    <p>
-      Sign in, then load your notes. <code>user</code> and <code>notes</code>{' '}
-      are state the UI renders. The session token is <code>#token</code> - a
-      JavaScript private field on the <code>Session</code> the view owns. Only the class's own methods reach it, and the
-      reactive system never sees it: it is not rendered, not exported by{' '}
-      <code>get()</code>, and cannot be set from outside.
-    </p>
-    <Account />
-    <small>
-      Use <code>#</code> fields from methods. Getters and{' '}
-      <code>render()</code> run against a tracking proxy, which cannot read
-      them.
-    </small>
-  </div>
-);
-
 class Session extends Model {
   user = '';
   busy = false;
@@ -52,7 +33,7 @@ class Session extends Model {
   }
 }
 
-class Account extends Component {
+export default class Account extends Component {
   name = 'Ada';
   session = new Session();
 

@@ -4,33 +4,17 @@ import Button from '@common/Button';
 import { Component } from '@expressive/mvc';
 
 export default () => (
-  <div className="container">
-    <h1>Error Boundary</h1>
-    <p>
-      Override <code>catch()</code> and a Component becomes the boundary for
-      everything it renders - per-feature error handling without nesting{' '}
-      <code>&lt;ErrorBoundary&gt;</code> wrappers. Boundary below has no{' '}
-      <code>render()</code> at all; it exists to sit in the tree and catch.
-    </p>
+  <Boundary>
+    <div className="card">
+      <h2>Handled in place</h2>
+      <Recoverable />
+    </div>
 
-    <Boundary>
-      <div className="card">
-        <h2>Handled in place</h2>
-        <Recoverable />
-      </div>
-
-      <div className="card">
-        <h2>Escalated</h2>
-        <Escalating message="The widget gave up." />
-      </div>
-    </Boundary>
-
-    <small>
-      The first card keeps its error, so only it swaps to a fallback while the
-      rest stays put. The second declines - its <code>catch()</code> rejects, so
-      the boundary above takes the whole group.
-    </small>
-  </div>
+    <div className="card">
+      <h2>Escalated</h2>
+      <Escalating message="The widget gave up." />
+    </div>
+  </Boundary>
 );
 
 class Boundary extends Component {

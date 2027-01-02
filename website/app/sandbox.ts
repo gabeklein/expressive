@@ -11,13 +11,13 @@ const FILES = import.meta.glob<string>(
   { query: '?raw', import: 'default' }
 );
 
-const ENTRY = `\
+const entryFor = (main: string) => `\
 import './global.css';
 import '@expressive/react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
+import ${main} from './${main}';
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<${main} />);
 `;
 
 const HTML = `\
@@ -61,7 +61,7 @@ async function projectFor(name: string) {
 
   const files: Record<string, string> = {
     'index.html': HTML,
-    'index.tsx': ENTRY,
+    'index.tsx': entryFor(own['Page.tsx'] ? 'Page' : 'App'),
     'global.css': styles,
     ...common
   };

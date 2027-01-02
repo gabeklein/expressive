@@ -19,24 +19,9 @@ export default () => (
 );
 
 const Frame = (props: { children?: Component.Node }) => (
-  <div className="container">
-    <h1>Navigation</h1>
-    <p>
-      <code>NavLinks</code> renders the menu from the route tree itself, so the
-      JSX that decides what matches also decides what is listed - the two cannot
-      drift. Override <code>List</code>, <code>Item</code> and <code>Group</code>{' '}
-      to say how each layer looks; a scope with no page of its own arrives as a
-      group.
-    </p>
-    <div className="layout">
-      <Menu />
-      <div className="view">{props.children}</div>
-    </div>
-    <small>
-      A <code>Link</code> that reads <code>active</code> subscribes to navigation,
-      which is all an active-link component ever needed - so there is no NavLink
-      here, just a subclass that renders its own anchor.
-    </small>
+  <div className="layout">
+    <Menu />
+    <div className="view">{props.children}</div>
   </div>
 );
 

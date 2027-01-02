@@ -5,10 +5,6 @@ import { Component, get, map } from '@expressive/mvc';
 const PEOPLE = ['alice', 'bob', 'carol', 'dave'];
 const STATUS = ['online', 'away', 'busy'];
 
-// The room owns the people, keyed by id: `people.set(id)` runs the factory
-// with that key and stores the Person it returns. The detail reads
-// people.get(selected), which subscribes to that one key - so it
-// re-renders when the selected person changes, not when the others do.
 export default class Room extends Component {
   people = map((id: string) => new Person({ id, name: capitalize(id) }));
   selected = '';
@@ -23,36 +19,26 @@ export default class Room extends Component {
     const active = people.get(selected);
 
     return (
-      <div className="container room">
-        <h1>Presence</h1>
-        <p>
-          Click a name to select; click a status dot to cycle it. The detail
-          reads <code>people.get(selected)</code>, so it tracks only that key.
-        </p>
+      <div className="layout">
+        <ul className="people">{people}</ul>
 
-        <div className="layout">
-          <ul className="people">{people}</ul>
-
-          <aside className="detail">
-            {active ? (
-              <>
-                <span className={`dot lg ${active.status}`} />
-                <h2>{active.name}</h2>
-                <p className="status">{active.status}</p>
-                <button onClick={active.cycle}>Cycle status</button>
-              </>
-            ) : (
-              <p className="empty">Select someone</p>
-            )}
-          </aside>
-        </div>
+        <aside className="detail">
+          {active ? (
+            <>
+              <span className={`dot lg ${active.status}`} />
+              <h2>{active.name}</h2>
+              <p className="status">{active.status}</p>
+              <button onClick={active.cycle}>Cycle status</button>
+            </>
+          ) : (
+            <p className="empty">Select someone</p>
+          )}
+        </aside>
       </div>
     );
   }
 }
 
-// A person is a spawned, owned member keyed by id. It reads get(Room) to
-// reflect and change the selection.
 class Person extends Component {
   room = get(Room);
   id = '';

@@ -4,30 +4,6 @@ import { Model, Component } from '@expressive/mvc';
 
 const TAGS = ['all', 'math', 'code'];
 
-export default () => (
-  <div className="container">
-    <h1>Separation of Concerns</h1>
-    <p>
-      This screen has three concerns - what is being asked for, what there is to
-      show, and what the reader picked - so it has three classes. None is a
-      feature of the library; the pattern is just that a concern is a class, and
-      the screen owns one of each.
-    </p>
-    <Screen />
-    <p>
-      Only <code>Results</code> needs all three. The filter bar cannot reach the
-      selection, and the detail pane cannot see the query - not by convention, but
-      because neither asked for it.
-    </p>
-    <small>
-      Every seam here is a type. <code>query.</code> completes to the fields and
-      methods that exist, a rename carries every reader with it, and a concern is
-      testable without a component in sight - none of which survives a string key
-      or a selector function.
-    </small>
-  </div>
-);
-
 class Query extends Model {
   text = '';
   tag = 'all';
@@ -56,7 +32,7 @@ class Selection extends Model {
   title: string | null = null;
 }
 
-class Screen extends Component {
+export default class Screen extends Component {
   query = new Query();
   catalog = new Catalog();
   selection = new Selection();

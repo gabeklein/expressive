@@ -10,11 +10,20 @@ const pages = (dir: string): string[] =>
     return existsSync(join(path, 'App.tsx')) ? [path] : pages(path);
   });
 
+const examples = ['pages', ...globSync('../packages/*/examples')].flatMap(pages);
+
 test('will have a spec beside every example', () => {
   test.skip(test.info().project.name != 'react', 'host-independent');
 
-  const missing = ['pages', ...globSync('../packages/*/examples')]
-    .flatMap(pages)
-    .filter((dir) => !existsSync(join(dir, 'App.spec.ts')));
+  const missing = examples.filter((dir) => !existsSync(join(dir, 'App.spec.ts')));
+  expect(missing).toEqual([]);
+});
+
+test('will have a Page beside every example but the featured apps', () => {
+  test.skip(test.info().project.name != 'react', 'host-independent');
+
+  const missing = examples.filter(
+    (dir) => !dir.startsWith(join('pages', 'featured')) && !existsSync(join(dir, 'Page.tsx'))
+  );
   expect(missing).toEqual([]);
 });

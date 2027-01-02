@@ -3,24 +3,10 @@ import './App.css';
 import { Model, Component, get, has } from '@expressive/mvc';
 
 export default () => (
-  <div className="container">
-    <h1>Downstream</h1>
-    <p>
-      A <code>true</code> flips the lookup around:{' '}
-      <code>get(Candidate, true)</code> collects every candidate mounted below,
-      and the array tracks arrivals and departures on its own - nothing registers
-      itself, nothing unregisters.
-    </p>
-    <Component for={Poll}>
-      <Tally />
-      <Ballot />
-    </Component>
-    <small>
-      A callback vets each arrival. Write-ins return <code>false</code> from it, so
-      they render and can be chosen - they just never join the roster the tally
-      counts.
-    </small>
-  </div>
+  <Component for={Poll}>
+    <Tally />
+    <Ballot />
+  </Component>
 );
 
 class Poll extends Model {

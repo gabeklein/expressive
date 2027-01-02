@@ -1,8 +1,5 @@
-.room {
+.layout {
   max-width: 32rem;
-}
-
-.room .layout {
   display: grid;
   grid-template-columns: 1fr 12rem;
   gap: var(--s4);

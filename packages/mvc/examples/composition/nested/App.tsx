@@ -2,29 +2,6 @@ import './App.css';
 
 import { Model, Component, get, has } from '@expressive/mvc';
 
-export default () => (
-  <div className="container">
-    <h1>Nested Model</h1>
-    <p>
-      A state-typed field is state the parent <em>owns</em>: built with it,
-      destroyed with it. <code>new Doc()</code> is the ownership form -{' '}
-      <code>Doc.new()</code> would make a private instance with no context at all.
-    </p>
-    <p>
-      Ownership also places it. Nothing here provides a Doc or a History, yet the
-      toolbar two levels down finds both - a child joins whatever context its
-      parent belongs to, so providing the parent provides its children. Siblings
-      find each other the same way: the history writes to its Doc.
-    </p>
-    <Workspace />
-    <small>
-      Close the editor and both go with it: reopen to an empty sheet and no
-      history. Neither child had to unregister or clean up after itself - their
-      lifetime was their owner's all along.
-    </small>
-  </div>
-);
-
 class Doc extends Model {
   text = '';
 
@@ -51,7 +28,7 @@ class History extends Model {
   }
 }
 
-class Workspace extends Component {
+export default class Workspace extends Component {
   open = true;
 
   render() {

@@ -7,6 +7,11 @@ declare module '*?snippet' {
   export default snippet;
 }
 
+declare module '*?intro' {
+  const Intro: () => any;
+  export default Intro;
+}
+
 declare module '*?example' {
   const files: Record<string, string>;
   export default files;

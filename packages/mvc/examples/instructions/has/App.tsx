@@ -2,14 +2,10 @@ import './App.css';
 
 import { Component, has } from '@expressive/mvc';
 
-// `has(Item)` is an owned pool. `add` spawns a member and returns it;
-// members carry their own identity, so dropping the pool into the tree
-// is the whole render - no keys, no spread, no row wrapper.
 export default class TodoList extends Component {
   todos = has(Item);
   draft = '';
 
-  // Pools resolve at activation, so seed members from the new() hook.
   protected new() {
     this.add('Learn Expressive');
   }
@@ -33,45 +29,33 @@ export default class TodoList extends Component {
     const { todos, draft, remaining, clearDone } = this;
 
     return (
-      <div className="container todo">
-        <h1>Owned Collections</h1>
-        <p>
-          <code>has(Item)</code> is a pool that spawns and owns its members.
-          Each todo is its own Component, so dropping the pool into the tree
-          is the whole render.
-        </p>
+      <div className="card">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            this.add();
+          }}>
+          <input
+            value={draft}
+            placeholder="Add a task…"
+            onInput={(e) => (this.draft = e.currentTarget.value)}
+          />
+          <button type="submit" aria-label="add">+</button>
+        </form>
 
-        <div className="card">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              this.add();
-            }}>
-            <input
-              value={draft}
-              placeholder="Add a task…"
-              onInput={(e) => (this.draft = e.currentTarget.value)}
-            />
-            <button type="submit" aria-label="add">+</button>
-          </form>
+        <ul>{todos}</ul>
 
-          <ul>{todos}</ul>
-
-          <footer>
-            <small>{remaining} of {todos.size} left</small>
-            <button className="ghost" onClick={clearDone}>
-              Clear done
-            </button>
-          </footer>
-        </div>
+        <footer>
+          <small>{remaining} of {todos.size} left</small>
+          <button className="ghost" onClick={clearDone}>
+            Clear done
+          </button>
+        </footer>
       </div>
     );
   }
 }
 
-// Each todo is a Component - it owns its fields, its behavior, and its
-// own markup. An instance renders directly as an element, so the parent
-// never writes a row wrapper or wires props.
 class Item extends Component {
   text = '';
   done = false;
@@ -80,7 +64,6 @@ class Item extends Component {
     this.done = !this.done;
   }
 
-  // A member that destroys itself is evicted from the pool automatically.
   remove() {
     this.set(null);
   }

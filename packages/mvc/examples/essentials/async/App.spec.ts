@@ -12,7 +12,7 @@ test('will count down and replace an agent', async ({ page, open }) => {
   await open('essentials/async');
   const seconds = page.locator('.seconds');
 
-  await expect(page.getByRole('heading', { name: 'Async Example' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Async' })).toBeVisible();
   await expect(page.getByText('Agent Bond')).toBeVisible();
   await expect(seconds).toHaveText('30');
 
