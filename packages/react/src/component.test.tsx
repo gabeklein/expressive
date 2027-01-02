@@ -2185,7 +2185,7 @@ describe('props written while suspended', () => {
     expect(view.container.textContent).toContain('/1');
   });
 
-  preactDiffers('will survive a sibling which suspends', async () => {
+  it('will survive a sibling which suspends', async () => {
     let box!: Box;
     const same = <Box is={(x) => void (box = x)} />;
 
@@ -2783,6 +2783,30 @@ describe('router Redirect', () => {
     expect(view).toHaveText('refused');
     expect(page).not.toHaveBeenCalled();
     error.mockClear();
+  });
+
+  it('will render a guarded scope\'s page only once its async redirect allows it', async () => {
+    const gate = mockPromise<void>();
+    const page = vi.fn(() => <h1>secret</h1>);
+    const router = Router.new();
+
+    const view = render(
+      <Component for={router}>
+        <Route to="/" as={() => <h1>home</h1>} />
+        <Route to="/admin" redirect={() => gate}>
+          <Route as={page} />
+        </Route>
+      </Component>
+    );
+    await act(flushMicrotasks);
+
+    await act(async () => router.go('/admin'));
+    expect(page).not.toHaveBeenCalled();
+
+    await act(async () => gate.resolve());
+    await act(flushMicrotasks);
+
+    expect(view).toHaveText('secret');
   });
 
   it('will navigate under StrictMode', async () => {

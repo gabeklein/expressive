@@ -430,3 +430,20 @@ describe('useReap', () => {
     expect(Reflect.get(instance, '_reactInternals')).toBe(fiber);
   });
 });
+
+describe('dedupe', () => {
+  const { dedupe } = Runtime;
+
+  afterEach(() => void (Runtime.dedupe = dedupe));
+
+  it('will destroy a Component on unmount where a host has none', async () => {
+    Runtime.dedupe = undefined;
+
+    let instance!: Component;
+    const { unmount } = render(<Component is={(x) => void (instance = x)}>foo</Component>);
+
+    await act(async () => unmount());
+
+    expect(instance.get(null)).toBe(true);
+  });
+});

@@ -44,6 +44,7 @@ export function dedupe(on: Component, context: Context) {
     },
     remove() {
       list.delete(entry);
+      context.pop();
     }
   };
 

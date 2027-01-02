@@ -51,7 +51,7 @@ export const Runtime = {} as {
     getSnapshot: () => number,
     getServerSnapshot?: () => number
   ): number;
-  /** Per-render-attempt lifecycle; absent where render attempts do not stack. */
+  /** Lifecycle of a Component's `context`, where unmounted hooks do not decide it; `remove` pops it. */
   dedupe?(from: Component, context: Context): { commit(): void; remove(): void };
   /** Whether the host is certainly not rendering, so a hook probe would only throw - and may log. `undefined` when the host cannot tell. */
   idle(): boolean | undefined;

@@ -176,8 +176,8 @@ function render(from: Component, context: Context, writer: Writer, request: bool
       attempt?.commit();
     }, () => {
       if (request || latest !== id) return;
-      attempt?.remove();
-      context.pop();
+      if (attempt) attempt.remove();
+      else context.pop();
     });
 
     if (scoped(owner) !== given) throw new Error(CHANGED);
