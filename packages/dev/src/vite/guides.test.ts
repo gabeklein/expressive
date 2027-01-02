@@ -98,6 +98,15 @@ it.each([
   expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
 });
 
+it("will add to .claude/CLAUDE.md over a new AGENTS.md, which Claude Code would not read beside it", async () => {
+  write("app/.claude/CLAUDE.md", "# Rules\n");
+  await start("y");
+
+  expect(read("app/.claude/CLAUDE.md")).toBe(`# Rules\n\n${documented}`);
+  expect(printed()).toBe("  Updated .claude/CLAUDE.md.");
+  expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
+});
+
 it("will write through a symlink, naming the file it changes", async () => {
   write("shared/rules.md", "# Rules\n");
   symlinkSync("../shared/rules.md", join(root, "AGENTS.md"));
@@ -152,9 +161,16 @@ it.each(["", "n", "No"])("will remember %j as a no until the cache is cleared", 
   expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
 
   asked = "";
-  await start();
-  expect(asked).toBe("");
+  log.mockClear();
 
+  for (const isTTY of [true, false]) {
+    Object.assign(stdin, { isTTY });
+    await start();
+  }
+
+  expect(asked + printed()).toBe("");
+
+  stdin.isTTY = true;
   rmSync(join(root, "node_modules/.vite"), { recursive: true });
   await start("n");
   expect(asked).toContain("(y/N)");
@@ -170,7 +186,7 @@ it("will go on where a no can't be kept", async () => {
 it("will take any other answer, such as a Vite shortcut, as none", async () => {
   await start("r");
 
-  expect(printed()).toBe("  Skipped. The next start asks again.");
+  expect(printed()).toBe(`  Skipped. The next start asks again.\n\n  Coding agents: read ${WEB} before working on this project.`);
   expect(existsSync(join(root, "node_modules/.vite"))).toBe(false);
   expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
 });
@@ -182,7 +198,7 @@ it("will stop waiting for an answer", async () => {
 
   vi.advanceTimersByTime(30_000);
   await done;
-  expect(printed()).toContain("Skipped.");
+  expect(printed()).toContain(`Skipped. The next start asks again.\n\n  Coding agents: read ${WEB}`);
   expect(existsSync(join(root, "node_modules/.vite"))).toBe(false);
 });
 
@@ -203,6 +219,7 @@ it.each(["stdin", "stdout"] as const)("will only print the guide to read where %
 it.each([
   ["AGENTS.md names a guide", `app/AGENTS.md`, `Read ${MVC}`],
   ["CLAUDE.md names a guide", `app/CLAUDE.md`, "Read `node_modules/@expressive/<pkg>/skills/`"],
+  [".claude/CLAUDE.md names a guide", "app/.claude/CLAUDE.md", `Read ${MVC}`],
   ["the skill is installed for Claude Code", "app/.claude/skills/expressive/SKILL.md", ""],
   ["the skill is installed for other agents", "app/.agents/skills/expressive/SKILL.md", ""],
   ["the skill is installed for every project", "home/.claude/skills/expressive/SKILL.md", ""],

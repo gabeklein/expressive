@@ -7,39 +7,37 @@ const SCOPE = "node_modules/@expressive";
 const MVC = "mvc/skills/expressive-mvc/SKILL.md";
 const APP = "web/skills/expressive-web/app.md";
 const POINTER = /@expressive\/[^/\s]+\/skills/;
+const NOTES = ["AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md"];
 const WAIT = 30_000;
 
-/** Offer to note in AGENTS.md where the installed guides for agents are, or with no terminal print which to read. `cacheDir` keeps a no. */
+/** Offer to note in AGENTS.md where the installed guides for agents are, or with no terminal print which to read. `cacheDir` keeps a no, which stops both. */
 export async function offerGuides(root: string, cacheDir: string): Promise<void> {
   if (process.env.CI) return;
 
   const above = parents(root);
-  const folders = above.slice(0, above.findIndex(dir => existsSync(join(dir, ".git"))) + 1 || 1);
+  const repository = above.findIndex(dir => existsSync(join(dir, ".git")));
+  const folders = repository < 0 ? [root] : above.slice(0, repository + 1);
   const holding = (guide: string) => above.find(dir => existsSync(join(dir, SCOPE, guide)));
   const mvc = holding(MVC);
   const web = holding(APP);
 
-  if (!mvc || pointed(folders)) return;
-
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    const guide = web ? join(web, SCOPE, APP) : join(mvc, SCOPE, MVC);
-
-    console.log(`\n  Coding agents: read ${path(root, guide)} before working on this project.`);
-    return;
-  }
-
   const declined = join(cacheDir, "no-agent-guides");
 
-  if (existsSync(declined)) return;
+  if (!mvc || pointed(folders) || existsSync(declined)) return;
 
-  const found = ["AGENTS.md", "CLAUDE.md"].flatMap(name => folders.map(dir => join(dir, name))).find(file => existsSync(file));
-  const file = found ?? join(root, "AGENTS.md");
-  const name = path(root, found ? realpathSync(found) : file);
+  const guide = web ? join(web, SCOPE, APP) : join(mvc, SCOPE, MVC);
+  const hint = `\n  Coding agents: read ${path(root, guide)} before working on this project.`;
+
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(hint);
+
+  const found = NOTES.flatMap(name => folders.map(dir => ({ dir, file: join(dir, name) }))).find(({ file }) => existsSync(file));
+  const { dir, file } = found ?? { dir: root, file: join(root, "AGENTS.md") };
+  const name = path(root, found ? realpathSync(file) : file);
   const offer = found ? `Add a note to ${name}` : `Create ${name} with a note`;
   const reply = await ask(`\n  Expressive ships guides for coding agents, which don't look in node_modules unprompted.\n  ${offer} saying where they are? (y/N) `);
 
   if (/^y(es)?$/i.test(reply)) {
-    const lines = note(dirname(file), mvc, web);
+    const lines = note(dir, mvc, web);
 
     try {
       append(file, lines);
@@ -55,7 +53,7 @@ export async function offerGuides(root: string, cacheDir: string): Promise<void>
     } catch (error) {
       console.log(`  Left as it is, to be asked again: ${(error as Error).message}`);
     }
-  } else console.log("  Skipped. The next start asks again.");
+  } else console.log(`  Skipped. The next start asks again.\n${hint}`);
 }
 
 const parents = (dir: string): string[] => (dir === dirname(dir) ? [dir] : [dir, ...parents(dirname(dir))]);
@@ -73,10 +71,9 @@ const read = (file: string) => {
 function pointed(folders: string[]) {
   const installed = [...folders, homedir()].some(dir => [".agents", ".claude"].some(agent => existsSync(join(dir, agent, "skills/expressive/SKILL.md"))));
 
-  return installed || folders.some(dir => ["AGENTS.md", "CLAUDE.md"].some(name => POINTER.test(read(join(dir, name)))));
+  return installed || folders.some(dir => NOTES.some(name => POINTER.test(read(join(dir, name)))));
 }
 
-/** The lines the docs give, in `website/app/(mvc)/getting-started.mdx`, with paths from `dir`. */
 function note(dir: string, mvc: string, web?: string) {
   const app = web === mvc ? "`app.md` in `expressive-web`" : web && `\`${path(dir, join(web, SCOPE, APP))}\``;
   const lines = [
@@ -95,7 +92,7 @@ function append(file: string, lines: string[]) {
   appendFileSync(file, gap + lines.map(line => line + end).join(""));
 }
 
-/** What is typed at `question`, or `"?"` with no answer in time. Not a raw terminal, so Ctrl+C stays a signal. */
+/** Not a raw terminal, so Ctrl+C stays a signal. */
 function ask(question: string) {
   const prompt = createInterface({ input: process.stdin, output: process.stdout, terminal: false });
 
