@@ -117,7 +117,7 @@ Someone still has to read the change. Expressive keeps it in fewer files, and ea
 
 ### Your agent learns it from the package
 
-Models know React from years of examples. Expressive makes up for that with what it installs: every package carries a guide written for agents, kept short enough to read before starting.
+Models know React from years of examples. Expressive makes up for that with what it installs: every package carries a guide written for agents.
 
 - **One page to begin.** [A complete app](packages/web/skills/expressive-web/app.md) and its rules, in about 5,000 tokens. Told to start there, an agent built three small apps, twice each, and [every one passed its hidden checks](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md).
 - **Always the right version.** A guide is installed with its package, so upgrading one upgrades both. What a model learned in training stays at the version it saw.
