@@ -33,8 +33,7 @@ export const GET = () => ({ hello: Current.get().url.searchParams.get("name") ??
 
 ```bash
 npx expressive dev          # an edit runs that file and its importers again, keeping Models
-npx expressive dev build    # dist/server/index.js
-npx expressive dev openapi  # openapi.json, describing api/
+npx expressive dev build    # dist/server/index.js, and dist/openapi.json describing api/
 node dist/server/index.js
 ```
 
@@ -49,17 +48,12 @@ Agents: the condensed guide is `skills/expressive-dev/SKILL.md` in this package.
 
 ## OpenAPI
 
-`expressive dev openapi [file]` writes an OpenAPI 3.1 document of the routes in `api/`, read from the code as
-it is: file names, types, the check given to `json()`, the errors thrown and JSDoc. It prints what it had to
-leave open. To serve the document too, give it a route:
+Where `api/` has routes, `expressive dev build` also writes `dist/openapi.json`, an OpenAPI 3.1 document read
+from the code as it is: file names, types, the check given to `json()`, the errors thrown and JSDoc. The server
+doesn't serve it. `--no-spec` skips it.
 
-```ts
-// api/(openapi.json).ts
-import spec from "@expressive/dev/openapi";
-
-/** @internal */
-export const GET = () => spec();
-```
+`expressive dev build spec [file]` writes the document alone, without a build, and lists what it had to leave
+open.
 
 Where a check's library supports [Standard JSON Schema](https://standardschema.dev/json-schema), as Zod 4.2
 does, the document has its schema, limits and formats included. JSDoc states what code can't:
@@ -73,11 +67,10 @@ export default () => {
 ```
 
 `@throws {Conflict} why` adds an error thrown where it can't be read, such as in a package, and `@internal`
-leaves a route out. Every other route is listed, gated ones included, so gate the route serving the document where
-that matters.
+leaves a route out. Every other route is listed, gated ones included - mind that before publishing the document.
 
 The project's own `typescript` does the reading - 5, 6, or 7.1 and later, which needs the command to run on
-Node rather than Bun. A built server has the finished document and no TypeScript.
+Node rather than Bun. Without it a build warns and leaves the document out. A built server doesn't load it.
 
 The document has no operations for a `default` route, and no schema for a stream or a reply typed `any`.
 Headers read and what `handle` does are not in it.

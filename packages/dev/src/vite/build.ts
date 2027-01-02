@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { register } from "@expressive/env";
@@ -19,6 +19,8 @@ export interface BuildOptions {
   write?: boolean;
   /** Default true; false skips copying `.env` files into `process.env` - during the build and at the built server's boot. `env` reads them either way. */
   env?: boolean;
+  /** Default true; false skips `dist/openapi.json`, which describes the routes in `api/`. A project without routes, or without `typescript`, gets none. */
+  spec?: boolean;
 }
 
 /** The host and what a project adds to it, for one build. */
@@ -63,7 +65,7 @@ export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kep
 }
 
 /**
- * `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present.
+ * `expressive dev build` - the client into `dist/client`, the server into `dist/server/index.js` from `server.ts` if present, then `dist/openapi.json`.
  *
  * A project with pages needs a `platform`, whose `built` then finishes them, unless `write` is false. Unstable, as `Platform` is.
  */
@@ -81,6 +83,7 @@ export async function build(root: string, options: BuildOptions, platform?: Plat
   const server = await bundle(serverBuild(root, options, kept, platform));
   const done = !("close" in client || "close" in server);
 
+  if (options.write !== false && options.spec !== false) await spec(root);
   if (options.write === false || !platform?.built || !hasPages(resolveProject(root))) return done;
 
   let launched: Promise<Renderer> | undefined;
@@ -101,4 +104,20 @@ export async function build(root: string, options: BuildOptions, platform?: Plat
   }
 
   return done;
+}
+
+/** Write `dist/openapi.json`. A document that can't be made warns, as the build is good without it. */
+async function spec(root: string) {
+  const file = resolve(root, "dist", "openapi.json");
+
+  rmSync(file, { force: true });
+
+  try {
+    const { writeSpec } = await import("../openapi/project");
+    const open = await writeSpec(root, file);
+
+    if (open) console.log(`Wrote dist/openapi.json.${open.length ? ` It leaves ${open.length} open - expressive dev build spec lists them.` : ""}`);
+  } catch (error) {
+    console.warn(`No dist/openapi.json, and --no-spec skips it: ${(error as Error).message}`);
+  }
 }

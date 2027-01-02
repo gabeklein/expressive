@@ -294,17 +294,6 @@ export function nodeModule(runtime: string): string {
   return [`import { listener } from ${JSON.stringify(runtime)};`, `import app from "./app.ts";`, `import options from "./local.ts";`, "", "export default listener(app, options);", ""].join("\n");
 }
 
-const DOCUMENTS = Symbol.for("@expressive/dev#openapi");
-
-/** Each dev server's OpenAPI document as JSON, by a key of its own - for its `/openapi` module, which runs beside it. */
-export const documents = (): Map<string, () => Promise<string>> => ((globalThis as { [DOCUMENTS]?: Map<string, () => Promise<string>> })[DOCUMENTS] ??= new Map());
-
-/** `@expressive/dev/openapi` on the server: the `document` a build wrote, else the dev server's as it is now. */
-export const openapiModule = (server: string, document?: string | false): string =>
-  document
-    ? `const document = ${JSON.stringify(document)};\n\nexport default async () => JSON.parse(document);\n`
-    : `export default async () => JSON.parse(await globalThis[Symbol.for(${JSON.stringify(DOCUMENTS.description)})].get(${JSON.stringify(server)})());\n`;
-
 /** The server build's entry without a root `server.ts`: node listens on `PORT` or `port`, and finishes its requests when told to stop; fetch exports the app and `index.ts`'s named exports. */
 export function serverEntry(platform: string, project: Project, from: string, named: string[], target: Settings["target"] = "node"): string {
   if (target === "fetch")

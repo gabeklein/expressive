@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 
 import { described } from "../../test.setup";
 
@@ -36,4 +36,11 @@ it.each(["typescript", "typescript-7"])("will read what a Model made by new() ho
   const { open } = await described(files, compiler, { strict: false });
 
   expect(open).toEqual([]);
+});
+
+it("will refuse TypeScript 7 under Bun", async () => {
+  Object.defineProperty(process.versions, "bun", { value: "1.3.0", configurable: true });
+  onTestFinished(() => void delete (process.versions as { bun?: string }).bun);
+
+  await expect(described({ "api/(hi).ts": "export const GET = () => 1;" }, "typescript-7")).rejects.toThrow("can't be read from under Bun - run expressive with node");
 });

@@ -71,7 +71,7 @@ const BLANK = `const Blank = new Proxy(Error, {
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string, name: string, types?: RouteTypes) {
-  const built = ["@expressive/dev", name].flatMap(from => [`${from}/fetch`, `${from}/node`, `${from}/openapi`]);
+  const built = ["@expressive/dev", name].flatMap(from => [`${from}/fetch`, `${from}/node`]);
   const dirs = [root, realpathSync(root)].map(dir => normalizePath(join(dir, "api")) + "/");
   const app = canonical(join(root, "app"), types);
   const api = (id: string) => dirs.some(dir => id.startsWith(dir)) || !!app.of(id);

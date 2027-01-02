@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
@@ -14,7 +14,7 @@ import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
-import { GENERATED, MAIN, importRel, caller, mainEntry, prerenderEntry, PRERENDER_ENTRY, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, hasPages, resolveProject, appModule, fetchModule, localModule, nodeModule, documents, openapiModule, serverEntry, type Project } from "./project";
+import { GENERATED, MAIN, importRel, caller, mainEntry, prerenderEntry, PRERENDER_ENTRY, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, hasPages, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import type { Model } from "@expressive/mvc";
 import type { Platform } from "../platform";
 import { Exposure } from "./remote";
@@ -37,10 +37,9 @@ const SERVER = "server.ts";
 const APP = "app.ts";
 const FETCH_MODULE = "fetch.ts";
 const NODE = "node.ts";
-const OPENAPI = "openapi.ts";
 const LOCAL = "local.ts";
 const FOLDER = /\/index\.[^/]+$/;
-const BUILT = /^(.+)\/(fetch|node|openapi)$/;
+const BUILT = /^(.+)\/(fetch|node)$/;
 const UNBUILT = " is the built server app";
 
 export const RUNTIME = ["./server/local.js", "../server/local.js", "../server/local.ts"];
@@ -52,7 +51,6 @@ export function runtime(from = import.meta.url): string {
 
   return found;
 }
-const OPENAPIS = documents();
 const PRERENDER = "prerender.tsx";
 const DOCUMENT = "document.tsx";
 const SETTINGS = "settings.ts";
@@ -173,7 +171,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   let appId: string;
   let fetchId: string;
   let nodeId: string;
-  let openapiId: string;
   let localId: string;
   let prerenderId: string;
   let documentId: string;
@@ -254,9 +251,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
   let warned = false;
 
-  const names = [...new Set([OWN, owner])];
-  const documentNames = names.map(name => `${name}/openapi`);
-  const builtNames = [...names.flatMap(name => [`${name}/fetch`, `${name}/node`]), ...documentNames];
+  const builtNames = [...new Set([OWN, owner])].flatMap(name => [`${name}/fetch`, `${name}/node`]);
 
   const generatedPath = (id: string, importer?: string) => {
     if (id.startsWith(`/${GENERATED}/`)) return join(root, id);
@@ -731,24 +726,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
   let imported = false;
 
-  const openapi = async () => {
-    const { describe } = await import("../openapi/document");
-    const { document } = await describe(root, { prefix: apiPrefix, routes: apiFiles()!.routes, resolve: aliases });
-
-    return JSON.stringify(document);
-  };
-
-  const serverKey = randomUUID();
-
-  const built = (context: Pick<Rollup.PluginContext, "error" | "environment">, name: string, importer?: string) => {
+  const built = (context: Pick<Rollup.PluginContext, "error">, name: string, importer?: string) => {
     const [, from, kind] = BUILT.exec(name)!;
     const node = kind === "node";
-
-    if (kind === "openapi") {
-      if (context.environment.config.consumer === "server") return openapiId;
-
-      return context.error(`${relative(root, importer!)} imports ${name} - it lists every route, so only a route serves it.`);
-    }
 
     if (build === "server") {
       if (node && settings!.target === "fetch") return context.error(`${name} is a Node listener - on the fetch target, import ${from}/fetch.`);
@@ -799,7 +779,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           include: [...depsOf(owner), ...remoteRuntimes(root)],
           ...(platform && { rolldownOptions: { transform: { jsx: { runtime: "automatic", importSource: owner } } } }),
         } : { noDiscovery: true },
-        resolve: { alias: [...hosted(), ...documentNames.map(name => ({ find: name, replacement: name }))], ...(platform && { dedupe: appOwned(root, owner) }) },
+        resolve: { alias: hosted(), ...(platform && { dedupe: appOwned(root, owner) }) },
         worker: { plugins: () => [worker] },
         environments: { ssr: { resolve: { external: [...SHARED, owner] } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: [...SHARED, owner] }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
         build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input } },
@@ -825,7 +805,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       appId = join(generatedDir, APP);
       fetchId = join(generatedDir, FETCH_MODULE);
       nodeId = join(generatedDir, NODE);
-      openapiId = join(generatedDir, OPENAPI);
       localId = join(generatedDir, LOCAL);
       prerenderId = join(generatedDir, PRERENDER);
       documentId = join(generatedDir, DOCUMENT);
@@ -882,7 +861,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const closing = this.environment && generators.get(this.environment);
 
       if (closing === generating) generating = undefined;
-      OPENAPIS.delete(serverKey);
       await closing?.close();
       await (this.environment && hotters.get(this.environment))?.close();
     },
@@ -917,7 +895,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         case appId:
         case fetchId:
         case nodeId:
-        case openapiId:
         case localId:
         case prerenderId:
         case callId:
@@ -1048,8 +1025,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           return fetchModule(settings?.target);
         case nodeId:
           return nodeModule(runtime());
-        case openapiId:
-          return openapiModule(serverKey, build && (await openapi()));
         case localId:
           return localModule(owner, runtime(), await pages());
         case prerenderId: {
@@ -1558,11 +1533,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           server.config.logger.error(`${(error as Error).message}`);
         }
       };
-
-      let spec: Promise<string> | undefined;
-
-      OPENAPIS.set(serverKey, () => (spec ??= openapi().catch(error => ((spec = undefined), Promise.reject(error)))));
-      server.watcher.on("all", () => void (spec = undefined));
 
       const unread = new Set<string>();
 

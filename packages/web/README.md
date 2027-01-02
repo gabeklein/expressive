@@ -1086,7 +1086,8 @@ expressive dev build            dist/client (static app) and dist/server/index.j
 expressive dev build --pretty   unminified client, stable filenames
 expressive dev build --no-html  without prerendered pages
 expressive dev build --no-env   the same, for the build and the built server
-expressive dev openapi [file]   an OpenAPI document of the routes in api/, openapi.json by default
+expressive dev build --no-spec  without dist/openapi.json, which describes the routes in api/
+expressive dev build spec [file]  only that OpenAPI document - see the README of @expressive/dev
 expressive env                  write env.d.ts and warn of unset keys (@expressive/env)
 expressive help [command]       commands, or one command's inputs
 node dist/server/index.js       run the built service (default entry: the variable PORT, else index.ts's port, else 3000; a server.ts: whatever it starts)
@@ -1101,8 +1102,7 @@ reload included. The CLI adds them and `@expressive/inspect/vite`.
 It also exports `runBuild`, which builds as `expressive dev build` does. Under `expressive dev` the
 command's own host replaces one from the Vite config.
 `config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/web/server`;
-the routes' OpenAPI document, for one of them to serve, is `@expressive/web/openapi`
-([guide](https://github.com/gabeklein/expressive/tree/main/packages/dev#openapi)); the built app is `@expressive/web/fetch` or `@expressive/web/node`. The build generates them over
+the built app is `@expressive/web/fetch` or `@expressive/web/node`. The build generates them over
 `compose`, passing its `api` and `pages` - entry plumbing, not arguments to pass by hand.
 
 ### The document

@@ -43,7 +43,7 @@ it("will skip .env files for --no-env", async () => {
   expect(runDev).toHaveBeenCalledWith(process.cwd(), { inspect: true, port: undefined, env: false }, undefined);
 
   expect(await dev(["build", "--no-env"], out, "expressive dev")).toBe(0);
-  expect(runBuild).toHaveBeenCalledWith(process.cwd(), { pretty: false, env: false }, undefined);
+  expect(runBuild).toHaveBeenCalledWith(process.cwd(), { pretty: false, env: false, spec: true }, undefined);
 });
 
 it("will return 1 with the message of a failure", async () => {
@@ -55,7 +55,7 @@ it("will return 1 with the message of a failure", async () => {
 
 it("will build as a subcommand", async () => {
   expect(await dev(["build", "--pretty"], out, "expressive dev")).toBe(0);
-  expect(runBuild).toHaveBeenCalledWith(process.cwd(), { pretty: true, env: true }, undefined);
+  expect(runBuild).toHaveBeenCalledWith(process.cwd(), { pretty: true, env: true, spec: true }, undefined);
   expect(runDev).not.toHaveBeenCalled();
 });
 

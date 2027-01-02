@@ -1,4 +1,6 @@
-import { expect, it, vi } from "vitest";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { PluginOption } from "vite";
 
 const build = vi.hoisted(() => vi.fn(async (): Promise<object> => ({ output: [] })));
@@ -23,6 +25,7 @@ vi.mock("@expressive/env", () => ({ register: registered }));
 
 import { build as finish, clientBuild, runBuild, serverBuild } from "./build";
 import { command } from "./plugin";
+import { fixture } from "../../test.setup";
 import { Platform, type Built, type Page } from "../platform";
 
 const { prerenderBuild } = await vi.importActual<typeof import("./render")>("./render");
@@ -169,4 +172,52 @@ it("will leave public/ to the client build", () => {
 it("will give a platform the error of a bundle that doesn't build", async () => {
   launch.mockRejectedValueOnce(new Error("no bundle"));
   await expect(runBuild("/app", {}, Native.new())).rejects.toThrow("no bundle");
+});
+
+it("will write an OpenAPI document of a project's routes", async () => {
+  onTestFinished(() => void vi.restoreAllMocks());
+
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const root = fixture({ "api/(hi).ts": "export const GET = () => 'hi' as string;" });
+  const file = join(root, "dist/openapi.json");
+
+  await runBuild(root, { spec: false });
+  await runBuild(root, { write: false });
+  expect(existsSync(file)).toBe(false);
+
+  await runBuild(root);
+  expect(Object.keys(JSON.parse(readFileSync(file, "utf8")).paths)).toEqual(["/api/hi"]);
+  expect(log).toHaveBeenLastCalledWith("Wrote dist/openapi.json.");
+
+  writeFileSync(join(root, "api/(hi).ts"), "export const GET = () => 1 as any;");
+  await runBuild(root);
+  expect(log).toHaveBeenLastCalledWith("Wrote dist/openapi.json. It leaves 1 open - expressive dev build spec lists them.");
+  expect(warn).not.toHaveBeenCalled();
+});
+
+it("will build without a document where none can be made, leaving no old one", async () => {
+  onTestFinished(() => void vi.restoreAllMocks());
+
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const old = (root: string) => {
+    mkdirSync(join(root, "dist"));
+    writeFileSync(join(root, "dist/openapi.json"), "{}");
+
+    return root;
+  };
+
+  const plain = old(fixture({}));
+
+  await runBuild(plain);
+  expect(existsSync(join(plain, "dist/openapi.json"))).toBe(false);
+  expect(warn).not.toHaveBeenCalled();
+
+  const untyped = old(fixture({ "api/(hi).ts": "export const GET = () => 1;" }, ""));
+
+  await runBuild(untyped);
+  expect(existsSync(join(untyped, "dist/openapi.json"))).toBe(false);
+  expect(warn).toHaveBeenCalledExactlyOnceWith("No dist/openapi.json, and --no-spec skips it: The OpenAPI document is read from types, which needs TypeScript - npm install -D typescript.");
+  expect(log).not.toHaveBeenCalled();
 });

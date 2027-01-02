@@ -44,10 +44,6 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
-    "./openapi": {
-      "types": "./dist/openapi.d.ts",
-      "default": "./dist/openapi.js"
-    },
     "./vite": {
       "types": "./dist/vite/index.d.ts",
       "default": "./dist/vite/index.js"

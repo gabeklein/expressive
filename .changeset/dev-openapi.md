@@ -1,10 +1,9 @@
 ---
 "@expressive/dev": minor
-"@expressive/web": minor
 ---
 
-`expressive dev openapi [file]` writes an OpenAPI 3.1 document for the routes in `api/`, `openapi.json` by default. `@expressive/dev/openapi` (`@expressive/web/openapi` in a web app) exports a function returning the same document, for a route that serves it - nothing does otherwise.
+`expressive dev build` writes `dist/openapi.json`, an OpenAPI 3.1 document of the routes in `api/`, where there are any. `--no-spec`, or `spec: false` to `runBuild`, skips it. `expressive dev build spec [file]` writes it without a build and lists what it leaves open.
 
-Paths, params, bodies, replies, error statuses and descriptions are read from the code as it is: the files' names, the types, the check passed to `json()`, the `HttpError`s thrown and JSDoc. A check whose library supports Standard JSON Schema gives its own schema. `@security`, `@throws` and `@internal` in JSDoc state what code can't. What can't be read is left open, and the command lists it.
+Paths, params, bodies, replies, error statuses and descriptions are read from the code as it is: the files' names, the types, the check passed to `json()`, the `HttpError`s thrown and JSDoc. A check whose library supports Standard JSON Schema gives its own schema. `@security`, `@throws` and `@internal` in JSDoc state what code can't.
 
-Needs `typescript` in the project, 5, 6 or 7.1 and later. A built server doesn't load it.
+Needs `typescript` in the project, 5, 6 or 7.1 and later - without it a build warns and writes none. A built server doesn't load it.

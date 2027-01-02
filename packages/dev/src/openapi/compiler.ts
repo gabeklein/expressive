@@ -53,6 +53,8 @@ export async function compile(root: string, files: string[]): Promise<Compiler> 
   if (!found) throw new Error(MISSING);
   if (found.default.createProgram) return classic(found.default, files, config);
 
+  if (process.versions.bun) throw new Error(`TypeScript ${found.default.version} can't be read from under Bun - run expressive with node, or install 5 or 6.`);
+
   const [api, is] = await Promise.all([load("typescript/sync"), load("typescript/ast/is")]);
 
   if (!api || !is) throw new Error(`TypeScript ${found.default.version} can't be read from - install 7.1 or later, or 5 or 6.`);

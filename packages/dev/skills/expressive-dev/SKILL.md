@@ -88,8 +88,9 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 ```
 expressive dev                 dev server; an edit runs that file and its importers again, keeping Models
 expressive dev --port <n>
-expressive dev build           dist/server/index.js
-expressive dev openapi [file]  an OpenAPI document of api/, openapi.json by default
+expressive dev build           dist/server/index.js, and dist/openapi.json for api/'s routes
+expressive dev build --no-spec  without dist/openapi.json
+expressive dev build spec [file]  only the OpenAPI document, listing what it leaves open
 node dist/server/index.js      run it - on the variable PORT, else index.ts's port, else 3000
 ```
 
@@ -140,19 +141,11 @@ A root `server.ts` replaces the built entry. It imports the app from `@expressiv
 
 ## OpenAPI
 
-`expressive dev openapi` writes an OpenAPI 3.1 document and lists what it left open. To serve it, give it a route - nothing does otherwise. Dev follows edits; a build, `node` or `fetch`, puts the document in the server bundle.
+With routes in `api/`, `expressive dev build` writes an OpenAPI 3.1 document to `dist/openapi.json`; `--no-spec` skips it. `expressive dev build spec [file]` writes it alone, for a generated client or a diff in CI, and lists what it left open. The server doesn't serve it.
 
-```ts
-// api/(openapi.json).ts
-import spec from "@expressive/dev/openapi";
+It lists every route not marked `@internal`, gated ones too. `servers`, tags and `operationId` are not in it - add them to the file.
 
-/** @internal */
-export const GET = async () => ({ ...(await spec()), servers: [{ url: "https://api.example.com" }] });
-```
-
-It lists every route not marked `@internal`, gated ones too - serve it below a gate where that matters. In a web app import `@expressive/web/openapi`. A client import fails the build; called in a unit test it throws.
-
-Needs `typescript` in the project, 5, 6 or 7.1+, which a built server doesn't load. With 7.1+ run `expressive` under node, not bun.
+Needs `typescript` in the project, 5, 6 or 7.1+, which a built server doesn't load; without it a build warns and writes no document. With 7.1+ run `expressive` under node, not bun.
 
 Read from the code, as written for its own sake:
 
