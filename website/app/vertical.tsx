@@ -124,7 +124,17 @@ style(Vertical, ($) => ({
   _home: {
     $xl: {
       display: 'grid',
-      gridTemplateColumns: 'minmax(268px, 1fr) minmax(0, 1016px) minmax(0, 1fr)'
+      gridTemplateColumns: 'minmax(268px, 1fr) minmax(0, 1016px) minmax(0, 1fr)',
+      /** Clear at the top, toward the page, for the light behind. It scrolls along, so nothing further down shows. */
+      '::before': {
+        content: "''",
+        gridArea: '1 / 1',
+        zIndex: 1,
+        background: [
+          `linear-gradient(${fade($.paper, 0)} 120px, ${$.paper} 400px)`,
+          `linear-gradient(to right, ${fade($.paper, 60)}, ${fade($.paper, 0)})`
+        ].join()
+      }
     }
   },
   _aside: {
@@ -132,8 +142,6 @@ style(Vertical, ($) => ({
     $xl: {
       gridArea: '1 / 1',
       zIndex: 1,
-      /** Clearer toward the page, so what is behind runs on into it. */
-      background: `linear-gradient(to right, ${fade($.paper, 60)}, ${fade($.paper, 0)})`,
       display: 'flex',
       justifyContent: 'end',
       position: 'sticky',
