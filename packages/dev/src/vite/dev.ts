@@ -4,6 +4,7 @@ import inspect from "@expressive/inspect/vite";
 import { createServer } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
+import { offerGuides } from "./guides";
 import type { Platform } from "../platform";
 import { survive } from "../server/survive";
 import { command } from "./plugin";
@@ -48,7 +49,8 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     throw error;
   }
   server.printUrls();
-  server.bindCLIShortcuts({ print: true });
   process.exitCode ??= 0;
+  await offerGuides(root, server.config.cacheDir);
+  server.bindCLIShortcuts({ print: true });
   await closed;
 }
