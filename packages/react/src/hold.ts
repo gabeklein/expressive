@@ -14,6 +14,7 @@ interface State {
   self?: Component;
   given?: Record<string, unknown>;
   fallback?: Component.Node;
+  /** Where the error was caught - `undefined` until known. */
   at?: unknown;
 }
 
@@ -36,6 +37,11 @@ function isRedirect(error: unknown) {
   return !!(error as Branded | undefined)?.[REDIRECT];
 }
 
+/** Where a Route is - `undefined` for any other Component. */
+function locate(self: Component) {
+  return (self as Component & Branded)[LOCATION];
+}
+
 function differs(a: Record<string, unknown>, b: Record<string, unknown> = {}) {
   return a !== b && Object.keys({ ...a, ...b }).some((key) => a[key] !== b[key]);
 }
@@ -52,18 +58,20 @@ function derive({ self }: Boundary['props'], state: State): State {
   const caught = error && !isRedirect(error);
 
   // Subscribes a Route, whose matched child may change without it.
-  const at = caught ? (self as Component & Branded)[LOCATION] : undefined;
-  const moved = at !== state.at;
+  const at = caught ? locate(self) : undefined;
+  // Shown once before it is dropped - Preact does not rebuild content whose error never rendered.
+  const first = fresh && settling;
+  const moved = !first && state.at !== undefined && at !== state.at;
   const changed = given === state.given
     ? !same && fallback === state.fallback
     : differs(given, state.given);
 
-  const retry = caught && !fresh && (moved || changed && !settling);
+  const retry = caught && (moved || changed && !fresh && !settling);
 
   return {
     self,
     fallback,
-    at,
+    at: first ? state.at ?? at : at,
     given: same && !fresh ? state.given : given,
     fresh: false,
     error: retry ? undefined : error
@@ -74,15 +82,9 @@ function derive({ self }: Boundary['props'], state: State): State {
 function handle(on: Boundary, error: Error, reset: (next: State) => void) {
   const { self } = on.props;
   const { is } = self;
-  const at = (is as Component & Branded)[LOCATION];
+  const at = locate(is);
   const last = on.hold;
   const redirect = isRedirect(error);
-
-  // After what `catch` changed has been queued to render, so that is part of this update or before it.
-  if (!redirect)
-    setTimeout(() => {
-      if (on.state.error === error) on.setState({ fresh: true, settling: false });
-    });
 
   if (last && last.at === at && !redirect) {
     last.error = error;
@@ -110,11 +112,18 @@ function handle(on: Boundary, error: Error, reset: (next: State) => void) {
     const next = hold ? hold.fallback : fallback;
 
     on.hold = undefined;
-    reset({ error, fresh: true, settling: false, fallback: next });
+    reset({ error, fresh: true, settling: false, fallback: next, at: undefined });
     is.set({ fallback: next }, true);
   };
 
   return caught.then(() => settle(), settle);
+}
+
+/** Count changes as new again, once those `catch` made have been queued to render. */
+function listen(on: Boundary, error: Error) {
+  setTimeout(() => {
+    if (on.state.error === error) on.setState({ fresh: true, settling: false });
+  });
 }
 
 /** Follow what a commit left on screen - the error's fallback, or content in its place. */
@@ -135,5 +144,5 @@ function release(on: Boundary) {
   if (is.fallback === hold.shown) is.fallback = hold.fallback;
 }
 
-export { commit, derive, handle, isRedirect };
+export { commit, derive, handle, isRedirect, listen, locate };
 export type { Hold, State };

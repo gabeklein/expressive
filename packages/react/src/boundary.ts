@@ -1,7 +1,7 @@
 import { Component } from '@expressive/mvc';
 import React from 'react';
 import { Context } from './context';
-import { commit, derive, handle, isRedirect, type Hold, type State } from './hold';
+import { commit, derive, handle, isRedirect, listen, type Hold, type State } from './hold';
 
 interface Entry {
   committed?: boolean;
@@ -68,11 +68,12 @@ export class ErrorBoundary extends React.Component<{
   static getDerivedStateFromProps = derive;
 
   static getDerivedStateFromError(error: Error) {
-    return { error, fresh: true, settling: true };
+    return { error, fresh: true, settling: true, at: undefined };
   }
 
   componentDidCatch(error: Error) {
     this.handle(error);
+    listen(this, error);
   }
 
   handle(error: Error) {

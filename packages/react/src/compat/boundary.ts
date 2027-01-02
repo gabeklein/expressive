@@ -3,7 +3,7 @@ import { Component } from '@expressive/mvc';
 import type { ComponentChildren } from 'preact';
 import { Component as PreactComponent } from 'preact/compat';
 
-import { commit, derive, handle, type Hold, type State } from '../hold';
+import { commit, derive, handle, listen, locate, type Hold, type State } from '../hold';
 
 export class ErrorBoundary extends PreactComponent<{
   self: Component;
@@ -31,7 +31,7 @@ export class ErrorBoundary extends PreactComponent<{
     if (this.recovering) throw error;
 
     this.caught = error;
-    this.setState({ error, fresh: true, settling: true });
+    this.setState({ error, fresh: true, settling: true, at: locate(this.props.self.is) }, () => listen(this, error));
 
     // Reset on a macrotask: preact schedules re-renders on microtasks, so a
     // catch which resolves while render still throws would otherwise starve

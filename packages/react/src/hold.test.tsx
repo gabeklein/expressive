@@ -425,6 +425,35 @@ describe('held catch', () => {
       expect(await go('/x/bad')).toBe('failed: /x/bad');
     });
 
+    it('will show the page catch navigates to', async () => {
+      const router = Router.new();
+
+      class Section extends Route {
+        catch() {
+          this.fallback = 'failed';
+          router.go('/x/ok');
+          return never();
+        }
+      }
+
+      router.path = '/x/bad';
+
+      const { container } = render(
+        <Component for={router}>
+          <Route>
+            <Section to="x">
+              <Route to="bad" as={Bad} />
+              <Route to="ok" as={() => 'ok'} />
+            </Section>
+          </Route>
+        </Component>
+      );
+
+      await settle();
+      await settle();
+      expect(container.textContent).toBe('ok');
+    });
+
     preactDiffers('will show an error in a wrapped section which rendered again', async () => {
       const router = Router.new();
       let section!: Section;
