@@ -961,7 +961,7 @@ describe("entity", () => {
       await refused;
     });
 
-    it("will reject a save begun after its entity was deleted, and send nothing", async () => {
+    it("will reject a save or delete begun after its entity was deleted, and send nothing", async () => {
       const { type, send } = notes();
       const note = await type.where(true).insert({ title: "a" });
 
@@ -969,7 +969,42 @@ describe("entity", () => {
       send.mockClear();
 
       await expect(note.set({ title: "b" })).rejects.toThrow("Note 1 was deleted.");
+      await expect(note.delete()).rejects.toThrow("Note 1 was deleted.");
       expect(send).not.toHaveBeenCalled();
+    });
+
+    it("will name a deleted entity with a composite key as its server does", async () => {
+      class Pick extends Ruled {
+        id = key(() => [this.account, this.kind]);
+        account = num();
+        kind = str();
+      }
+
+      Memory.new({ Pick });
+      Pick.read = Pick.write = () => true;
+      await Pick.insert({ account: 1, kind: "admin" });
+
+      const { type } = stand(Pick);
+      const [[own], [page]] = [await Pick.load(), await type.load()];
+
+      await page.delete();
+      await turn();
+
+      for (const entity of [own, page])
+        await expect(entity.delete()).rejects.toThrow(`Pick [1,"admin"] was deleted.`);
+    });
+
+    it("will resolve a delete begun while another is on its way, as a server does", async () => {
+      const { authors, Author } = notes();
+
+      await Author.insert({ name: "a" });
+
+      for (const type of [authors, Author]) {
+        const [author] = await type.load();
+
+        await expect(Promise.all([author.delete(), author.delete()])).resolves.toEqual([undefined, undefined]);
+        await Author.insert({ name: "a" });
+      }
     });
 
     it("will settle a value assigned on the page to the stored one", async () => {

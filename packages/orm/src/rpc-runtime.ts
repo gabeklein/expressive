@@ -620,11 +620,18 @@ async function update(type: Class, id: unknown, values: Values){
   return [read(type, row || data), at] as const;
 }
 
+/** Throw for an entity already deleted, naming it as a server does - a composite key by its parts as JSON. */
+function exists(type: Class, entity: Type){
+  const id = identify(entity);
+
+  if (entity.get(null))
+    throw new Error(`${type.name} ${typeof id == "object" ? slot(type, id) : id} was deleted.`);
+}
+
 async function write(type: Class, entity: Type, values: Values){
   const { fields } = await schema(type);
 
-  if (entity.get(null))
-    throw new Error(`${type.name} ${key(type).map(name => raw(entity, name))} was deleted.`);
+  exists(type, entity);
 
   const events = new Set<unknown>();
   const stop = (entity as Model).set(event => void events.add(event));
@@ -834,6 +841,7 @@ class Type extends Model {
     const type = self.constructor as Class;
 
     await schema(type);
+    exists(type, self);
     await ask(type, { op: "remove", id: keyOf(type, identify(self)) });
     drop(type, slot(type, self.columns));
   }
