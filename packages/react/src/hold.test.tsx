@@ -4,7 +4,7 @@ import { act, render } from '@testing-library/react';
 import { Suspense, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { mockError, mockPromise } from '../test.setup';
+import { mockError, mockPromise, react19 } from '../test.setup';
 import '.';
 
 const never = () => new Promise<void>(() => {});
@@ -137,28 +137,143 @@ describe('held catch', () => {
     expect(caught).toHaveBeenCalledTimes(1);
   });
 
-  it('will call catch for a different error', async () => {
+  it('will keep what catch showed while new children fail too', async () => {
     const { caught, show, text } = setup(<Bad />);
     await settle();
     await show(<Bad why="worse" />);
 
-    expect(text()).toBe('failed: worse');
-    expect(caught.mock.calls).toEqual([['boom'], ['worse']]);
+    expect(text()).toBe('failed: boom');
+    expect(caught.mock.calls).toEqual([['boom']]);
 
     await show('good');
-    expect(text()).toBe('good');
+    await show(<Bad why="worse" />);
+
+    expect(text()).toBe('failed: worse');
+    expect(caught.mock.calls).toEqual([['boom'], ['worse']]);
+  });
+
+  it('will not render failed content again for equal props', async () => {
+    const content = vi.fn();
+    const Fails = () => {
+      content();
+      throw new Error('boom');
+    };
+    const children = <Fails />;
+    const { show, text } = setup(children);
+    await settle();
+    content.mockClear();
+
+    await show(children);
+
+    expect(content).not.toHaveBeenCalled();
+    expect(text()).toBe('failed: boom');
   });
 
   it.each(['resolves', 'rejects'])('will ignore a replaced catch which %s', async (how) => {
-    const first = mockPromise();
-    const { show, text } = setup(<Bad />, vi.fn(never).mockReturnValueOnce(first));
+    const gate = mockPromise();
+    const { show, text } = setup(<Bad />, () => gate);
     await settle();
+    await show('good');
+
+    await act(async () => how == 'resolves' ? gate.resolve() : gate.reject(new Error('late')));
+    await settle();
+
+    expect(text()).toBe('good');
+  });
+
+  it('will ignore a replaced catch while new children show an error of their own', async () => {
+    const gate = mockPromise();
+    const { caught, show, text } = setup(<Bad />, () => gate);
+    await settle();
+    await show(<Component fallback="inner" catch={never}><Bad /></Component>);
+    expect(text()).toBe('inner');
+
+    await act(async () => gate.reject(new Error('late')));
+    await settle();
+
+    expect(text()).toBe('inner');
+    expect(caught).toHaveBeenCalledTimes(1);
+  });
+
+  describe('which updates what it renders', () => {
+    let count = 0;
+
+    const Varies = () => {
+      throw new Error(`request ${++count} failed`);
+    };
+
+    class Inner extends Component {
+      async catch(error: Error) {
+        throw error;
+      }
+    }
+
+    class Throws extends Component {
+      catch(error: Error) {
+        throw error;
+      }
+    }
+
+    const cases: [string, ReactNode][] = [
+      ['a varying message', <Varies />],
+      ['an inner catch rejecting', <Inner><Bad /></Inner>],
+      ['two inner catches rejecting', <Inner><Inner><Bad /></Inner></Inner>]
+    ];
+
+    it.each(cases)('will not loop with %s', (_, content) => stops(content));
+
+    react19.it('will not loop with an inner catch throwing', () => stops(<Throws><Bad /></Throws>));
+
+    async function stops(content: ReactNode) {
+      const caught = vi.fn();
+
+      class Outer extends Component {
+        failures = 0;
+        fallback: ReactNode = 'failed';
+
+        catch() {
+          caught();
+          if (this.failures < 20) this.failures++;
+          return never();
+        }
+
+        render() {
+          return [this.failures, <i key="content">{content}</i>];
+        }
+      }
+
+      const { container } = render(<Outer />);
+      for (let i = 0; i < 5; i++) await settle();
+
+      expect(container.textContent).toBe('failed');
+      expect(caught).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('will call catch again once an inner catch recovered', async () => {
+    const gate = mockPromise();
+    let fixed = false;
+
+    class Inner extends Component {
+      catch() {
+        return gate;
+      }
+    }
+
+    const Child = () => fixed ? 'good' : <Bad />;
+    const { caught, show, text } = setup(<Bad />);
+    await settle();
+    await show(<Inner><Child /></Inner>);
+    expect(text()).toBe('');
+
+    fixed = true;
+    await act(async () => gate.resolve());
+    await settle();
+    expect(text()).toBe('good');
+
     await show(<Bad why="worse" />);
-
-    await act(async () => how == 'resolves' ? first.resolve() : first.reject(new Error('late')));
-    await settle();
-
     expect(text()).toBe('failed: worse');
+    expect(caught).toHaveBeenCalledTimes(2);
   });
 
   it('will recover once a catch kept for the same error resolves', async () => {

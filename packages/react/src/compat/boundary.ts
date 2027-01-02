@@ -1,22 +1,24 @@
 import { Component } from '@expressive/mvc';
 
-import { ComponentChildren } from 'preact';
+import { createContext, createElement, type ComponentChildren } from 'preact';
 import { Component as PreactComponent } from 'preact/compat';
 
-import { commit, derive, handle, type Hold, type State } from '../hold';
+import { commit, derive, handle, type Boundary, type Hold, type State } from '../hold';
+
+const Enclosing = createContext<Boundary | null>(null);
 
 export class ErrorBoundary extends PreactComponent<{
   self: Component;
   children: ComponentChildren;
 }> {
+  static contextType = Enclosing;
+  declare context: Boundary | null;
+
   state: State = {};
   hold?: Hold;
+  gone = false;
   caught?: Error;
   recovering = false;
-
-  constructor(props: ErrorBoundary['props']) {
-    super(props);
-  }
 
   static getDerivedStateFromProps = derive;
 
@@ -52,11 +54,15 @@ export class ErrorBoundary extends PreactComponent<{
     if (!this.caught) commit(this);
   }
 
+  componentWillUnmount() {
+    this.gone = true;
+  }
+
   render() {
     const { error } = this.state;
 
     if (error === this.caught) this.caught = undefined;
-    if (!error) return this.props.children;
+    if (!error) return createElement(Enclosing.Provider, { value: this }, this.props.children);
     if (this.recovering) throw error;
     return this.props.self.fallback;
   }

@@ -1,7 +1,7 @@
 import { Component } from '@expressive/mvc';
 import React from 'react';
 import { Context } from './context';
-import { commit, derive, handle, isRedirect, type Hold, type State } from './hold';
+import { commit, derive, handle, isRedirect, type Boundary, type Hold, type State } from './hold';
 
 interface Entry {
   committed?: boolean;
@@ -55,19 +55,21 @@ const HOLD = Symbol.for('@expressive/router#hold-redirect');
 
 type Branded = { [key: symbol]: unknown };
 
+const Enclosing = React.createContext<Boundary | null>(null);
+
 export class ErrorBoundary extends React.Component<{
   self: Component;
   children: React.ReactNode;
 }> {
+  static contextType = Enclosing;
+  declare context: Boundary | null;
+
   state: State = {};
   hold?: Hold;
+  gone = false;
   recovering = false;
   mounted = false;
   holding = new Map<Error, Promise<void>>();
-
-  constructor(props: ErrorBoundary['props']) {
-    super(props);
-  }
 
   static getDerivedStateFromProps = derive;
 
@@ -88,6 +90,7 @@ export class ErrorBoundary extends React.Component<{
 
   componentDidMount() {
     this.mounted = true;
+    this.gone = false;
   }
 
   componentDidUpdate() {
@@ -97,12 +100,13 @@ export class ErrorBoundary extends React.Component<{
 
   componentWillUnmount() {
     this.mounted = false;
+    this.gone = true;
   }
 
   render() {
     const { error } = this.state;
 
-    if (!error) return this.props.children;
+    if (!error) return React.createElement(Enclosing.Provider, { value: this }, this.props.children);
     if (this.recovering) throw error;
     if (!this.holds(error)) return this.props.self.fallback;
 

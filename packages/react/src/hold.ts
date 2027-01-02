@@ -9,21 +9,26 @@ interface State {
   error?: Error;
   fresh?: boolean;
   self?: Component;
-  given?: object;
+  given?: Record<string, unknown>;
   fallback?: Component.Node;
 }
 
-/** What a pending `catch` was called for, and the fallback to put back after it. */
+/** A pending `catch`, and the fallback to put back after it. */
 interface Hold {
   error: unknown;
   at: unknown;
   fallback: Component.Node;
   shown: Component.Node;
+  /** Content is back on screen, though a boundary in `failing` may yet pass its error up. */
+  replaced?: boolean;
+  failing: Set<Boundary>;
 }
 
 interface Boundary {
+  /** The boundary around this one. */
+  context: Boundary | null;
   hold?: Hold;
-  recovering: boolean;
+  gone?: boolean;
   state: State;
   props: { self: Component };
 }
@@ -32,26 +37,38 @@ function isRedirect(error: unknown) {
   return !!(error as Branded | undefined)?.[REDIRECT];
 }
 
+function differs(a: Record<string, unknown>, b: Record<string, unknown> = {}) {
+  return a !== b && Object.keys({ ...a, ...b }).some((key) => a[key] !== b[key]);
+}
+
 /**
  * Boundary state for a render - drops a caught error once the Component has new props, or a field
  * its render read changed. One which only swaps `fallback` is `catch` drawing, not new content.
  */
 function derive({ self }: Boundary['props'], state: State): State {
-  const { props: given } = self;
   const { error, fresh } = state;
-  const fallback = self === state.self ? state.fallback : self.fallback;
+  const same = self === state.self;
+  const given = self.props as Record<string, unknown>;
+  const fallback = same ? state.fallback : self.fallback;
   const caught = error && !isRedirect(error);
-
-  const changed = given !== state.given || self !== state.self && fallback === state.fallback;
+  const changed = given === state.given
+    ? !same && fallback === state.fallback
+    : differs(given, state.given);
   const retry = caught && !fresh && changed;
 
   // Subscribes a Route, whose matched child may change without it.
   if (caught && !retry) void (self as Component & Branded)[LOCATION];
 
-  return { self, given, fallback, fresh: false, error: retry ? undefined : error };
+  return {
+    self,
+    fallback,
+    given: same && !fresh ? state.given : given,
+    fresh: false,
+    error: retry ? undefined : error
+  };
 }
 
-/** Call `catch` for an error, then `reset` once it settles - unless the error is gone by then. */
+/** Call `catch` for an error, then `reset` once it settles - unless content replaced the error by then. */
 function handle(on: Boundary, error: Error, reset: (next: State) => void) {
   const { self } = on.props;
   const { is } = self;
@@ -59,8 +76,15 @@ function handle(on: Boundary, error: Error, reset: (next: State) => void) {
   const last = on.hold;
   const redirect = isRedirect(error);
 
-  if (last && last.at === at && String(last.error) === String(error)) {
+  if (!redirect)
+    for (let outer = on.context; outer; outer = outer.context)
+      outer.hold?.failing.add(on);
+
+  // Content failing again under a pending `catch` is one failure - a `catch` which updates what
+  // renders it would otherwise never stop.
+  if (last && last.at === at && !redirect && (!last.replaced || last.failing.size)) {
     last.error = error;
+    last.replaced = false;
 
     if (is.fallback !== last.shown) {
       last.fallback = is.fallback;
@@ -74,7 +98,7 @@ function handle(on: Boundary, error: Error, reset: (next: State) => void) {
   if (!redirect) release(on);
 
   const { fallback } = is;
-  const hold = redirect ? last : on.hold = { error, at, fallback, shown: fallback };
+  const hold = redirect ? last : on.hold = { error, at, fallback, shown: fallback, failing: new Set() };
   const caught = Promise.resolve((self.props.catch || self.catch)!.call(self, error, is));
 
   if (hold && !redirect) hold.shown = is.fallback;
@@ -82,9 +106,12 @@ function handle(on: Boundary, error: Error, reset: (next: State) => void) {
   const settle = (error?: Error) => {
     if (!redirect && on.hold !== hold) return;
 
+    on.hold = undefined;
+
+    if (!redirect && hold!.replaced) return;
+
     const next = hold ? hold.fallback : fallback;
 
-    on.hold = undefined;
     reset({ error, fresh: true, fallback: next });
     is.set({ fallback: next }, true);
   };
@@ -96,19 +123,30 @@ function handle(on: Boundary, error: Error, reset: (next: State) => void) {
 function commit(on: Boundary) {
   const { hold, state: { error } } = on;
 
-  if (!error) release(on);
-  else if (hold && hold.error === error) hold.shown = on.props.self.is.fallback;
+  if (error) {
+    if (hold && hold.error === error) hold.shown = on.props.self.is.fallback;
+    return;
+  }
+
+  for (let outer = on.context; outer; outer = outer.context)
+    outer.hold?.failing.delete(on);
+
+  if (hold) release(on);
 }
 
+/** Put back the fallback, keeping the hold while content inside is still failing. */
 function release(on: Boundary) {
   const { hold, props: { self: { is } } } = on;
 
   if (!hold) return;
 
-  on.hold = undefined;
+  if (!hold.replaced && is.fallback === hold.shown) is.fallback = hold.fallback;
 
-  if (is.fallback === hold.shown) is.fallback = hold.fallback;
+  hold.replaced = true;
+  hold.failing.forEach((inner) => inner.gone && hold.failing.delete(inner));
+
+  if (!hold.failing.size) on.hold = undefined;
 }
 
 export { commit, derive, handle, isRedirect };
-export type { Hold, State };
+export type { Boundary, Hold, State };
