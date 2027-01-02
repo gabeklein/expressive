@@ -1,7 +1,5 @@
 ---
 "@expressive/mvc": patch
-"@expressive/react": patch
-"@expressive/url": patch
 "@expressive/web": patch
 ---
 
