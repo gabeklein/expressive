@@ -1,4 +1,5 @@
-import { Component, Context, Model, set, unbind } from '@expressive/mvc';
+import { Component, Context, Model, pending, set, unbind } from '@expressive/mvc';
+import { event, touch } from '@expressive/mvc/observable';
 import { childrenOf, Fragment, isElement, propsOf, typeOf } from '@expressive/jsx/jsx-runtime';
 import type { JSX } from '@expressive/jsx/jsx-runtime';
 
@@ -10,6 +11,13 @@ const PARAMS = new WeakMap<Route, Record<string, string> | undefined>();
 const CHILDREN = new WeakMap<Route, Route[]>();
 const REDIRECTING = new WeakSet<Router>();
 const SLOT = new WeakMap<Route, Slot>();
+
+/** The space each guard last allowed. */
+const ALLOWED = new WeakMap<Route, string>();
+/** Params and content to keep while a guard has yet to allow new ones. */
+const KEPT = new WeakMap<Route, Record<string, string> | undefined>();
+const SHOWN = new WeakMap<Route, Component.Node>();
+const VERDICT = Symbol('verdict');
 
 class Slot extends Model {}
 
@@ -87,23 +95,15 @@ export class Route extends Component {
    *
    * A route with routes inside has its own params while one of those matches.
    * Each `:name` is decoded, or as written when it doesn't decode. `*` stays as in the URL.
+   * Params a `redirect` here or above has yet to allow are not shown: the last allowed stay until it does.
    * Stable identity across reads when captures are unchanged. */
   get match(): Record<string, string> | undefined {
-    // Key by the real instance - this getter runs under observer proxies too,
-    // and per-proxy entries would break identity stability across contexts.
-    const self = this.is;
-    const next = this.router.match(this.base, this.to)?.params || above(this);
-    const has = PARAMS.has(self);
-    const prev = PARAMS.get(self);
+    const next = captured(this);
 
-    if (has && !next === !prev) {
-      if (!next) return prev;
-      const keys = Object.keys(next);
-      if (keys.length === Object.keys(prev!).length && keys.every(k => prev![k] === next[k]))
-        return prev;
-    }
+    if (barred(this, true)) return KEPT.get(this.is);
 
-    PARAMS.set(self, next);
+    if (next) KEPT.set(this.is, next);
+
     return next;
   }
 
@@ -125,7 +125,7 @@ export class Route extends Component {
     if (allRoutes(children))
       return scopeResolves(children, scopeBase(this), this.router.path);
 
-    return !!this.match;
+    return !!captured(this);
   }
 
   /** This Route's own absolute path (base joined with its segment). */
@@ -321,20 +321,41 @@ function follow(route: Route, error: unknown): Promise<void> | undefined {
     try {
       route.go(error.to, true);
 
-      if (router.navigating)
-        await new Promise<void>((done) => {
-          router.set('navigating', () => {
-            done();
-            return null;
-          });
-        });
+      await landed(router);
     } finally {
       REDIRECTING.delete(router);
     }
   })();
 }
 
+/** Once no navigation is under way. */
+async function landed(router: Router) {
+  if (router.navigating)
+    await new Promise<void>((done) => {
+      router.set('navigating', () => {
+        done();
+        return null;
+      });
+    });
+}
+
 function frame(this: Route): Component.Node {
+  const { is: self } = this;
+  const above = enclosing(this);
+
+  if (above) {
+    register(above.is, self);
+
+    if (barred(above)) return SHOWN.get(self);
+  }
+
+  const out = framed.call(this);
+
+  SHOWN.set(self, out);
+  return out;
+}
+
+function framed(this: Route): Component.Node {
   const { is: self } = this;
   const out = content.call(this);
 
@@ -347,23 +368,27 @@ function frame(this: Route): Component.Node {
   return <Component for={slot}>{out}</Component>;
 }
 
+/** The parent, for a route in its content rather than in its `fallback`. */
+function enclosing(route: Route): Route | undefined {
+  const { parent } = route;
+  const slot = parent && SLOT.get(parent.is);
+
+  return slot && route.is.get(Slot, false) === slot ? parent : undefined;
+}
+
 function content(this: Route): Component.Node {
-  const { is: self, matched, parent, redirect, router } = this;
+  const { is: self, matched, redirect, router } = this;
+  const parent = enclosing(this);
 
-  if (!matched && redirect)
+  if (!matched && redirect) {
     GUARD.delete(self);
-
-  if (parent) {
-    const slot = SLOT.get(parent.is);
-    const inside = !!slot && self.get(Slot, false) === slot;
-
-    if (inside)
-      register(parent.is, self);
-
-    // `path` read via our own proxy so re-arbitration re-renders us.
-    if (inside && this.as && cedes(parent, self, () => router.path))
-      return null;
+    // Its page may stay on screen until the navigation lands, or return if that is replaced.
+    landed(router.is).then(() => self.matched || ALLOWED.delete(self));
   }
+
+  // `path` read via our own proxy so re-arbitration re-renders us.
+  if (parent && this.as && cedes(parent, self, () => router.path))
+    return null;
 
   if (typeof redirect === 'string' && !matched)
     return null;
@@ -400,10 +425,9 @@ const GUARD = new WeakMap<Route, { redirect: Route['redirect']; space: string; t
  * to the space re-runs the guard.
  */
 function guard(route: Route, redirect: NonNullable<Route['redirect']>): string | undefined {
-  if(!route.matched){
-    GUARD.delete(route);
-    return;
-  }
+  if (!route.matched) return;
+
+  reveal(route);
 
   let g = GUARD.get(route);
   const at = space(route);
@@ -420,10 +444,20 @@ function guard(route: Route, redirect: NonNullable<Route['redirect']>): string |
     if (to === null) router.rejected = router.path;
     else if (router.rejected === router.path) router.rejected = '';
     g!.promise = undefined;
+    if (GUARD.get(route) === g) allow(route, to ? undefined : to === null ? to : at);
     return g!.to = to || undefined;
   }
 
-  const result = (redirect as () => Async<string | void | null>)();
+  const outer = deciding;
+  let result: Async<string | void | null>;
+
+  deciding = route;
+
+  try {
+    result = (redirect as () => Async<string | void | null>)();
+  } finally {
+    deciding = outer;
+  }
 
   if (result instanceof Promise)
     throw g.promise = result.then(gate, (error) => {
@@ -432,6 +466,74 @@ function guard(route: Route, redirect: NonNullable<Route['redirect']>): string |
     });
 
   return gate(result);
+}
+
+/** Record the space a guard allows, if it does, and show its params to what waited for them. */
+function allow(route: Route, at?: string | null) {
+  if (at == null) ALLOWED.delete(route);
+  else if (ALLOWED.get(route) !== at) {
+    ALLOWED.set(route, at);
+    pending(() => event(route, VERDICT));
+  }
+}
+
+/**
+ * Whether a guard here or above has yet to allow the current path. Tracked through `route` until it does.
+ * With `self`, a guard here counts only once it has allowed something - a `fallback` reads its first params.
+ */
+function barred(route: Route, self?: boolean): boolean {
+  for (let at: Route | undefined = route; at; at = enclosing(at)) {
+    const { is } = at;
+    const first = self && is === route.is && !ALLOWED.has(is);
+
+    if (typeof is.redirect == 'function' && !first && is.matched && ALLOWED.get(is) !== space(is)) {
+      touch(at, VERDICT);
+      // Read through `at` - losing its guard or its match lifts this too.
+      return !!at.redirect && at.matched;
+    }
+  }
+
+  return false;
+}
+
+const REVEALED = new WeakSet<Route>();
+let deciding: Route | undefined;
+
+/** Let a guard see the params it decides on - `match` read from the instance itself, or as the guard is called, is never held back. */
+function reveal(route: Route) {
+  if (REVEALED.has(route)) return;
+
+  const match = Object.getOwnPropertyDescriptor(route, 'match')!;
+
+  REVEALED.add(route);
+  Object.defineProperty(route, 'match', {
+    ...match,
+    get(this: Route) {
+      const held = match.get!.call(this);
+      const above = enclosing(route);
+
+      return (this === route || deciding === route) && !(above && barred(above)) ? captured(route) : held;
+    }
+  });
+}
+
+/** Captured params from the current path, whatever a guard says of them. */
+function captured(route: Route): Record<string, string> | undefined {
+  // Key by the real instance - this runs under observer proxies too,
+  // and per-proxy entries would break identity stability across contexts.
+  const self = route.is;
+  const next = route.router.match(route.base, route.to)?.params || above(route);
+  const prev = PARAMS.get(self);
+
+  if (next && prev) {
+    const keys = Object.keys(next);
+
+    if (keys.length === Object.keys(prev).length && keys.every((key) => prev[key] === next[key]))
+      return prev;
+  }
+
+  PARAMS.set(self, next);
+  return next;
 }
 
 /** Navigate to a route's redirect verdict - once per verdict, however often the route renders. */
