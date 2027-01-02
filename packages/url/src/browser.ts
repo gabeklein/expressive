@@ -1,4 +1,5 @@
 import { bindLocation, navigate, Router } from './router';
+import { normalize } from './url';
 
 const SELF_DRIVEN = new WeakSet<object>();
 const LISTENERS = new Set<() => void>();
@@ -15,6 +16,8 @@ export class BrowserRouter extends Router {
       (work) => this.navigate(work),
       () => this.locate(url),
       () => {
+        if (!replace && url === normalize(current())) return;
+
         SELF_DRIVEN.add(this);
 
         try {

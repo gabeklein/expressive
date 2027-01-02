@@ -47,6 +47,25 @@ describe('BrowserRouter', () => {
     expect(window.history.length).toBe(before + added);
   });
 
+  it.each([
+    ['go', () => router.current.go('/page?x=a b#top')],
+    ['a query write', () => router.current.query.set('x', 'a b')],
+    ['writes that cancel out', () => {
+      router.current.query.set('x', 'c');
+      router.current.query.set('x', 'a b');
+    }]
+  ])('will not push the address already showing on %s', async (_, move) => {
+    await act(() => window.history.pushState(null, '', '/page?x=a%20b#top'));
+    const before = window.history.length;
+
+    await act(move);
+    expect(window.history.length).toBe(before);
+
+    await act(() => router.current.query.set('x', 'c'));
+    expect(window.location.search).toBe('?x=c');
+    expect(window.history.length).toBe(before + 1);
+  });
+
   it('will push once for a go and a replace before it lands', async () => {
     const before = window.history.length;
 
