@@ -7,7 +7,9 @@ import { style } from './style';
 export class Frame extends Component {
   of = '';
   label = '';
-  /** Told how tall the example is, which then leaves out its own introduction. */
+  /** Without what its page says above it, and its title too if `all`. */
+  quiet?: 'text' | 'all' = undefined;
+  /** Told how tall the example is, which is then quiet. */
   fit?: (height: number) => void = undefined;
   ready = false;
   scheme = new Scheme();
@@ -18,10 +20,15 @@ export class Frame extends Component {
   }
 
   protected new() {
+    this.get(({ fit, quiet, ready }) => {
+      if (ready && (quiet || fit))
+        this.document.documentElement.dataset.quiet = quiet ?? 'text';
+    });
+
     this.get(({ fit, ready }) => {
       if (!fit || !ready) return;
 
-      const { body, documentElement } = this.document;
+      const { body } = this.document;
       const root = body.querySelector<HTMLElement>('#root')!;
       const observer = new ResizeObserver(() => {
         const { paddingTop, paddingBottom } = getComputedStyle(body);
@@ -32,7 +39,6 @@ export class Frame extends Component {
           );
       });
 
-      documentElement.dataset.quiet = '';
       observer.observe(root);
       return () => observer.disconnect();
     });

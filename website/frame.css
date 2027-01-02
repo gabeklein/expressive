@@ -4,6 +4,7 @@ html:root[data-quiet] {
   --surface: light-dark(#fafafa, #121212);
 }
 
+[data-quiet='all'] .container > h1,
 [data-quiet] .container > h1 + p,
 [data-quiet] .container > h1 + p + p,
 [data-quiet] .container > small,

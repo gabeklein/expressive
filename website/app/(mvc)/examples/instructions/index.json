@@ -1,0 +1,18 @@
+{
+  "label": "Instructions",
+  "pages": [
+    "ref",
+    "ref-multiple",
+    "set",
+    "set-factory",
+    "set-computed",
+    "get",
+    "get-downstream",
+    "has-list",
+    "has",
+    "map-insert",
+    "map",
+    "def",
+    "def-override"
+  ]
+}

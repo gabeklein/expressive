@@ -9,7 +9,7 @@ import { Vertical } from '../vertical';
 
 export default class Url extends Vertical {
   site = 'Expressive URL';
-  pages = ['getting-started', 'menus', 'loading', 'testing', 'playground'];
+  pages = ['getting-started', 'menus', 'loading', 'testing', 'examples'];
 
   Index() {
     return (
@@ -27,7 +27,7 @@ export default class Url extends Vertical {
         about="Nest routes as the address does. The same tree decides what shows, what frames it and what the menu lists, in React, Preact or without either."
         glow="oklch(0.65 0.16 200)"
         install="npm install @expressive/url @expressive/mvc"
-        playground
+        examples="/url/examples/overview"
         demo={
           <>
             <Snippet of={app} />
@@ -79,8 +79,8 @@ export default class Url extends Vertical {
               about: 'Who may enter, and what shows meanwhile'
             },
             {
-              to: '/url/playground',
-              label: 'Playground',
+              to: '/url/examples/overview',
+              label: 'Examples',
               about: 'Guards, params, transitions and a wizard, running'
             },
             {

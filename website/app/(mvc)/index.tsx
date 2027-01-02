@@ -11,9 +11,9 @@ export default class Mvc extends Vertical {
     'introduction',
     'getting-started',
     'why-classes',
-    'playground',
     'guides',
-    'api'
+    'api',
+    'examples'
   ];
 
   Index() {
@@ -31,7 +31,7 @@ export default class Mvc extends Vertical {
         }
         about="Fields are the state and methods are the handlers. Whatever read a value updates when it changes, in the React app you already have or with nothing to render at all."
         install="npm install @expressive/mvc @expressive/react"
-        playground
+        examples="/mvc/examples/essentials/counter"
         demo={
           <>
             <Snippet of={cart} />

@@ -85,6 +85,12 @@
   }
 }
 
+/* The pages of a group, under its name. */
+aside[aria-label='Pages'] details > ul,
+#docs > div > aside details > ul {
+  padding-inline-start: 12px;
+}
+
 /* The pages are there on a home page too, so only what is beside them moves. */
 ::view-transition-group(site-header) {
   z-index: 1;

@@ -1,0 +1,10 @@
+{
+  "label": "Examples",
+  "pages": [
+    "featured",
+    "essentials",
+    "component",
+    "composition",
+    "instructions"
+  ]
+}

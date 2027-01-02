@@ -1,0 +1,9 @@
+{
+  "label": "Composition",
+  "pages": [
+    "nested",
+    "context",
+    "concerns",
+    "globals"
+  ]
+}
