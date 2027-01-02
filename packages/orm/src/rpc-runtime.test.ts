@@ -859,6 +859,119 @@ describe("entity", () => {
       expect(again.status).toBe("new");
     });
 
+    it("will not take a deleted row while another read it asked for before ends", async () => {
+      const { answer, type } = await held();
+      const reads = [type.load(), type.load()];
+
+      await turn();
+      type.delete(1);
+      await turn();
+      await answer(2, {});
+      await answer(0, { id: 2 }, true);
+      await answer(1, {}, true);
+      await answer(3, { id: 2 }, true);
+
+      expect((await Promise.all(reads)).flat().map((row: Any) => row.id)).toEqual([2, 2]);
+    });
+
+    it("will read again each time the row it gets was deleted since", async () => {
+      const { answer, type } = await held();
+      const read = type.load();
+
+      await turn();
+      type.delete(1);
+      await turn();
+      await answer(1, {});
+      await answer(0, {}, true);
+
+      type.delete(2);
+      await turn();
+      await answer(3, {});
+      await answer(2, { id: 2 }, true);
+      await answer(4, { id: 3 }, true);
+
+      expect((await read).map((row: Any) => row.id)).toEqual([3]);
+    });
+
+    it("will keep no record of a delete once no read from before it is open", async () => {
+      const { answer, type } = await held();
+      const set = vi.spyOn(Map.prototype, "set");
+      const noted = () => set.mock.calls.findIndex(([key, value]) => key == "[1]" && typeof value == "number");
+
+      try {
+        type.delete(1);
+        await turn();
+        await answer(0, {});
+        expect(noted()).toBe(-1);
+
+        const refused = expect(type.load()).rejects.toMatchObject({ code: "denied" });
+        const read = type.load().then(() => type.load());
+
+        await turn();
+        type.delete(1);
+        await turn();
+        await answer(3, {});
+
+        const record = set.mock.contexts[noted() + 1] as Map<unknown, unknown>;
+
+        expect(record.size).toBe(1);
+        await answer(1);
+        await refused;
+        expect(record.size).toBe(1);
+
+        await answer(2, { id: 2 }, true);
+        expect(record.size).toBe(0);
+
+        await answer(4, {}, true);
+        expect((await read)[0].id).toBe(1);
+      }
+      finally {
+        set.mockRestore();
+      }
+    });
+
+    it.each([
+      ["after the delete", [1, 0]],
+      ["before the delete", [0, 1]]
+    ])("will settle a save the server took, answered %s", async (_, order) => {
+      const { answer, task } = await held();
+      const saved = task.set({ status: "done" });
+
+      await turn();
+      task.delete();
+      await turn();
+
+      for (const index of order)
+        await answer(index, { status: "done" });
+
+      await expect(saved).resolves.toEqual(order[0] ? [] : ["status"]);
+      expect(task.status).toBe(order[0] ? "open" : "done");
+    });
+
+    it("will reject a save the server refused once its row was deleted", async () => {
+      const { answer, task } = await held();
+      const refused = expect(task.set({ status: "done" })).rejects.toMatchObject({ name: "RemoteError", code: "denied" });
+
+      await turn();
+      task.delete();
+      await turn();
+      await answer(1, {});
+      await answer(0);
+
+      await refused;
+    });
+
+    it("will reject a save begun after its entity was deleted, and send nothing", async () => {
+      const { type, send } = notes();
+      const note = await type.where(true).insert({ title: "a" });
+
+      await note.delete();
+      send.mockClear();
+
+      await expect(note.set({ title: "b" })).rejects.toThrow("Note 1 was deleted.");
+      expect(send).not.toHaveBeenCalled();
+    });
+
     it("will settle a value assigned on the page to the stored one", async () => {
       const { answer, shown, task } = await held();
 
