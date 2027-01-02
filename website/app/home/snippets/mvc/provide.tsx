@@ -16,6 +16,6 @@ const App = () => (
   <Session>
     <Greeting />
     {/* The rest of the app goes here.
-        Anything inside finds this Session. */}
+        All of it can find Session. */}
   </Session>
 );

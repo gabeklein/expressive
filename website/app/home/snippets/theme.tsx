@@ -18,6 +18,6 @@ const App = () => (
   <Component for={Theme}>
     <Toggle />
     {/* The rest of the app goes here.
-        Anything inside finds this Theme. */}
+        All of it can find Theme. */}
   </Component>
 );
