@@ -1,0 +1,85 @@
+---
+title: Getting Started
+description: Declare routes, read where you are, and link between pages
+---
+
+An app on `@expressive/web` has its routes from files, and [Pages](/web/pages) covers them. `@expressive/url` is the router underneath, for a React or Preact app you already have.
+
+```bash
+npm install @expressive/url @expressive/mvc @expressive/react react
+```
+
+It is before 1.0, and runs in the browser only: it doesn't match routes on a server or load data. If your framework has a router, keep that one.
+
+## Declare routes
+
+```tsx
+import "@expressive/react";
+import { BrowserRouter, Route } from "@expressive/url";
+
+export const App = () => (
+  <BrowserRouter>
+    <Route as={Frame}>
+      <Route as={Home} />
+      <Route to="missions" as={Missions}>
+        <Route as={MissionList} />
+        <Route to=":codename" as={Mission} />
+        <Route none as={MissionNotFound} />
+      </Route>
+      <Route none as={NotFound} />
+    </Route>
+  </BrowserRouter>
+);
+```
+
+Routes nest as the URL does. A layout such as `Missions` gets the matched page as `children`, and stays mounted while that changes. Of siblings that match, the first wins.
+
+| Prop | Meaning |
+| --- | --- |
+| `to` | Part of the path. `:name` is a param, a trailing `*` takes the rest. Leave it out for the parent's own path. |
+| `as` | The page, or the layout around the routes inside |
+| `none` | Shows when nothing beside it matched |
+| `redirect` | A path to go to instead, or a function that decides |
+| `fallback` | Shows on a first visit while the page loads |
+| `label`, `meta` | For navigation menus; matching ignores them |
+
+`MissionNotFound` answers for bad paths below `/missions` only. A single `to="missions/:codename"` matches the same URLs, but has no section to put a layout or a not-found page in.
+
+## Read the route
+
+```tsx
+function Mission() {
+  const { match, query, go } = Route.get();
+
+  if (!match) return null;
+
+  return (
+    <article>
+      <h2>Operation {match.codename}</h2>
+      <button onClick={() => go({ codename: "thunder ball/2" })}>Next</button>
+      <button onClick={() => query.set("view", "full")}>Full</button>
+      <p>view: {query.get("view") ?? "summary"}</p>
+    </article>
+  );
+}
+```
+
+- `match` has the params as text, decoded: `/missions/a%20b` gives `"a b"`. The rest under `*` stays as in the URL, so split it on `/` and decode each part.
+- `go({ codename })` changes this route's own params and encodes them, slashes included. A param belonging to a route above throws, and so does an empty value.
+- `go("..")` and other text is a path, relative to this route unless it starts with `/`. Encode values you put in one, in a `Link` as well.
+- `go(-1)` goes back.
+- `query` is a live map of text. Setting a key navigates. A repeated key keeps its last value.
+
+From one mission to another, the page stays mounted and `match` changes under it. Pages from files differ here: there, a new param builds the page again.
+
+## Where to next
+
+- [Links and menus](/url/menus) - a menu made from the routes, and links which know when they are active
+- [Guards and loading](/url/loading) - who may enter, and what shows while a page is on its way
+- [Testing](/url/testing) - the router without a browser
+
+## What isn't here
+
+Scrolling to the top or to a `#hash`, a path prefix, blocking a navigation, loading ahead of a click, and typed paths or query values.
+
+<Playground of="router/overview" />

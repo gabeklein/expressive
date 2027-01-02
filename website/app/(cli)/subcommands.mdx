@@ -1,0 +1,106 @@
+---
+title: Subcommands
+description: Commands within a command, and options in common
+---
+
+```ts
+// shop.ts
+import { cmd, flag, main } from "@expressive/cli";
+import { Model } from "@expressive/mvc";
+import { Orders } from "./orders.ts";
+
+export class Shop extends Model {
+  static help = "Run the shop.";
+
+  quiet = flag({ short: "q", help: "say less" });
+
+  orders = cmd({ from: Orders });
+  import = cmd({ lazy: () => import("./import.ts"), help: "Load products from a file." });
+  version = cmd({ help: "Print the version.", run: () => console.log("1.0.0") });
+}
+
+export default main(import.meta, Shop);
+```
+
+```bash
+node shop.ts orders --open -q
+node shop.ts help import
+```
+
+| `cmd` with | Runs |
+| --- | --- |
+| `from` | A class you have |
+| `lazy` | The default export of a file, loaded only when asked for |
+| `peer` | The command of another package, by its name |
+| `run` | A function |
+
+A class with commands and no `run` of its own prints its help. `cmd` goes as deep as you like.
+
+Options may come anywhere after the command they belong to, so `-q` works at the end here. A subcommand reads its parent as any [Model](/mvc/guides/context) does:
+
+```ts
+// orders.ts
+import { flag } from "@expressive/cli";
+import { get, Model } from "@expressive/mvc";
+import { Shop } from "./shop.ts";
+
+export class Orders extends Model {
+  static help = "List orders.";
+
+  shop = get(Shop);
+  open = flag({ help: "only those not sent" });
+
+  run() {
+    if (!this.shop.quiet) console.log("Looking...");
+
+    console.log(this.open ? "open orders" : "all orders");
+  }
+}
+```
+
+## Load when called
+
+A `lazy` command's file is read when that command runs, or its own help is asked for. Running another never touches it:
+
+```ts
+class Shop extends Model {
+  import = cmd({ lazy: () => import("./import.ts"), help: "Load products." });
+  report = cmd({ lazy: () => import("./report.ts"), help: "Write the report." });
+}
+```
+
+Give `help` here, beside `lazy`. Without it, listing the commands has to load each file to read its description.
+
+## Options in common
+
+`add` takes another class's options as the command's own:
+
+```ts
+import { add, main, opt } from "@expressive/cli";
+import { Model } from "@expressive/mvc";
+
+class Server extends Model {
+  static help = "Server options";
+
+  port = opt({ short: "p", default: 3000 });
+  host = opt({ default: "localhost" });
+
+  get url() {
+    return `http://${this.host}:${this.port}`;
+  }
+}
+
+class Serve extends Model {
+  server = add(Server);
+
+  run() {
+    console.log(this.server.url);
+  }
+}
+
+export default main(import.meta, Serve);
+```
+
+`node serve.ts -p 80` fills `server.port`. In help they are listed under `Server options`.
+
+> A class is made once to read its fields, and again to run. Put work in `run`, and not in a field or the constructor.

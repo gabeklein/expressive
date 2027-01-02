@@ -1,12 +1,16 @@
-<section>
-  <button _pick _on={!yearly} onClick={() => (is.yearly = false)}>
-    Monthly
-  </button>
-  <button _pick _on={yearly} onClick={() => (is.yearly = true)}>
-    Yearly
-  </button>
-  <strong>{yearly ? "$90" : "$9"}</strong>
-</section>
+function Plan({ yearly, pick }: Props) {
+  return (
+    <section>
+      <button _pick _on={!yearly} onClick={() => pick(false)}>
+        Monthly
+      </button>
+      <button _pick _on={yearly} onClick={() => pick(true)}>
+        Yearly
+      </button>
+      <strong>{yearly ? "$90" : "$9"}</strong>
+    </section>
+  );
+}
 
 style(Plan, {
   display: "flex",

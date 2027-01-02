@@ -24,8 +24,8 @@ interface Props {
   start?: string;
   /** What its opening glows in, in place of the site's violet. */
   glow?: string;
-  /** Has a playground. */
-  playground?: boolean;
+  /** The first of its examples. */
+  examples?: string;
   /** Beside the pitch. */
   demo: Component.Node;
   children?: Component.Node;
@@ -41,7 +41,7 @@ export function Landing({
   install,
   start = `/${name.toLowerCase()}/getting-started`,
   glow = '#7864f7',
-  playground,
+  examples = '',
   demo,
   children
 }: Props) {
@@ -67,7 +67,7 @@ export function Landing({
             <Start
               start={start}
               docs=""
-              examples={playground ? `/${name.toLowerCase()}/playground` : ''}
+              examples={examples}
             />
           }
           facts={[of, released, 'MIT'].filter(Boolean).join(' · ')}>

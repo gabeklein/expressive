@@ -95,7 +95,6 @@ export default function Home() {
           facts={[
             `${__TESTS__.toLocaleString('en-US')} tests`,
             '100% coverage',
-            `v${__VERSIONS__['@expressive/web']}`,
             'MIT'
           ].join(' · ')}>
           <Counter />

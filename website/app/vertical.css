@@ -85,6 +85,104 @@
   }
 }
 
+/* The pages of a group, under its name. */
+aside[aria-label='Pages'] details > ul,
+#docs > div > aside details > ul {
+  padding-inline-start: 12px;
+}
+
+/* The pages are there on a home page too, so only what is beside them moves. */
+::view-transition-group(site-header) {
+  z-index: 1;
+}
+
+::view-transition-old(site-header),
+::view-transition-old(mdx-side) {
+  display: none;
+}
+
+::view-transition-new(site-header),
+::view-transition-new(mdx-side) {
+  animation: none;
+}
+
+/* The bar's contents unfold from it, over the page, and the line below it goes along. */
+#docs > div > main > div:last-child {
+  height: 40px;
+}
+
+#docs > div > main > div:last-child details > div {
+  position: static;
+  z-index: auto;
+  min-height: 0;
+  padding-block: 4px 16px;
+  border: 0;
+  box-shadow: none;
+}
+
+#docs > div > main > div:last-child details::details-content {
+  display: grid;
+  grid-template-rows: minmax(0, 0fr);
+  overflow: clip;
+  transition:
+    grid-template-rows 200ms ease-out,
+    content-visibility 200ms allow-discrete;
+}
+
+#docs > div > main > div:last-child details[open]::details-content {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+#docs > div > main > div:last-child details[open] a {
+  animation: arrive 200ms ease-out backwards;
+}
+
+/* The pages before and after, each pointed at from its side. One alone is the last page's, before it. */
+#docs nav[aria-label^='Previous'] {
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+
+  a {
+    position: relative;
+    align-content: center;
+    padding: 14px 16px 14px 40px;
+  }
+
+  a:last-child:not(:only-child) {
+    padding: 14px 40px 14px 16px;
+  }
+
+  a::before {
+    content: '';
+    position: absolute;
+    top: calc(50% - 4px);
+    left: 18px;
+    width: 8px;
+    height: 8px;
+    border: solid var(--mdx-soft);
+    border-width: 2px 0 0 2px;
+    rotate: -45deg;
+  }
+
+  a:last-child:not(:only-child)::before {
+    left: auto;
+    right: 18px;
+    rotate: 135deg;
+  }
+
+  a:hover::before {
+    border-color: currentColor;
+  }
+
+  small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* A finger, not a mouse. */
 @media (pointer: coarse) {
   #docs aside nav a,
@@ -93,6 +191,7 @@
     padding-block: 12px;
   }
 
+  #docs > div > main > div:last-child,
   #docs > div > main > div:last-child summary {
     height: 44px;
   }
@@ -115,6 +214,28 @@
 }
 
 @media (max-width: 767px) {
+  /* Names alone, where there is room for little else. */
+  #docs nav[aria-label^='Previous'] a {
+    padding: 12px 12px 12px 34px;
+    line-height: 1.35;
+
+    span {
+      display: none;
+    }
+  }
+
+  #docs nav[aria-label^='Previous'] a:last-child:not(:only-child) {
+    padding: 12px 34px 12px 12px;
+  }
+
+  #docs nav[aria-label^='Previous'] a::before {
+    left: 15px;
+  }
+
+  #docs nav[aria-label^='Previous'] a:last-child:not(:only-child)::before {
+    right: 15px;
+  }
+
   /* Its button alone, at the end of the site's header. */
   #docs > div > header {
     position: fixed;
@@ -180,6 +301,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #docs > div > main > div:last-child details::details-content {
+    transition: none;
+  }
+
+  #docs > div > main > div:last-child details[open] a {
+    animation: none;
+  }
+
   #docs > div > header ~ aside {
     transition: none !important;
   }

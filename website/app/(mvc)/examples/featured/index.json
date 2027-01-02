@@ -1,0 +1,13 @@
+{
+  "label": "Featured",
+  "pages": [
+    "forms",
+    "kanban",
+    "tictactoe",
+    "stopwatch",
+    "spreadsheet",
+    "todomvc",
+    "store",
+    "checkout"
+  ]
+}

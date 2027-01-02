@@ -1,0 +1,120 @@
+---
+title: Links and Menus
+description: A menu made from the routes, and links which know when they are active
+---
+
+## A menu from the routes
+
+`NavLinks` lists the routes around it. Put it in a layout, and the JSX that decides what matches also decides what the menu says:
+
+```tsx
+import type { Component } from "@expressive/mvc";
+import { BrowserRouter, NavLinks, Route } from "@expressive/url";
+
+export const App = () => (
+  <BrowserRouter>
+    <Route as={Frame}>
+      <Route as={Home} label="Home" />
+      <Route to="guides" label="Guides">
+        <Route to="start" as={Start} label="Start" />
+        <Route to="deploy" as={Deploy} label="Deploy" />
+      </Route>
+      <Route to="team" as={Team} label="Team" />
+      <Route none as={NotFound} />
+    </Route>
+  </BrowserRouter>
+);
+
+const Frame = ({ children }: { children?: Component.Node }) => (
+  <>
+    <nav>
+      <NavLinks />
+    </nav>
+    <main>{children}</main>
+  </>
+);
+```
+
+It renders nested `<ul>` lists, with a `Link` for each page and `aria-current` on the active one. Add a route, and it is in the menu. A route without a `label` shows its path.
+
+| A route | In the menu |
+| --- | --- |
+| with `as` | A link |
+| with only routes inside, such as `guides` here | A group around them, with no heading unless you write `Group` |
+| with a `:param` or `*` in its path | Left out. Its address needs data, so write that link yourself |
+| with `none`, or a `redirect` to a fixed path | Left out |
+
+It reads the JSX, so it can stand before the routes it lists. Routes rendered inside another component join once they mount.
+
+## Your own markup
+
+`NavLinks` is a class, and each part it draws is a method:
+
+```tsx
+import type { Component } from "@expressive/mvc";
+import { Link, NavLinks } from "@expressive/url";
+
+interface Entry {
+  path: string;
+  label?: string;
+  active: boolean;
+  children?: Component.Node;
+}
+
+export class Menu extends NavLinks {
+  List({ children }: { children?: Component.Node }) {
+    return <ul className="menu">{children}</ul>;
+  }
+
+  Item({ path, label, active, children }: Entry) {
+    return (
+      <li className={active ? "here" : undefined}>
+        <Link to={path}>{label}</Link>
+        {children}
+      </li>
+    );
+  }
+
+  Group({ label, children }: Entry) {
+    return (
+      <li>
+        <h3>{label}</h3>
+        {children}
+      </li>
+    );
+  }
+}
+```
+
+Write the ones you need. `children` is the list of pages below, which are hidden if you leave it out. Go by `active` rather than comparing `path` yourself: it is empty for the page at the root. `Item` and `Group` also get the route's `meta`, for an icon or a badge:
+
+```tsx
+<Route to="team" as={Team} label="Team" meta={{ icon: "people" }} />
+```
+
+## Links
+
+```tsx
+<Link to="missions">Missions</Link>
+<Link to="/login" replace>Sign in</Link>
+```
+
+`Link` works inside a `Route`, whose path `to` starts from. It leaves new-tab clicks, downloads and other sites to the browser. For the current page's style, extend it:
+
+```tsx
+class NavLink extends Link {
+  render(): Component.Node {
+    const { active, go, href, props } = this;
+
+    return (
+      <a href={href} onClick={go} aria-current={active ? "page" : undefined}>
+        {props.children}
+      </a>
+    );
+  }
+}
+```
+
+`active` includes pages below; `match === true` is this page exactly.
+
+<Playground of="router/nav" />

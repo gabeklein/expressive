@@ -6,11 +6,12 @@ export function Classic() {
   return (
     <Section id="classes" shaded>
       <div _head>
-        <h2>Yes, class components.</h2>
+        <h2>Classes are due for a comeback.</h2>
         <p _lead>
-          React had the right idea: one place for what a component knows and
-          does. What wore it out was everything around it. Here is that class
-          again, without those parts.
+          React moved on to hooks in 2019, and you may never have written a
+          class component. Away went <code>setState</code>, binding and
+          lifecycle methods. So did the good part: one place for what a
+          component knows and does. Here it is back, without the rest.
         </p>
       </div>
       <Points>

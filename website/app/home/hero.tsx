@@ -50,7 +50,7 @@ export function Hero({
           <p>{about}</p>
         </div>
         <div _demo>{children}</div>
-        <div>
+        <div _start>
           <div _links>{links}</div>
           <div _commands>
             <Copy label={label} command={install} />
@@ -77,7 +77,8 @@ style(Hero, ($) => ({
       row: true,
       minHeight: 'calc(100vh - 56px)',
       padding: [0, 50]
-    }
+    },
+    $xl: { paddingInlineStart: 'calc(50px + var(--side, 0px))' }
   },
   _grid: {
     position: 'relative',
@@ -98,6 +99,7 @@ style(Hero, ($) => ({
   },
   _pitch: {
     minWidth: 0,
+    $lg: { alignSelf: 'end' },
     _p: { maxWidth: 576, color: $.soft, textWrap: 'pretty', $lg: { marginRight: 20 } }
   },
   _h1: { face: 'inherit', marginBottom: 24, whiteSpace: 'nowrap' },
@@ -115,6 +117,7 @@ style(Hero, ($) => ({
     lineHeight: 0.98,
     $lg: { lineHeight: 1.05 }
   },
+  _start: { minWidth: 0, $lg: { alignSelf: 'start' } },
   _demo: { minWidth: 0, $lg: { gridArea: '1 / 2 / span 2' } },
   _brief: {
     $lg: { minHeight: 0 },
@@ -269,7 +272,7 @@ style(Aurora, ($) => ({
   },
   _first: {
     top: -192,
-    left: -160,
+    left: 'calc(var(--side, 0px) - 160px)',
     width: 576 + REACH * 2,
     height: 576 + REACH * 2,
     background: light(20)

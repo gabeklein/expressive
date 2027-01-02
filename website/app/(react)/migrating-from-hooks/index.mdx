@@ -1,0 +1,51 @@
+---
+title: Migrating from Hooks
+description: What to move to a class, what to leave, and in what order
+---
+
+Expressive works beside hooks. Nothing has to be rewritten first, and a component you do not touch keeps working. If it is not in your app yet, [install it](/react/getting-started).
+
+1. [Move one component](/react/migrating-from-hooks/one-component): its state, effects and handlers, then its view.
+2. [Share state](/react/migrating-from-hooks/sharing): replace a context, and the hooks that return an object.
+3. [Use React's hooks](/react/migrating-from-hooks/react-hooks): keep the router and libraries you have.
+
+[Common mistakes](/react/migrating-from-hooks/mistakes) covers what goes wrong first.
+
+## Migrate ownership
+
+Don't migrate hooks. Migrate what owns the state.
+
+A "feature" is a unit of behavior - a form, a wizard, a search page, a shopping cart, a chat thread. When you identify one, ask whether that behavior is a `Model` or a component.
+
+If the state is headless, testable without rendering, or useful as a domain model, extract it into a `Model` class. If the state is intrinsic to display logic - a shell, local router, tab panel, menu, editor surface, media player, form input, or toast host - put it directly on a `Component`.
+
+Start with the next feature you were going to change anyway. Routing and tests stay as they are. The one build setting to check is the React Compiler: with it on, a function component that calls `.get()` needs `'use no memo'`, or it [stops updating](/react/getting-started#check-your-setup).
+
+## Find a good first target
+
+The best first migration target is a component that scores high on this checklist:
+
+- Uses **3 or more related `useState` calls**.
+- Has **1 or more `useEffect`** that syncs state values or fetches data.
+- Has **1 or more `useCallback`** whose dependency array is non-trivial.
+- Contains **business logic in the render body** (validation, transformation, coordination).
+- Would benefit from **testing** without rendering.
+
+Forms, wizards and dashboards usually qualify. Skip a component with one or two `useState` calls.
+
+Keep a query library where it caches and refetches server data. An async field loads once per instance, and does neither.
+
+## Choose the class shape
+
+Before moving code, choose the destination:
+
+- **`Component`** for state that belongs to one view. Usually it has a `render()`.
+- **`Component` without `render()`** for a wrapper. It renders its children, provides itself to them, and is their Suspense boundary.
+- **`Model`** for headless state and logic, even when it is contextual - placed above its readers with `<Component for>`, or held as a field of the Component that owns it.
+- **Hooks** for trivial local UI state.
+
+Don't create `UserFormState` plus `UserFormView` just because hooks were present. If the form's state, handlers, validation, lifecycle, and JSX are a single reusable control, `class UserForm extends Component` may be the cleanest migration.
+
+## Leave the rest alone
+
+Leave components with a single `useState`, components that only show their props, and components on a store you are not replacing. A finished migration has a few classes where the behavior is, and many unchanged components beneath them.

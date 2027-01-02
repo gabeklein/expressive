@@ -11,6 +11,8 @@ import { style } from './style';
 /** An example running in a frame, over its source - which `playground.ts` fills in at build. */
 export class Playground extends Component {
   of = '';
+  /** How much of its introduction is left to the page around it. */
+  quiet: 'text' | 'all' = 'text';
   files = '';
   height = 480;
   /** What shows where there is room for one. */
@@ -19,10 +21,10 @@ export class Playground extends Component {
   runs = 0;
 
   render() {
-    const { files, height, is, mode, of, props, runs, stacked } = this;
+    const { files, height, is, mode, of, props, quiet, runs, stacked } = this;
 
     return (
-      <figure>
+      <figure _whole={quiet == 'all'}>
         <div _panes style={{ height: `${height}px` }}>
           <div _modes role="group" aria-label="Panel">
             {(['code', 'preview'] as const).map((each) => (
@@ -44,7 +46,12 @@ export class Playground extends Component {
               </div>
             </div>
             <div _pane _off={mode != 'preview'}>
-              <Frame key={runs} of={of} label={plainly(LABELS[of])} />
+              <Frame
+                key={runs}
+                quiet={quiet}
+                of={of}
+                label={plainly(LABELS[of])}
+              />
               <Actions of={of} restart={() => is.runs++} />
               <Split stacked={stacked} toggle={() => (is.stacked = !stacked)} />
             </div>
@@ -63,6 +70,10 @@ style(Playground, ($) => ({
     margin: [24, 0],
     '--ui-accent': $.accent,
     '--ui-highlight': '#7864f799'
+  },
+  /** With no headings beside it, it has their room, over the empty column. */
+  _whole: {
+    $xl: { position: 'relative', zIndex: 1, marginInlineEnd: -252 }
   },
   _panes: { position: 'relative' },
   _pane: {

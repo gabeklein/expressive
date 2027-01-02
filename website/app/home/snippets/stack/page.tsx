@@ -1,13 +1,18 @@
-// app/(blog)/[slug].tsx
-import { Route } from '@expressive/web';
-import { set } from '@expressive/mvc';
-import { read } from '../../api/blog';
+const App = () => (
+  <BrowserRouter>
+    <Route as={Frame}>
+      <Route as={Home} label="Home" />
+      <Route to="guides" as={Guides} label="Guides">
+        <Route to="start" as={Start} label="Start" />
+        <Route to="deploy" as={Deploy} label="Deploy" />
+      </Route>
+    </Route>
+  </BrowserRouter>
+);
 
-export default class Post extends Route {
-  slug = '';
-  post = set(() => read(this.slug), true);
-
-  Index() {
-    return <article>{this.post.body}</article>;
-  }
-}
+const Frame = ({ children }: Props) => (
+  <>
+    <NavLinks />
+    <main>{children}</main>
+  </>
+);

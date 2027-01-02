@@ -1,0 +1,68 @@
+---
+title: Common Mistakes
+description: What goes wrong first, and what to write instead
+---
+
+## Mutating arrays and objects
+
+A field updates when it is assigned a different value. Pushing onto an array does not assign it:
+
+```ts
+this.items.push(item); // no update
+this.items = [...this.items, item]; // works
+```
+
+This is the same habit as with `useState`. For a collection you change often, such as a game board or a live list, declare it with `has()` and change it in place:
+
+```ts
+import { has } from '@expressive/mvc';
+
+class Game extends Model {
+  board = has<string>(Array(9).fill(''));
+
+  play(index: number, mark: string) {
+    this.board.set(index, mark); // updates, in place
+  }
+}
+```
+
+A `has()` list tracks per index, so a component reading `board.get(4)` only re-renders when that cell changes; `map()` does the same for entries keyed by name. See [Arrays & Collections, in the MVC docs,](/mvc/guides/collections) for the full contract, or [poke the tic-tac-toe example](/examples/featured/tictactoe) to watch it work.
+
+`this.set('items')`, with no value, announces a change you made in place.
+
+## Forgetting `Model.new()` when constructing outside React
+
+```ts
+const counter = new Counter(); // constructs but does NOT activate
+const counter = Counter.new(); // constructs AND activates - always use this
+```
+
+The first logs `Counter-XXXXXX was constructed but never activated.` if nothing activates it by the end of the tick.
+
+Inside React, `<Counter />` and `<Component for={Counter}>` handle activation for you.
+
+## Treating `render()` as a lifecycle
+
+`render()` runs on every render, so do not start work there. Timers, listeners and anything that touches `window` go in an effect declared in `new()`. Setup of the instance itself goes in the body of `new()`.
+
+## Assigning to a destructured variable
+
+```tsx
+let { count } = Counter.get();
+count = 5; // changes the variable, not the state
+```
+
+Take the instance as well, and assign to it:
+
+```tsx
+const { is: counter, count } = Counter.get();
+counter.count = 5;
+```
+
+## Where to next
+
+The classes are the same with or without React, so the rest is in the MVC docs:
+
+- [Model classes, in the MVC docs](/mvc/guides/state-classes): fields, methods, and lifecycle.
+- [Reactivity, in the MVC docs](/mvc/guides/reactivity): how tracking and computed values work.
+- [Components, in the MVC docs](/mvc/guides/components): a class that renders itself.

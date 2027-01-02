@@ -1,9 +1,11 @@
 import { Snippet } from '../home/snippet';
 import api from '../home/snippets/web/api.ts?snippet';
 import guide from '../home/snippets/web/guide.tsx?snippet';
+import site from '../home/snippets/web/site.tsx?snippet';
 import post from '../home/snippets/web/post.tsx?snippet';
-import { Feature, Landing, Running, Ways } from '../landing';
-import { PostResult } from '../results';
+import { Routed } from '../home/routed';
+import { Feature, Landing, Ways } from '../landing';
+import { Panel, PostResult } from '../results';
 import { Vertical } from '../vertical';
 
 export default class Web extends Vertical {
@@ -13,9 +15,7 @@ export default class Web extends Vertical {
     'pages',
     'server-calls',
     'deploy',
-    'mdx',
-    'router',
-    'playground'
+    'mdx'
   ];
 
   Index() {
@@ -34,7 +34,6 @@ export default class Web extends Vertical {
         about="Pages from files, typed calls to the server and its tables, MDX and prerendering. Before 1.0, and this site is built with it."
         glow="oklch(0.6 0.17 245)"
         install="npm install @expressive/web @expressive/mvc"
-        playground
         demo={
           <>
             <Snippet of={post} />
@@ -44,10 +43,13 @@ export default class Web extends Vertical {
         <Feature
           shaded
           title="Routes are classes."
-          about="Layouts, guards, loading and errors are methods and fields of one class. The name of the file is the address, and a param is a field."
+          about="The name of the file is the address. A class frames the pages below it, and NavLinks lists them, so a new file is a new link."
           to="/web/pages"
           more="About pages">
-          <Running of="router/overview" />
+          <Snippet of={site} />
+          <Panel>
+            <Routed files />
+          </Panel>
         </Feature>
         <Feature
           flip
@@ -84,14 +86,9 @@ export default class Web extends Vertical {
               about: 'What is HTML after a build, and where it runs'
             },
             {
-              to: '/web/router',
+              to: '/url',
               label: 'Router',
               about: 'The same router on its own, in the React app you have'
-            },
-            {
-              to: '/web/playground',
-              label: 'Playground',
-              about: 'Guards, params, transitions and a wizard, running'
             }
           ]}
         />

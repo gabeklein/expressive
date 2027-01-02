@@ -17,5 +17,7 @@ const Toggle = () => {
 const App = () => (
   <Component for={Theme}>
     <Toggle />
+    {/* The rest of the app goes here.
+        All of it can find Theme. */}
   </Component>
 );

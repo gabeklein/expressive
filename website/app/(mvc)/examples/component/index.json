@@ -1,0 +1,13 @@
+{
+  "label": "Component",
+  "pages": [
+    "props",
+    "subcomponents",
+    "lifecycle",
+    "injection",
+    "headless",
+    "suspense",
+    "boundary",
+    "custom"
+  ]
+}

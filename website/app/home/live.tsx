@@ -23,13 +23,15 @@ style(Stage, ($) => ({
 /** Says what the press does, as it would be written. */
 function Call({
   children,
+  disabled,
   onClick
 }: {
   children?: Component.Node;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
-    <button type="button" onClick={onClick}>
+    <button type="button" disabled={disabled} onClick={onClick}>
       {children}
     </button>
   );
@@ -46,56 +48,96 @@ style(Call, ($) => ({
     borderRadius: 99,
     $coarse: { minHeight: 44 },
     transition: { background: 150 },
-    ':hover': { background: $.fill }
+    ':hover': { background: $.fill },
+    ':disabled': { opacity: 0.5 }
   }
 }));
 
-export class Notes extends Component {
-  notes = [
-    { text: 'Buy milk', done: true },
-    { text: 'Call Ann', done: false },
-    { text: 'Book the train', done: false }
-  ];
+const TITLES = ['Call Ann', 'Book the train', 'Water the plants', 'Pay rent'];
 
-  check(index: number) {
-    this.notes = this.notes.map((note, i) =>
-      i == index ? { ...note, done: !note.done } : note
-    );
+/** A table as the database has it, and what the calls beside it do there. */
+export class Tasks extends Component {
+  rows = [false, true];
+
+  get full() {
+    return this.rows.length == TITLES.length;
+  }
+
+  get open() {
+    return this.rows.indexOf(false);
+  }
+
+  add() {
+    this.rows = this.full ? [false] : [...this.rows, false];
+  }
+
+  finish() {
+    this.rows = this.rows.map((done, i) => done || i == this.open);
   }
 
   render() {
-    const { check, notes } = this;
+    const { add, finish, full, open, rows } = this;
 
     return (
       <Stage>
-        <div _list>
-          {notes.map(({ text, done }, i) => (
-            <label _note _done={done} key={text}>
-              <input type="checkbox" checked={done} onChange={() => check(i)} />
-              {text}
-            </label>
-          ))}
+        <table aria-label="task">
+          <thead>
+            <tr>
+              <th>id</th>
+              <th _wide>title</th>
+              <th>done</th>
+            </tr>
+          </thead>
+          <tbody>
+            {TITLES.map((title, i) => (
+              <tr _empty={i >= rows.length} key={title}>
+                <td>{i + 1}</td>
+                <td>{title}</td>
+                <td _done={rows[i]}>{String(!!rows[i])}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div _calls>
+          <Call onClick={add}>{full ? 'Start over' : 'Task.new()'}</Call>
+          <Call disabled={open < 0} onClick={finish}>
+            set({'{ done: true }'})
+          </Call>
         </div>
       </Stage>
     );
   }
 }
 
-style(Notes, ($) => ({
-  _list: {
+style(Tasks, ($) => ({
+  _table: {
     width: '100%',
-    maxWidth: 280,
+    maxWidth: 340,
+    fontFamily: $.mono,
+    fontSize: '13px',
+    textAlign: 'start',
     background: $.paper,
     edge: true,
-    borderRadius: 12
+    borderRadius: 12,
+    borderSpacing: 0
   },
-  _note: {
-    row: 12,
-    padding: [12, 16],
-    ':not(:last-child)': { edge: 'Bottom' }
+  _th: {
+    padding: [10, 14],
+    textAlign: 'start',
+    fontWeight: 500,
+    color: $.soft,
+    edge: 'Bottom'
   },
-  _done: { color: $.soft, textDecoration: 'line-through' },
-  _input: { width: 16, height: 16, margin: 0, accentColor: $.purple }
+  _wide: { width: '100%' },
+  _td: { padding: [8, 14], whiteSpace: 'nowrap' },
+  _done: { color: $.accent },
+  _empty: { visibility: 'hidden' },
+  _calls: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8
+  }
 }));
 
 export class Shared extends Component {
@@ -123,67 +165,6 @@ export class Shared extends Component {
 }
 
 style(Shared, ($) => ({ _output: { color: $.soft } }));
-
-const POSTS: Record<string, [title: string, body: string]> = {
-  hello: ['Hello, world', 'The address filled in a field.'],
-  classes: ['Classes are fine', 'The same class, another address.']
-};
-
-export class Posts extends Component {
-  slug = 'hello';
-
-  render() {
-    const { is, slug } = this;
-    const [title, body] = POSTS[slug];
-
-    return (
-      <Stage>
-        <div _window>
-          <div _bar>
-            {Object.keys(POSTS).map((each) => (
-              <button
-                _path
-                _here={each == slug}
-                key={each}
-                type="button"
-                aria-pressed={each == slug}
-                onClick={() => (is.slug = each)}>
-                /blog/{each}
-              </button>
-            ))}
-          </div>
-          <div _page>
-            <strong>{title}</strong>
-            <span>{body}</span>
-          </div>
-        </div>
-      </Stage>
-    );
-  }
-}
-
-style(Posts, ($) => ({
-  _window: {
-    width: '100%',
-    maxWidth: 320,
-    background: $.paper,
-    edge: true,
-    borderRadius: 12
-  },
-  _bar: { row: 4, padding: 6, edge: 'Bottom' },
-  _path: {
-    padding: [6, 10],
-    fontFamily: $.mono,
-    fontSize: '0.75rem',
-    color: $.soft,
-    borderRadius: 7,
-    ':hover': { color: $.ink }
-  },
-  _here: { color: $.ink, background: $.fill },
-  _page: { display: 'grid', gap: 6, padding: [20, 20, 28] },
-  _strong: { fontSize: '1.125rem' },
-  _span: { color: $.soft }
-}));
 
 export class Plans extends Component {
   yearly = false;

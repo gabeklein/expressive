@@ -2,7 +2,8 @@ import { Link } from '@expressive/web';
 import { Component } from '@expressive/mvc';
 
 import { Segments } from '../segments';
-import { Inbox, Notes, Ordered, Plans, Posts, Shared } from './live';
+import { Inbox, Ordered, Plans, Shared, Tasks } from './live';
+import { Routed } from './routed';
 import { Section } from './section';
 import { Snippet } from './snippet';
 import data from './snippets/stack/data.ts?snippet';
@@ -24,9 +25,9 @@ interface Layer {
 const LAYERS: Record<string, Layer> = {
   Data: {
     title: 'A table is a class.',
-    about: 'Its rows are live objects. Save one, and the screen follows.',
+    about: 'Its fields are the columns. A row is an object you can change, and a change is saved.',
     source: data,
-    live: <Notes />,
+    live: <Tasks />,
     to: '/orm'
   },
   Server: {
@@ -37,11 +38,11 @@ const LAYERS: Record<string, Layer> = {
     to: '/web/server-calls'
   },
   Pages: {
-    title: 'A page is a class.',
-    about: 'The file is its address, and what changes in it is a field.',
+    title: 'The menu is the routes.',
+    about: 'Nest them as the address does, and the links are made for you.',
     source: page,
-    live: <Posts />,
-    to: '/web/pages'
+    live: <Routed />,
+    to: '/url'
   },
   Styles: {
     title: 'The look lives with the markup.',

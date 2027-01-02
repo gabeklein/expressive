@@ -1,0 +1,69 @@
+---
+title: Use React's Hooks
+description: Routers, translations and query libraries, beside a class
+---
+
+A router, a translation or a query library gives you hooks: `useNavigate`, `useSearchParams`, `useTranslation`, `useQuery`. You keep them.
+
+## Beside a class
+
+Read the hook in a small function component and pass what it returns as a prop:
+
+```tsx
+class SearchPage extends Component {
+  query = '';
+
+  get results() {
+    return search(this.query);
+  }
+
+  render() {
+    const { results } = this;
+
+    return <ul>{results.map((r) => <li key={r}>{r}</li>)}</ul>;
+  }
+}
+
+function SearchRoute() {
+  const [params] = useSearchParams();
+
+  return <SearchPage query={params.get('q') ?? ''} />;
+}
+```
+
+`SearchPage` stays testable as `SearchPage.new({ query: 'shoes' })`, with no router in sight.
+
+## Inside a class
+
+A hook can also be called at the top of `render()`, which suits one whose result the view calls, such as `navigate` or `t`. The rules of hooks then apply to that `render()`, and the class no longer runs under `@expressive/dom`:
+
+```tsx
+class Checkout extends Component {
+  saving = false;
+
+  async place() {
+    this.saving = true;
+
+    try {
+      await api.placeOrder();
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  render() {
+    const navigate = useNavigate();
+    const { saving, place } = this;
+
+    return (
+      <button
+        disabled={saving}
+        onClick={() => place().then(() => navigate('/dashboard'))}>
+        Place order
+      </button>
+    );
+  }
+}
+```
+
+Methods and getters run outside render, so a hook called there throws.

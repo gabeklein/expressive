@@ -1,0 +1,13 @@
+{
+  "label": "Essentials",
+  "pages": [
+    "counter",
+    "computed",
+    "fetch",
+    "async",
+    "async-effect",
+    "await-effect",
+    "unmanaged",
+    "private"
+  ]
+}

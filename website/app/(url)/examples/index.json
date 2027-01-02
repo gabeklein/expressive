@@ -1,0 +1,13 @@
+{
+  "label": "Examples",
+  "pages": [
+    "overview",
+    "browser",
+    "params",
+    "query",
+    "guards",
+    "transitions",
+    "nav",
+    "wizard"
+  ]
+}

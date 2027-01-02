@@ -1,0 +1,87 @@
+---
+title: Getting Started
+description: Let your agent into the page you have open
+---
+
+`expressive dev` of [`@expressive/web`](/web/getting-started) has the inspector on already, and its build leaves it out. In any other Vite app, React included, add the plugin:
+
+```bash
+npm install --save-dev @expressive/inspect
+```
+
+```ts
+// vite.config.ts
+import inspect from "@expressive/inspect/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({ plugins: [inspect()] });
+```
+
+It sees Models and Components, whichever renderer shows them. State kept in `useState` is not among them.
+
+## Tell your agent
+
+Agents know nothing of it from training, and its guide comes with the package. [Add the agent skills](/mvc/getting-started#agent-skills), or put a line in your `AGENTS.md`:
+
+```md
+The dev server answers questions about the open page at /__inspect.
+Read node_modules/@expressive/inspect/skills/expressive-inspect/SKILL.md before debugging.
+```
+
+## Ask
+
+Run the app, open it in your own browser and use it as you do. Then ask about what is in front of you:
+
+- "What am I looking at?"
+- "I took the print out of my cart and the total looks wrong."
+- "Fill this form with something that fails."
+- "Watch while I do it again, and say where it goes wrong."
+
+The agent needs only to run `curl`. It reads state by name, calls the same methods your clicks do, and sees what each one changed. When it edits a class, the page usually takes the change in place, so what you were in the middle of is still there.
+
+What it reads is state, and not pixels. For a layout that is off, a screenshot is still the way.
+
+## On a phone
+
+A page needs no debugger attached, only a connection to your dev server. Open the server through a tunnel, and the phone is listed beside your own browser. Vite wants the address allowed first:
+
+```ts
+// vite.config.ts
+export default defineConfig({
+  plugins: [inspect()],
+  server: { allowedHosts: ["shop.example.com"] }
+});
+```
+
+Then reproduce it on the phone, and ask the agent at your computer.
+
+## By hand
+
+The agent's questions work from any terminal. Each open page has an id:
+
+```bash
+curl localhost:5173/__inspect
+```
+
+```json
+[{ "id": "ni9yeg", "url": "http://localhost:5173/", "title": "Shop", "top": true }]
+```
+
+```bash
+curl localhost:5173/__inspect -d '["get", "Cart"]'
+```
+
+```json
+{ "$ref": "Cart-HCBPLL", "$type": "Cart", "mug": 1, "print": 0, "off": 10, "subtotal": 12 }
+```
+
+Yours may have a few more fields, such as a Component's own `props`. With several pages open, put the id in the address: `/__inspect/ni9yeg`. It lasts until the page reloads.
+
+[What it can ask](/inspect/commands) has the rest.
+
+## Who may ask
+
+Only programs on your machine. A page in a browser is refused, and so is a request which came through a proxy or a tunnel that says so in its headers. So a phone can open the app through the tunnel, and nobody can question it from there.
+
+> [!WARNING]
+> Some ways to share a port add no such headers, `ssh -R` among them. Whoever reaches the dev server through one can read and change the state of the app. Secure a server you expose.

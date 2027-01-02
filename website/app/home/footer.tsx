@@ -2,6 +2,7 @@ import { Link } from '@expressive/web';
 
 import { Community } from '../community';
 import { Logo } from '../logo';
+import { SECTIONS } from '../sections';
 import { style } from './style';
 
 export function Footer({
@@ -13,17 +14,24 @@ export function Footer({
 }) {
   return (
     <footer>
+      <nav _sections aria-label="Sections">
+        {SECTIONS.map(({ to, label }) => (
+          <Link _link key={to} to={to}>
+            {label}
+          </Link>
+        ))}
+      </nav>
       <div _inner>
         <div _name>
           <Logo size={24} />
-          {name} · MIT © 2026 Gabe Klein
+          {name} · MIT © Gabe Klein
         </div>
         <nav>
           <Link _link to={docs}>
             Docs
           </Link>
           <Link _link to="/examples">
-            Playground
+            All examples
           </Link>
           <Community _link />
         </nav>
@@ -33,7 +41,10 @@ export function Footer({
 }
 
 style(Footer, ($) => ({
-  _footer: { edge: 'Top' },
+  _footer: {
+    edge: 'Top',
+    $xl: { paddingInlineStart: 'var(--side, 0px)' }
+  },
   _inner: {
     display: 'grid',
     justifyItems: 'center',
@@ -46,6 +57,13 @@ style(Footer, ($) => ({
     $sm: { row: true, justifyContent: 'space-between' }
   },
   _name: { row: 10 },
+  _sections: {
+    maxWidth: 1080,
+    margin: [0, 'auto'],
+    padding: [40, 24, 0],
+    fontSize: '0.875rem',
+    color: $.soft
+  },
   _nav: {
     display: 'flex',
     flexWrap: 'wrap',
