@@ -2,7 +2,8 @@ import { Component, type Context } from '@expressive/mvc';
 import { options, type VNode } from 'preact';
 import { Suspense } from 'preact/compat';
 
-interface Node extends VNode {
+interface Node extends Omit<VNode, 'type'> {
+  type: unknown;
   __?: Node | null;
   __k?: (Node | null)[] | null;
   __c?: { __d?: boolean } | null;
