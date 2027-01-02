@@ -602,6 +602,188 @@ describe("entity", () => {
     expect(post.text).toBe("theirs");
   });
 
+  describe("with requests answered out of turn", () => {
+    const turn = () => new Promise(done => setTimeout(done));
+    const OPEN = { id: 1, status: "open", priority: "low", revision: 0 };
+
+    /** A loaded task, and a server answering each request after only when told, with what it is told. */
+    async function held(){
+      class Task extends Ruled {
+        status = str({ fallback: "open" });
+        priority = str({ fallback: "low" });
+        revision = num({ fallback: 0 });
+      }
+
+      Memory.new({ Task });
+      Task.read = Task.write = () => true;
+      await Task.insert({});
+
+      const serve = Task["server"](AT);
+      const waiting: ((reply: unknown) => void)[] = [];
+      const type: Any = Thin["client"]({ address: AT.address, name: "Task" }, (body: Any) => (
+        body.op == "schema" || !task ? serve(body) : new Promise(done => waiting.push(done))
+      ));
+
+      let task: Any;
+
+      task = await type.one();
+
+      /** Answer the request sent at `index` with a stored row, or a refusal without one. */
+      const answer = async (index: number, row?: Partial<typeof OPEN>, many?: boolean) => {
+        const data = { ...OPEN, ...row };
+
+        waiting[index](row ? { data: many ? [data] : data } : { error: { code: "denied", message: "No." } });
+        await turn();
+      };
+
+      const shown = () => ({ id: task.id, status: task.status, priority: task.priority, revision: task.revision });
+
+      return { answer, shown, task, type };
+    }
+
+    it.each([
+      ["in order", [0, 1]],
+      ["in reverse", [1, 0]]
+    ])("will keep changes to two fields, and what the server set last, %s", async (_, order) => {
+      const { answer, shown, task } = await held();
+      const rows = [{ status: "done", revision: 1 }, { status: "done", priority: "high", revision: 2 }];
+
+      task.set({ status: "done" });
+      task.set({ priority: "high" });
+      await turn();
+
+      for (const index of order)
+        await answer(index, rows[index]);
+
+      expect(shown()).toEqual({ ...OPEN, ...rows[1] });
+    });
+
+    it.each([
+      ["in order", [0, 1]],
+      ["in reverse", [1, 0]]
+    ])("will keep both changes where the server took the later one first, answered %s", async (_, order) => {
+      const { answer, shown, task } = await held();
+      const rows = [{ status: "done", priority: "high" }, { priority: "high" }];
+
+      task.set({ status: "done" });
+      task.set({ priority: "high" });
+      await turn();
+
+      for (const index of order)
+        await answer(index, rows[index]);
+
+      expect(shown()).toEqual({ ...OPEN, ...rows[0] });
+    });
+
+    it.each([
+      ["in order", [0, 1]],
+      ["in reverse", [1, 0]]
+    ])("will keep the later change to one field, %s", async (_, order) => {
+      const { answer, shown, task, type } = await held();
+      const rows = [{ status: "done", revision: 1 }, { status: "shut", revision: 2 }];
+
+      task.set({ status: "done" });
+      type.update(1, { status: "shut" });
+      await turn();
+
+      for (const index of order)
+        await answer(index, rows[index]);
+
+      expect(shown()).toEqual({ ...OPEN, ...rows[1] });
+    });
+
+    it.each([
+      ["in order", [0, 1]],
+      ["in reverse", [1, 0]]
+    ])("will keep a change whose neighbour was refused, %s", async (_, order) => {
+      const { answer, shown, task } = await held();
+      const refused = expect(task.set({ status: "done" })).rejects.toMatchObject({ code: "denied" });
+
+      task.set({ priority: "high" });
+      await turn();
+
+      for (const index of order)
+        await answer(index, index ? { priority: "high", revision: 1 } : undefined);
+
+      await refused;
+      expect(shown()).toEqual({ ...OPEN, priority: "high", revision: 1 });
+    });
+
+    it("will keep a change a read sent before it lacks", async () => {
+      const { answer, shown, task, type } = await held();
+
+      type.load();
+      await turn();
+      task.set({ status: "done" });
+      await turn();
+
+      await answer(1, { status: "done", revision: 1 });
+      await answer(0, {}, true);
+
+      expect(shown()).toEqual({ ...OPEN, status: "done", revision: 1 });
+    });
+
+    it("will keep the later of two reads, from the one that made the entity on", async () => {
+      const { answer, type } = await held();
+
+      type.load();
+      await turn();
+      const later = type.load();
+      await turn();
+
+      await answer(1, { id: 2, status: "done" }, true);
+      await answer(0, { id: 2 }, true);
+
+      expect((await later)[0].status).toBe("done");
+    });
+
+    it("will keep what a read between two saves brought", async () => {
+      const { answer, shown, task, type } = await held();
+
+      task.set({ status: "done" });
+      await turn();
+      type.load();
+      await turn();
+      task.set({ priority: "high" });
+      await turn();
+
+      await answer(2, { status: "done", priority: "high", revision: 3 });
+      await answer(1, { status: "done", revision: 2 }, true);
+      await answer(0, { status: "done", revision: 1 });
+
+      expect(shown()).toEqual({ ...OPEN, status: "done", priority: "high", revision: 3 });
+    });
+
+    it("will take what a later read or save brings of a field saved before", async () => {
+      const { answer, shown, task, type } = await held();
+
+      task.set({ status: "done" });
+      await turn();
+      await answer(0, { status: "done", revision: 1 });
+
+      type.load();
+      await turn();
+      await answer(1, { status: "theirs", revision: 2 }, true);
+      expect(shown()).toEqual({ ...OPEN, status: "theirs", revision: 2 });
+
+      task.set({ priority: "high" });
+      await turn();
+      await answer(2, { status: "hooked", priority: "high", revision: 3 });
+      expect(shown()).toEqual({ ...OPEN, status: "hooked", priority: "high", revision: 3 });
+    });
+
+    it("will settle a value assigned on the page to the stored one", async () => {
+      const { answer, shown, task } = await held();
+
+      task.set({ status: "done" });
+      await turn();
+      task.priority = "local";
+      await answer(0, { status: "done", revision: 1 });
+
+      expect(shown()).toEqual({ ...OPEN, status: "done", revision: 1 });
+    });
+  });
+
   it("will keep the other forms of set", async () => {
     const { type, send } = notes();
     const note = await type.where(true).insert({ title: "a" });
