@@ -4337,6 +4337,20 @@ describe("vite host", { timeout: 30_000 }, () => {
         expect(await calls()).toEqual([204, 204]);
       });
 
+      it("will run one added where its importer is also read as text", async () => {
+        const { root, call, calls, save } = await gated(`import { status } from "../../lib/gate"; ${answer}`, {
+          "lib/gate.ts": `export * from "./rule";`,
+          "lib/rule.tsx": open,
+          "api/open.ts": `import text from "../lib/gate.ts?raw"; export async function peek() { return text; }`,
+        });
+
+        rmSync(join(root, "lib/rule.ts"));
+        expect(await calls()).toEqual([204, 204]);
+        expect(await call("api/open/peek")).toBe(200);
+        save("lib/rule.ts", shut);
+        expect(await calls()).toEqual([403, 403]);
+      });
+
       it("will run one added where no module is loaded from yet, once the watcher tells of it", async () => {
         const plugin: Plugin = {
           name: "overrides",

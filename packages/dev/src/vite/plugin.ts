@@ -1145,7 +1145,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const load = pluginContainer.load.bind(pluginContainer);
       const changed = moduleGraph.onFileChange.bind(moduleGraph);
       const resolveId = pluginContainer.resolveId.bind(pluginContainer);
-      /** What each import resolved to, by the file importing it. */
+      /** What each import resolved to, by the id of the module importing it. */
       const imported = new Map<string, Map<string, { at: Promise<string | undefined>; again: () => Promise<string | undefined> }>>();
 
       moduleGraph.onFileChange = file => void (isRenewed(file) || changed(file));
@@ -1155,7 +1155,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       pluginContainer.resolveId = (spec, importer, options) => {
         const found = resolveId(spec, importer, options);
-        const from = fileOf(importer ?? "");
+        const from = importer ?? "";
         const known = imported.get(from) ?? new Map();
         const idOf = (found: ReturnType<typeof resolveId>) => found.then(at => at?.id, () => undefined);
 
@@ -1167,7 +1167,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       pluginContainer.load = id => {
         const file = fileOf(id);
 
-        imported.delete(file);
+        imported.delete(id);
 
         if (!/^\0|\/node_modules\//.test(id)) {
           loaded.set(id, stampOf(file));
@@ -1314,7 +1314,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
             answers.push(() => (known.at = Promise.resolve(now)));
             (moduleGraph as unknown as { _unresolvedUrlToModuleMap: Map<string, unknown> })._unresolvedUrlToModuleMap.delete(spec);
-            for (const mod of [...(moduleGraph.getModulesByFile(from) ?? []), moduleGraph.getModuleById(was ?? "")]) if (mod) moved.add(mod);
+            for (const mod of [moduleGraph.getModuleById(from), moduleGraph.getModuleById(was ?? "")]) if (mod) moved.add(mod);
           }
 
         if (moved.size) {
