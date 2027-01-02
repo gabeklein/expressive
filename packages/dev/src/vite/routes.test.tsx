@@ -1649,9 +1649,11 @@ describe("app", () => {
         export default edit(frame, index, lost);`,
       "(room)/(notes).tsx": `export default () => <>notes</>;`,
     }, "/room/nope");
-    const { edits, room } = globalThis as any;
 
     await shows(() => view.textContent, "frame:lost hall");
+
+    const { edits, room } = globalThis as any;
+
     room.name = "den";
     go("/room/notes");
     await shows(() => view.textContent, "frame:notes");
