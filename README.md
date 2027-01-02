@@ -109,9 +109,9 @@ What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconf
 
 ## Reviewing what an agent wrote
 
-Someone still has to read the change. Expressive keeps it in fewer files, and each rule in one place.
+Someone still has to read the change. In the runs so far, changes that reach the database came out smaller on Expressive, and a row's access rules are in one place.
 
-- **Fewer files to open.** An agent made the same three changes to [a Jira clone](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/RESULTS.md) on its original stack (React, Express, TypeORM) and on a port to Expressive. Leaving tests out, one took 5 or 6 files against 14 to 16, and one 3 or 4 against 8 or 9. The third was about even. The diffs themselves were about as long, except the first of these, a quarter shorter. These are two runs of each setup, and files were counted after the fact, so read it as a sign, not a proof. Every diff is there to read.
+- **Smaller diffs, in fewer files.** An agent made the same three changes to [a Jira clone](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/RESULTS.md) on its original stack (React, Express, TypeORM) and on a port to Expressive. Leaving tests out, a checklist took 5 or 6 files and 193 to 229 added lines, against 14 to 16 files and 380 to 392. A change history took 3 or 4 files against 8 or 9, and 104 to 149 lines against 197 to 207. Filters kept in the address, which touch no table, came out even. That is a handful of runs by one model, counted after the fact, and the original is from 2019, so read it as a sign, not a proof.
 - **One place for a rule.** Which rows a page may read or write is on the row's class, and a page can't widen it. A server function the app exports answers for itself.
 - **Checked while it runs.** The agent, or the reviewer, can [use the open page](#let-an-agent-use-the-running-app) by class and field name. Those runs didn't.
 
