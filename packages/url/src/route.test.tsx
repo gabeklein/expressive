@@ -1788,3 +1788,18 @@ it('will show a later route where an overridden children leaves out an earlier m
 
   expect(container.textContent).toBe('rest');
 });
+
+it('will tell a host boundary where it is, tracking navigation', async () => {
+  const LOCATION = Symbol.for('@expressive/router#location');
+  const seen: unknown[] = [];
+
+  location('/a');
+
+  const { root } = await mount(<Route to="a" />);
+  const stop = root.get((route) => void seen.push((route as any)[LOCATION]));
+
+  await visit('/b?page=2');
+  stop();
+
+  expect(seen).toEqual(['/a', '/b?page=2']);
+});

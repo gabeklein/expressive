@@ -310,9 +310,10 @@ class Context {
       return found;
     }
 
-    queue(this, true, true);
+    const wanted = queue(this, true, true);
+
     for (let ctx = this.parent; ctx; ctx = ctx.parent) queue(ctx, true);
-    this.traverse((ctx) => queue(ctx, false));
+    if (wanted) this.traverse((ctx) => queue(ctx, false));
 
     const owner = parent(I);
     const placed = explicit && !(owner && home(owner));

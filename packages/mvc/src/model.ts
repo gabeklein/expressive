@@ -654,6 +654,11 @@ function observed<T>(from: Model, key: unknown, value: T): T {
   return value instanceof Model ? touch(from, key, value) : value;
 }
 
+/** The instance behind a Model's tracking proxy - any other value as given. */
+function actual<T>(value: T): T {
+  return value instanceof Model ? value.is : value;
+}
+
 /** Register a user OnEvent callback, preserving `this` and `source`. */
 function callback<T extends Model>(
   self: T,
@@ -1357,4 +1362,4 @@ function parent(child: object, value?: Model | null) {
 }
 
 export type { Got, Handler, Keyed };
-export { adopt, defer, event, hold, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };
+export { actual, adopt, defer, event, hold, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };
