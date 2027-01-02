@@ -629,6 +629,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     return modules.filter((_, i) => altered[i]);
   };
   const isPrivate = (file: string) => !!privateOf(file) || inApi(file);
+
+  /** The text each server module in dev last loaded from. */
+  const loaded = new Map<string, string>();
   const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
   const SERVER_CODE = "`_` modules and api/ hold server code; the client gets none of it.";
   let scripts: Map<string, string> | undefined;
@@ -955,6 +958,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       }
 
       const file = id.split("?")[0];
+
+      if (vite && options?.ssr && isPrivate(file)) loaded.set(id, readFileSync(file, "utf8"));
+
       const route = !options?.ssr && apiRoute(file);
       const place = !options?.ssr && privateOf(file);
 
@@ -1217,6 +1223,20 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         }
       };
 
+      /** Imports a module with a gate as last saved - its old gate might let in what the new one refuses, before the watcher tells of the save. */
+      const importGate = async (file: string) => {
+        const id = normalizePath(realpathSync(file));
+        const text = readFileSync(file, "utf8");
+
+        if (loaded.has(id) && loaded.get(id) !== text) {
+          loaded.set(id, text);
+          stale(id);
+          await host.renew([id]);
+        }
+
+        return host.import(file);
+      };
+
       const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
         const scanned = new Exposure();
 
@@ -1227,7 +1247,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         const loading = ({ file, ...route }: ApiFile) => ({
           ...route,
           async load() {
-            const exports = await host.import(file);
+            const exports = await (route.kind === "gate" ? importGate : host.import)(file);
             verifyApi(route, exports);
             return exports;
           },
@@ -1318,7 +1338,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
           const key = normalizePath(file);
           const load = async () => {
-            const exports = await host.import(file);
+            const exports = await (gate ? importGate : host.import)(file);
             verifyGate(name, exports);
             return exports;
           };

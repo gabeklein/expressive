@@ -4105,6 +4105,43 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(restored).toHaveBeenCalled();
     });
 
+    it("will run a folder's gate as last saved, though the watcher hasn't told of it, in dev", async () => {
+      const open = "export default () => {};";
+      const shut = "export default () => new Response(null, { status: 403 });";
+      const root = realpathSync(project({
+        "app/index.tsx": "import { list } from '../api/admin/users'; export default () => <h1>{String(list)}</h1>;",
+        "app/(staff)/index.tsx": "import { save } from './_notes'; export default () => <h1>{String(save)}</h1>;",
+        "app/(staff)/_index.ts": open,
+        "app/(staff)/_notes.ts": "export async function save() {}",
+        "api/admin/index.ts": open,
+        "api/admin/users.ts": "export async function list() {}",
+      }));
+      const server = await serve(root);
+      await server.listen(0);
+      for (const page of ["index.tsx", "(staff)/index.tsx"]) await server.transformRequest(`/app/${page}`);
+
+      const statuses = () => Promise.all(["api/admin/users/list", "staff/notes/save"].map(async path => (await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).status));
+      const write = (gate: string) => ["api/admin/index.ts", "app/(staff)/_index.ts"].forEach(file => writeFileSync(join(root, file), gate));
+
+      expect(await statuses()).toEqual([204, 204]);
+
+      write(shut);
+      expect(await Promise.all([statuses(), statuses()])).toEqual([[403, 403], [403, 403]]);
+
+      write(open);
+      expect(await statuses()).toEqual([204, 204]);
+
+      const tell = (...files: string[]) => files.forEach(file => server.watcher.emit("change", join(root, file)));
+
+      write("export async function none() {}");
+      tell("api/admin/index.ts", "app/(staff)/_index.ts");
+      expect(await statuses()).toEqual([204, 204]);
+
+      write(shut);
+      tell("api/admin/users.ts", "app/(staff)/_notes.ts");
+      expect(await statuses()).toEqual([403, 403]);
+    });
+
     it("will refuse in a build a folder whose gate comes from elsewhere as no function, and fail one left out by export *", async () => {
       const files = (index: string) => ({
         "index.ts": `export default { target: "fetch" };`,
