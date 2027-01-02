@@ -549,3 +549,41 @@ it('will not insert a destroyed model', () => {
   expect(() => owner.items.set('a', dead)).toThrow();
   expect(owner.items.size).toBe(0);
 });
+
+it('will use the instance behind a tracking proxy, as key and value', async () => {
+  class Item extends Model {
+    owner = get(Owner);
+
+    get label() {
+      return this.owner.labels.get(this);
+    }
+
+    get labeled() {
+      return this.owner.labels.has(this);
+    }
+  }
+
+  class Owner extends Model {
+    item = new Item();
+    labels = map<Item, string>();
+    items = map<string, Item>();
+  }
+
+  const { item, items, labels } = Owner.new();
+  let proxy!: Item;
+
+  item.get(($) => void (proxy = $));
+  expect(proxy).not.toBe(item);
+  expect([item.label, item.labeled]).toEqual([undefined, false]);
+
+  labels.set(proxy, 'a');
+  await expect(item).toHaveUpdated('label', 'labeled');
+  expect([item.label, item.labeled]).toEqual(['a', true]);
+  expect([...labels.keys()]).toEqual([item]);
+
+  items.set('a', proxy);
+  expect(items.get('a')).toBe(item);
+
+  expect(labels.delete(proxy)).toBe(true);
+  expect(labels.size).toBe(0);
+});

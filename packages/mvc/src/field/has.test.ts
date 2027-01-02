@@ -707,3 +707,52 @@ it('will not insert a destroyed model', () => {
   expect(() => owner.items.add(dead)).toThrow();
   expect(owner.items.size).toBe(0);
 });
+
+describe('member given as a tracking proxy', () => {
+  class Row extends Model {
+    table = get(Table);
+
+    get selected() {
+      return this.table.selected.has(this);
+    }
+  }
+
+  class Table extends Model {
+    rows = has(Row);
+    selected = has(Row);
+  }
+
+  it('will find itself from a getter, and follow it', async () => {
+    const table = Table.new();
+    const [row, other] = [table.rows.add(), table.rows.add()];
+
+    expect(row.selected).toBe(false);
+    expect(other.selected).toBe(false);
+
+    table.selected.add(row);
+    await expect(row).toHaveUpdated('selected');
+    expect(row.selected).toBe(true);
+    await expect(other).not.toHaveUpdated();
+
+    table.selected.delete(row);
+    await expect(row).toHaveUpdated('selected');
+    expect(row.selected).toBe(false);
+  });
+
+  it('will hold and remove the instance', () => {
+    const { selected } = Table.new();
+    const row = Table.new().rows.add();
+    let proxy!: Row;
+
+    row.get(($) => void (proxy = $));
+    expect(proxy).not.toBe(row);
+
+    expect(selected.add(proxy)).toBe(row);
+    expect(selected.add(row)).toBe(row);
+    expect([...selected]).toEqual([row]);
+    expect(selected.has(row)).toBe(true);
+
+    expect(selected.delete(proxy)).toBe(true);
+    expect(selected.size).toBe(0);
+  });
+});

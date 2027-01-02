@@ -2,7 +2,7 @@ import { join } from '../context';
 import { def, fixed } from './def';
 import { element } from '../element';
 import { event, listener, touch } from '../observable';
-import { Model, parent } from '../model';
+import { actual, Model, parent } from '../model';
 import { exported, OMIT } from '../store';
 
 const LENGTH = Symbol('length');
@@ -389,7 +389,7 @@ class Pool<T, A extends unknown[] = unknown[], R = T> {
    */
   add(...args: A): R {
     const target = source(this);
-    const made = MAKE.get(target)!(...args) as T | null | undefined;
+    const made = actual(MAKE.get(target)!(...args)) as T | null | undefined;
 
     if (made == null) return made as R;
 
@@ -422,6 +422,8 @@ class Pool<T, A extends unknown[] = unknown[], R = T> {
 
   /** Whether `value` is a member - tracks that value only. */
   has(value: T): boolean {
+    value = actual(value);
+
     return touch(this, value, members<T>(this).has(value));
   }
 
@@ -431,6 +433,8 @@ class Pool<T, A extends unknown[] = unknown[], R = T> {
    * Destroys an owned member. Notifies that member and membership.
    */
   delete(value: T): boolean {
+    value = actual(value);
+
     const target = source(this);
     const values = MEMBERS.get(target) as Set<T>;
 
