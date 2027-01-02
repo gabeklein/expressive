@@ -3,7 +3,7 @@ import { Component, get } from '@expressive/mvc';
 import { Link } from './link';
 import { allRoutes, lexicalRoutes, Route, scopeBase, scopeResolves } from './route';
 import type { Router } from './router';
-import { patternSegment } from './url';
+import { fillParams, patternSegment } from './url';
 
 interface Entry {
   path: string;
@@ -189,12 +189,19 @@ class Row extends Component {
     return scope ? scopeResolves(scope, entry.path, path) : !!match(base, to);
   }
 
+  /** A `:param` here is of a section the nav is inside, so the current URL has its value. */
+  get path(): string {
+    const { path } = this.listing!.entry;
+
+    return path.includes('/:') ? fillParams(path, {}, this.router!.path) : path;
+  }
+
   render() {
     const { entry } = this.listing!;
-    const { active } = this;
+    const { active, path } = this;
     const Entry = this.Entry!;
 
-    return <Entry {...entry} active={active}>{this.props.children}</Entry>;
+    return <Entry {...entry} path={path} active={active}>{this.props.children}</Entry>;
   }
 }
 
