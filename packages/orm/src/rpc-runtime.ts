@@ -55,6 +55,8 @@ const ARRIVED = new WeakMap<object, Type[]>();
 const BESIDE = new WeakMap<object, Type[]>();
 const FAILED = new WeakMap<object, Map<string, unknown>>();
 const SETTLED = new WeakMap<object, Settled>();
+/** When a row was last deleted, by `clock` - by table, or by class where its server names none. */
+const DROPPED = new Map<unknown, Map<string, number>>();
 const MOST = 1000;
 
 let RAW: object | undefined;
@@ -504,7 +506,8 @@ async function fetched(type: Class, ids: Set<unknown>){
   const rows: Values[] = await ask(type, { op: "select", where: [[key(type)[0], "IN", [...ids]]] });
 
   for (const row of rows)
-    settle(type, read(type, row), asked);
+    if (!dropped(type, read(type, row), asked))
+      settle(type, row, asked);
 }
 
 /**
@@ -560,9 +563,19 @@ function settle(type: Class, row: Values, asked = ++clock){
   return entity;
 }
 
+/** What a class shares with every other standing in for the same table. */
+const table = (type: object) => served(type).schema!.at || type;
+
+/** Whether a row was deleted since it was asked for. */
+function dropped(type: Class, row: Values, asked: number){
+  return asked < (DROPPED.get(table(type))?.get(slot(type, row)) || 0);
+}
+
 function drop(type: Class, at: string){
   const { schema } = served(type);
+  const gone = DROPPED.get(table(type)) || new Map<string, number>();
 
+  DROPPED.set(table(type), gone.set(at, ++clock));
   written++;
 
   for (const [other, entities] of [...LOADED])
@@ -728,8 +741,14 @@ class Type extends Model {
   }
 
   static async load(this: Class, where?: Values, limit?: number, offset?: number){
-    const asked = ++clock;
-    const rows = await select(this, where, limit, offset);
+    let asked: number;
+    let rows: Values[];
+
+    do {
+      asked = ++clock;
+      rows = await select(this, where, limit, offset);
+    }
+    while (rows.some(row => dropped(this, row, asked)));
 
     return rows.map(row => settle(this, row, asked));
   }

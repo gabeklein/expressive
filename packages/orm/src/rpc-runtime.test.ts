@@ -53,6 +53,22 @@ function notes(){
   return { Author, ...stand(Note), authors: stand(Author).type };
 }
 
+/** Hold back the next answer until the function returned is called. */
+function late(send: ReturnType<typeof stand>["send"]){
+  const serve = send.getMockImplementation()!;
+  let release!: () => void;
+  const held = new Promise<void>(done => release = done);
+
+  send.mockImplementationOnce(async body => {
+    const reply = await serve(body);
+
+    await held;
+    return reply;
+  });
+
+  return release;
+}
+
 describe("remote", () => {
   it("will make a class of the name given", () => {
     const { type } = notes();
@@ -772,6 +788,57 @@ describe("entity", () => {
       expect(shown()).toEqual({ ...OPEN, status: "hooked", priority: "high", revision: 3 });
     });
 
+    it.each([
+      ["its class", (type: Any) => type.delete(1)],
+      ["its entity", (_: Any, task: Any) => task.delete()]
+    ])("will read again where a row was deleted through %s since", async (_, remove) => {
+      const { answer, task, type } = await held();
+      const read = type.load();
+
+      await turn();
+      remove(type, task);
+      await turn();
+      await answer(1, {});
+      expect(task.get(null)).toBe(true);
+
+      await answer(0, {}, true);
+      await answer(2, { id: 2 }, true);
+
+      expect((await read).map((row: Any) => row.id)).toEqual([2]);
+    });
+
+    it("will give the next row for one deleted since", async () => {
+      const { answer, type } = await held();
+      const read = type.one({ status: "open" });
+
+      await turn();
+      type.delete(1);
+      await turn();
+      await answer(1, {});
+      await answer(0, {}, true);
+      await answer(2, { id: 2 }, true);
+
+      expect((await read).id).toBe(2);
+    });
+
+    it("will take a row read after its delete, as where its key is used again", async () => {
+      const { answer, task, type } = await held();
+
+      task.delete();
+      await turn();
+      await answer(0, {});
+
+      const read = type.load();
+
+      await turn();
+      await answer(1, { status: "new" }, true);
+
+      const [again] = await read;
+
+      expect(again).not.toBe(task);
+      expect(again.status).toBe("new");
+    });
+
     it("will settle a value assigned on the page to the stored one", async () => {
       const { answer, shown, task } = await held();
 
@@ -1312,6 +1379,42 @@ describe("list", () => {
     expect(texts(list)).toEqual(["B"]);
     await other.delete();
     expect(texts(list)).toEqual([]);
+  });
+
+  it("will not load a row deleted through another class since", async () => {
+    const { claim, Status } = await claims(false);
+    const { type, send } = stand(Status);
+    const [status] = await claim.statuses;
+    const release = late(send);
+    const read = type.load();
+
+    await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ op: "select" })));
+    await status.delete();
+    release();
+
+    expect(texts(await read)).toEqual(["A"]);
+  });
+
+  it("will not load a related row deleted since", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+
+    const { type: writers, send } = stand(Writer);
+    const [post] = await type.load();
+
+    await writers.count();
+
+    const release = late(send);
+    const read = caught(() => post.writer);
+
+    await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ op: "select" })));
+    await Post.update(1, { writer: null });
+    await writers.delete(1);
+    release();
+    await read;
+
+    expect(() => post.writer).toThrow(`no ${name} with id 1, or not one its read rule allows.`);
   });
 
   it("will not name a relation when two classes reached share its name", async () => {
