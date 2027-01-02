@@ -6,5 +6,5 @@ it("will refuse to greet nobody", async () => {
   });
 
   expect(code).toBe(2);
-  expect(errors[0]).toBe("Missing <name>.");
+  expect(errors[0]).toContain("Missing <name>.");
 });

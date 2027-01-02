@@ -62,7 +62,7 @@ export default class Inspect extends Vertical {
             framed
             ask="The menu won't close on my phone."
             ran={[
-              ['pages', 'this computer, and your phone'],
+              ['GET /__inspect', 'this computer, and your phone'],
               ['get Menu.open', 'true'],
               ['act Menu.close()', 'open false']
             ]}

@@ -182,6 +182,9 @@ export class Debugging extends Component {
             <span aria-hidden="true">{next ? '↑' : '↺'}</span>
           </button>
         </div>
+        <small _note>
+          The cart is live. Conversations on this page are written examples.
+        </small>
       </div>
     );
   }
@@ -265,6 +268,12 @@ style(Debugging, ($) => ({
     borderRadius: $.radius
   },
   _turn: { minHeight: 188, fontSize: '0.9375rem', lineHeight: 1.5 },
+  _note: {
+    textAlign: 'center',
+    textWrap: 'balance',
+    fontSize: '0.8125rem',
+    color: $.soft
+  },
   _hint: { margin: 0, color: $.soft },
   _send: {
     row: 12,
