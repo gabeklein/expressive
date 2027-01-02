@@ -107,9 +107,9 @@ npx expressive dev build
 | `target` | `dist/server/index.js` is | Needs beside it |
 | --- | --- | --- |
 | `"node"`, the default | a program: `node dist/server/index.js` | `node_modules`, and `dist/client` for the files from `public/` |
-| `"fetch"` | a module whose default export has `fetch(request, env, ctx)` | nothing: dependencies are bundled, 109 kB for one small route |
+| `"fetch"` | a module whose default export has `fetch(request, env, ctx)` | nothing: dependencies are bundled |
 
-With the node target, `@expressive/dev` is needed at run time and brings Vite along: about 39 MB installed. Keep it in `dependencies`.
+With the node target, `@expressive/dev` is needed at run time and brings Vite along. Keep it in `dependencies`.
 
 The fetch target takes files from a binding named `ASSETS`. Without one, they are 404s.
 

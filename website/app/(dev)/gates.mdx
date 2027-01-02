@@ -109,6 +109,6 @@ For each gate, write one test that sends no credentials and expects a 401.
 - **Every `(name).ts` and `[name].ts` route is public** until a gate covers it.
 - Other files in `api/` are never served, whatever they export.
 - Everything in `public/` is public.
-- A `POST`, `PUT`, `PATCH` or `DELETE` that a browser marks as coming from another site is refused with a 403. Requests without that mark, such as those from `curl` or another server, are not. It is a guard against forged form posts, not a login.
+- A `POST`, `PUT`, `PATCH` or `DELETE` that a browser marks as coming from another site is refused with a 403. Requests without that mark, such as those from `curl` or another server, are not. A sibling subdomain counts as the same site, and a browser too old to send the mark is let through. It is a guard against forged form posts, not a login.
 - There is no CORS header, rate limit, security header or request log until you add one in [`handle`](/dev/deploying#every-request).
 - **The development server also serves your source files**, `/models/session.ts` for one, and a debugging endpoint. Keep it on localhost. The built server serves neither.

@@ -38,7 +38,7 @@ export default class Dev extends Vertical {
         <Feature
           shaded
           title="Save. It's still there."
-          about="Models keep their state and take the new methods. Connections stay open, timers aren't doubled, and a mistake in one file stops only the routes which use it. There is nothing to set up."
+          about="Models keep their state and take the new methods. Open streams stay, and a timer started in a Model's new() is not doubled. A mistake in one file stops only the routes which use it."
           to="/dev/hot-reload"
           more="What a save keeps">
           <Snippet of={edit} />
@@ -89,7 +89,7 @@ export default class Dev extends Vertical {
             {
               to: '/dev/deploying',
               label: 'Deploying',
-              about: 'Node, Bun, serverless, or a server of yours'
+              about: 'Node, Bun, or a host that calls fetch'
             },
             {
               to: '/orm',

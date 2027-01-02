@@ -51,6 +51,8 @@ A Model that starts over is destroyed first, so the cleanup its `new()` returned
 - Make it with `X.new()` at the top of a file. A plain variable, array or `Map` there starts over with its file, and so does `new X()`.
 - Start a timer or a listener in the Model's `new()`, and return its cleanup. Three edits later there is one timer, not four. A bare `setInterval` at the top of a file goes on after an edit, unless you clear it in `import.meta.hot?.dispose`.
 - Put limits and prices that fields read in the same file, or read the value itself: `max = limits.max`. A field that holds an object from another file starts its Model over when that file runs again.
+- Import the Model where you use it. One kept in another class's `#private` field, or in a closure, can't be replaced there: if it starts over, that code goes on with the destroyed one.
+- A Model is known by the variable it is made for and what it is given. Rename the variable, or change the arguments of `X.new()`, and it starts over.
 - A class with `#private` members starts over when its file runs again.
 
 An in-memory database keeps its rows too. They are copied to the new connection, which starts empty, and says why, where a row no longer fits.
