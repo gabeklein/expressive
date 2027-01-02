@@ -173,7 +173,7 @@ const BlogPost = () => {
 
 | Member            | Type                              | Meaning                                                                 |
 | ----------------- | --------------------------------- | ----------------------------------------------------------------------- |
-| `route.match`     | `Record<string,string> \| undefined` | Captured params from the current match (`undefined` when unmatched). Each `:name` is decoded (`a%20b` is `"a b"`), or as written when it doesn't decode; `*` stays as in the URL - split it on `/`, then `decodeURIComponent` each part. Stable identity across reads when captures are unchanged. |
+| `route.match`     | `Record<string,string> \| undefined` | Captured params from the current match (`undefined` when unmatched). A route with child routes has its own params while one of them matches. Each `:name` is decoded (`a%20b` is `"a b"`), or as written when it doesn't decode; `*` stays as in the URL - split it on `/`, then `decodeURIComponent` each part. Stable identity across reads when captures are unchanged. |
 | `route.matched`   | `boolean`                         | Whether this route is active. Read this in render (not `match`) so same-pattern navigations reconcile in place instead of remounting. |
 | `route.path`      | `string`                          | This route's own absolute path (base + segment).                        |
 | `route.query`     | `map.Insert<string,string>`       | Live query map from the active Router (global, not route-scoped - see below). |
@@ -243,7 +243,7 @@ router.query.set('page', '2');  // write - pushes a new history entry, like go
 router.query.delete('sort');    // delete - also navigates
 ```
 
-Writing, deleting, or clearing params pushes a new history entry through the same settlement path as `go` - one for all writes in a turn, none if the address ends as it was. No write replaces: for text being typed, call `router.go(url, true)` with the whole address, or Back steps through the letters. URL-driven changes (navigation, popstate) reconcile the same map, so consumers reading `query.get('foo')` re-render only when that param changes.
+Writing, deleting, or clearing params pushes a new history entry through the same settlement path as `go`; one that leaves the address as it is adds none. All writes in a turn are one entry. None replaces: for text being typed, call `router.go(url, true)` with the whole address, or Back steps through the letters. URL-driven changes (navigation, popstate) reconcile the same map, so consumers reading `query.get('foo')` re-render only when that param changes.
 
 Notes:
 - Keys and values are `string` - URL params carry no other type. Reading an absent key is `undefined`.
@@ -277,7 +277,7 @@ paths.
 | Getter   | Type                        | Meaning                                                            |
 | -------- | --------------------------- | ------------------------------------------------------------------ |
 | `href`   | `string`                    | Resolved absolute path for the `<a>`.                              |
-| `match`  | `boolean \| undefined`      | `true` exact match, `false` prefix match, `undefined` no match. Ignores a trailing slash. |
+| `match`  | `boolean \| undefined`      | `true` exact match, `false` prefix match, `undefined` no match. Ignores a trailing slash, and the target's query and hash - `to="?tab=b"` matches wherever its path shows, so compare `route.query` or `router.hash` in a subclass to tell such links apart. |
 | `active` | `boolean`                   | Whether the current path matches the target at all (`match !== undefined`). |
 
 Both `match`/`active` are **lazy**: a `Link` whose render reads neither stays inert across navigation (no re-render on route changes). Reading either subscribes that instance to navigation.
