@@ -22,7 +22,6 @@ const HOSTS = new WeakMap<Route, Route>();
 const FILED = new WeakSet<object>();
 const filed = (route: Route) => FILED.has(route.props as object);
 const FILES = new WeakMap<Route, { file: string; names: string[] }>();
-const PREFIX = new WeakMap<Route, Record<string, string>>();
 const REPORTED = new WeakMap<Route, Route["redirect"]>();
 const REDIRECTING = new WeakSet<object>();
 const BUILT = new WeakMap<Model, string | undefined>();
@@ -62,10 +61,7 @@ function enable() {
 
 /** Mark an element as a file route's. */
 function own<T>(node: T): T {
-  const props = propsOf(node) as { is?: (route: Route) => void };
-
-  FILED.add(props);
-  props.is ??= folder;
+  FILED.add(propsOf(node) as object);
   return node;
 }
 
@@ -82,30 +78,6 @@ export function files<T>(tree: T): T {
 
 /** A url a route resolved, with the default a bare path left out. */
 export const resolved = (route: Route, url: string, to: string) => relative(url) ? filled(route, to) : to;
-
-/** Give a route the params of its folder where its own path doesn't match - once mvc has put its computed `match` on the instance, which would replace this. */
-function folder(route: Route) {
-  const { get } = Object.getOwnPropertyDescriptor(route.is, "match")!;
-
-  Object.defineProperty(route.is, "match", { configurable: true, enumerable: true, get(this: Route) { return get!.call(this) || prefix(this); } });
-}
-
-/** Params of a folder's path, on the pages below it too. */
-function prefix(route: Route) {
-  if (!childrenOf(route.props.children).some(node => Route.is(typeOf(node)))) return;
-
-  const found = route.router.match(route.path, "*")?.params;
-
-  if (!found) return;
-
-  const { "*": _, ...params } = found;
-  const prev = PREFIX.get(route.is);
-
-  if (prev && Object.keys(prev).length === Object.keys(params).length && Object.keys(params).every(key => prev[key] === params[key])) return prev;
-
-  PREFIX.set(route.is, params);
-  return params;
-}
 
 /** The name `pages` has a route below by - none for an index or a 404 claim. */
 const listing = (node: unknown) => {
@@ -715,7 +687,6 @@ export function load(source: Source | undefined, file: string, used?: Set<string
           FILES.set(made, { file, names });
           CURRENT.set(self, made);
           self.pages = undefined;
-          folder(made);
           made.get(({ pages }) => {
             const { children } = self.props as { children?: Component.Node };
 

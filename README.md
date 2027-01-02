@@ -122,7 +122,7 @@ Agents don't look there unprompted. `npx skills add gabeklein/expressive` tells 
 It costs more today, as [measured](https://github.com/gabeklein/expressive-benchmarks):
 
 - **New apps cost 1.5 to 2.8 times as much** as the same model spent on a stack of its own choice, mostly plain Node. It built three small apps, twice each, from [one page](packages/web/skills/expressive-web/app.md), and every run passed its hidden checks. Reading each package's guide instead, 2.8 to 3.9 times. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
-- **Changes to a larger app cost 43% more** than on its original React stack. Five of six runs passed on each. Without the reading, the estimate is [about even](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost).
+- **Changes to a larger app cost 43% more** than on its original React stack. Five of six runs passed on each. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md)
 - **Not tried yet:** a model that already knows Expressive. Expressive's author wrote these prompts and checks, and every run is public, so anyone can try, or write harder ones. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
 
 ## In a React app

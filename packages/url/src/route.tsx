@@ -85,13 +85,14 @@ export class Route extends Component {
 
   /** Captured params from the current match, or `undefined` when unmatched.
    *
+   * A route with routes inside has its own params while one of those matches.
    * Each `:name` is decoded, or as written when it doesn't decode. `*` stays as in the URL.
    * Stable identity across reads when captures are unchanged. */
   get match(): Record<string, string> | undefined {
     // Key by the real instance - this getter runs under observer proxies too,
     // and per-proxy entries would break identity stability across contexts.
     const self = this.is;
-    const next = this.router.match(this.base, this.to)?.params;
+    const next = this.router.match(this.base, this.to)?.params || above(this);
     const has = PARAMS.has(self);
     const prev = PARAMS.get(self);
 
@@ -444,6 +445,21 @@ function send(route: Route, to: string) {
   return null;
 }
 
+/** Params of a layout's own path while the page shown is one below it. */
+function above(route: Route): Record<string, string> | undefined {
+  const { children } = route as unknown as { children: Component.Node };
+
+  if (route.none || !allRoutes(children) || !route.matched) return;
+
+  const found = route.router.match(route.path, '*');
+
+  if (!found) return;
+
+  const { '*': _, ...params } = found.params;
+
+  return params;
+}
+
 /**
  * Exempt from sibling arbitration and match collection: a content-less
  * static-string redirect, or a `none` fallback. A *function* guard is a real
@@ -643,10 +659,18 @@ function register(parent: Route, child: Route) {
 
   list.push(child);
   parent.inner = list.slice();
+  deepened(parent);
 
   child.set(null, () => {
     list!.splice(list!.indexOf(child), 1);
     if (!list!.length) CHILDREN.delete(parent);
     if (!parent.get(null)) parent.inner = list!.slice();
+    deepened(parent);
   });
+}
+
+/** Tell the routes above that one further down came or went, as `active` and `matches` look past their own. */
+function deepened({ parent }: Route) {
+  for (let at = parent; at; at = at.parent)
+    at.inner = at.inner.slice();
 }
