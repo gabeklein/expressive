@@ -13,6 +13,13 @@ const restoring = new WeakSet<Document | ShadowRoot>();
 /** Fields left as typed until a deferred render writes their props. */
 const awaiting = new WeakSet<Fiber>();
 const mounting = new WeakMap<Fiber, boolean>();
+const LATEST = Symbol.for('@expressive/url#latest');
+
+/** What url notes of the latest navigation - when it began, and a promise of it settled. */
+interface Navigation {
+  at: number;
+  done: Promise<void>;
+}
 
 function mountElement(fiber: Fiber, value: VNode, parent: globalThis.Node, before: globalThis.Node | null) {
   const tag = value.type as string;
@@ -194,7 +201,16 @@ function restoreTarget(event: Event) {
   const fiber = controlled.get(element);
 
   if (fiber && event.type == settles(fiber.props!, element))
-    queueMicrotask(() => afterFlush(() => restore(fiber)));
+    queueMicrotask(() => afterFlush(() => {
+      const navigated = latest();
+
+      if (!awaiting.has(fiber) && navigated && navigated.at >= event.timeStamp) {
+        awaiting.add(fiber);
+        void land(fiber, navigated);
+      }
+
+      restore(fiber);
+    }));
 }
 
 function settles(props: Record<string, any>, element: HTMLInputElement) {
@@ -203,9 +219,25 @@ function settles(props: Record<string, any>, element: HTMLInputElement) {
   return element.type == 'checkbox' || element.type == 'radio' || element.localName == 'select' ? 'change' : 'input';
 }
 
+function latest(): Navigation | undefined {
+  return (globalThis as any)[LATEST];
+}
+
+/** Put a field back once the navigation its event began, or the last to overtake that, settled - one may apply its work later, so no render is queued yet. */
+async function land(fiber: Fiber, next: Navigation) {
+  for (let current; current !== next; next = latest()!) {
+    current = next;
+    await next.done;
+  }
+
+  afterFlush(() => {
+    if (!queuedFor(fiber).some(Boolean) && awaiting.delete(fiber)) restore(fiber);
+  });
+}
+
 function restore(fiber: Fiber) {
   const element = fiber.start as any;
-  const queued = authorsOf(fiber).map(({ scope }) => scope?.queued);
+  const queued = queuedFor(fiber);
 
   const stale = CONTROLS.filter((key) => {
     const value = fiber.props![key];
@@ -220,13 +252,14 @@ function restore(fiber: Fiber) {
   else for (const key of stale) element[key] = fiber.props![key];
 }
 
-/** The components an element's props come from - the one which wrote it, the one which wrote that, and so on. */
-function authorsOf(fiber: Fiber) {
-  const authors: Fiber[] = [];
+/** How each component an element's props come from is queued to render - the one which wrote it, the one which wrote that, and so on. */
+function queuedFor(fiber: Fiber) {
+  const queued = [];
 
-  for (let each = fiber.appearance?.author; each; each = (each as Fiber).appearance?.author) authors.push(each as Fiber);
+  for (let each = fiber.appearance?.author as Fiber | undefined; each; each = each.appearance?.author as Fiber | undefined)
+    queued.push(each.scope?.queued);
 
-  return authors;
+  return queued;
 }
 
 function settable(element: Element, key: string) {

@@ -295,6 +295,105 @@ describe('BrowserRouter navigation settlement', () => {
     expect(window.location.search).toBe('?x=1');
   });
 
+  it('will leave a field as typed while its page is held, where the same address is asked for again', async () => {
+    location('/page?q=ab');
+
+    const loading = gate();
+
+    const Page = () => {
+      const route = Route.get();
+      const q = route.query.get('q');
+
+      if (q !== 'ab' && !loading.ready) throw loading;
+      return <input value={q} onInput={(event) => route.go('?q=' + event.currentTarget.value, true)} />;
+    };
+
+    const { container } = await renderAct(<BrowserRouter><Route to="page" as={Page} /></BrowserRouter>);
+    const input = container.querySelector('input')!;
+
+    for (const value of ['xab', 'xab', 'xyab']) {
+      await act(async () => {
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(() => vi.runAllTimersAsync());
+      expect(input.value).toBe(value);
+    }
+
+    await release(loading);
+    expect(input.value).toBe('xyab');
+  });
+
+  describe('with work applied later', () => {
+    /** As `document.startViewTransition` does, running each callback once told to. */
+    const staged: (() => void)[] = [];
+
+    class Later extends BrowserRouter {
+      protected async navigate(work: () => void) {
+        await new Promise<void>((resolve) => staged.push(resolve));
+        return super.navigate(work);
+      }
+    }
+
+    async function field() {
+      location('/page?q=ab');
+      staged.length = 0;
+
+      const Page = () => {
+        const route = Route.get();
+        const type = (event: { currentTarget: HTMLInputElement }) => route.go('?q=' + event.currentTarget.value, true);
+
+        return <input value={route.query.get('q')} onInput={type} />;
+      };
+
+      const { container } = await renderAct(<Later><Route to="page" as={Page} /></Later>);
+      const input = container.querySelector('input')!;
+
+      const type = (value: string) => act(async () => {
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+      return { input, type, apply: (index: number) => act(async () => staged[index]()) };
+    }
+
+    it('will leave a field bound to the query as typed', async () => {
+      const { apply, input, type } = await field();
+
+      await type('xab');
+      expect(input.value).toBe('xab');
+
+      await apply(0);
+      expect(input.value).toBe('xab');
+      expect(window.location.search).toBe('?q=xab');
+    });
+
+    it('will leave it so where a navigation is overtaken, or never applied', async () => {
+      const { apply, input, type } = await field();
+
+      await type('xab');
+      await type('xyab');
+      await type('xyzab');
+      await apply(1);
+      expect(input.value).toBe('xyzab');
+
+      await apply(2);
+      expect(input.value).toBe('xyzab');
+      expect(window.location.search).toBe('?q=xyzab');
+    });
+
+    it('will put it back where its navigation never lands and another leaves the query as it was', async () => {
+      const { apply, input, type } = await field();
+
+      await type('xab');
+      await step(() => window.history.pushState(null, '', '/page?q=ab#top'));
+      expect(input.value).toBe('xab');
+
+      await apply(1);
+      expect(input.value).toBe('ab');
+    });
+  });
+
   it('will report navigation for a provided router', async () => {
     location('/');
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Component, Model, pending, set } from '@expressive/mvc';
 
@@ -665,6 +665,90 @@ describe('element', () => {
       await type('!');
 
       expect(input.value).toBe('xab');
+    });
+  });
+
+  describe('with a navigation yet to apply its work', () => {
+    const LATEST = Symbol.for('@expressive/url#latest');
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+    afterEach(() => void delete (globalThis as any)[LATEST]);
+
+    function setup() {
+      let begin: () => { at: number; done: Promise<void> };
+
+      class Filter extends Component {
+        text = 'ab';
+
+        render() {
+          return <input value={this.text} onInput={() => void Object.assign(globalThis, { [LATEST]: begin() })} />;
+        }
+      }
+
+      const filter = Filter.new();
+      const input = place(filter, attached()).querySelector('input')!;
+
+      const navigate = (at?: number) => {
+        const done = mockPromise<void>();
+        begin = () => ({ at: at ?? performance.now(), done });
+        return done;
+      };
+
+      const type = async (letter: string) => {
+        input.value += letter;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await turn();
+      };
+
+      return { filter, input, navigate, type };
+    }
+
+    it('will leave the field as typed until it lands', async () => {
+      const { filter, input, navigate, type } = setup();
+      const done = navigate();
+
+      await type('c');
+      expect(input.value).toBe('abc');
+
+      filter.text = 'abc';
+      done.resolve();
+      await turn();
+      expect(input.value).toBe('abc');
+    });
+
+    it('will put the field back where it settles with another value', async () => {
+      const { input, navigate, type } = setup();
+      const done = navigate();
+
+      await type('c');
+      done.resolve();
+      await turn();
+      expect(input.value).toBe('ab');
+    });
+
+    it('will wait on one which overtook it', async () => {
+      const { input, navigate, type } = setup();
+      const first = navigate();
+
+      await type('c');
+      const second = navigate();
+      await type('d');
+      first.resolve();
+      await turn();
+      expect(input.value).toBe('abcd');
+
+      second.resolve();
+      await turn();
+      expect(input.value).toBe('ab');
+    });
+
+    it('will not wait on one begun before the event', async () => {
+      const { input, navigate, type } = setup();
+
+      navigate(performance.now());
+      await turn();
+      await type('c');
+      expect(input.value).toBe('ab');
     });
   });
 

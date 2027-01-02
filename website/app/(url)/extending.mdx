@@ -97,7 +97,10 @@ class Animated extends BrowserRouter {
   protected async navigate(work: () => void) {
     if (!document.startViewTransition) return super.navigate(work);
 
-    await document.startViewTransition(() => super.navigate(work)).updateCallbackDone;
+    const view = document.startViewTransition(() => super.navigate(work));
+
+    view.ready.catch(() => {}); // rejects where the next navigation overtakes this one
+    await view.updateCallbackDone;
   }
 }
 ```
