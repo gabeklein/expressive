@@ -61,7 +61,7 @@ export async function compile(root: string, files: string[]): Promise<Compiler> 
 }
 
 /** The program's own options over the project's - declarations it includes come along, as one may extend a module's types. */
-const options = (given: object = DEFAULTS) => ({ ...given, allowJs: true, noEmit: true, skipLibCheck: true, strictNullChecks: true, composite: false, incremental: false });
+const options = (given: object = DEFAULTS) => ({ ...given, allowJs: true, noEmit: true, skipLibCheck: true, strictNullChecks: true, strictFunctionTypes: true, composite: false, incremental: false });
 
 const roots = (files: string[], included: readonly string[] = []) => [...files, ...included.filter(file => file.endsWith(".d.ts"))];
 

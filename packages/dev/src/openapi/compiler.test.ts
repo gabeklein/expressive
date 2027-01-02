@@ -30,3 +30,10 @@ it.each(["typescript", "typescript-7"])("will read under a tsconfig it extends, 
   expect(document).toMatchObject({ components: { schemas: { Env: { properties: { region: { type: "string" } } } } } });
   expect(JSON.stringify(document)).toContain(`"null"`);
 });
+
+it.each(["typescript", "typescript-7"])("will read what a Model made by new() holds under any tsconfig, with %s", { timeout: 30_000 }, async compiler => {
+  const files = { "api/(notes).ts": `import { Model } from "@expressive/mvc"; class Notes extends Model { list = ["Water"]; } const notes = Notes.new(); export const GET = () => notes.list;` };
+  const { open } = await described(files, compiler, { strict: false });
+
+  expect(open).toEqual([]);
+});
