@@ -38,7 +38,7 @@ There is no copy of either in the component, so a shared link, a reload and Back
 | `query.delete("sort")` | Navigates without it |
 | `query.clear()` | Navigates without any |
 
-- Each write is a step in the history. To change several at once in one step, go to an address: `go("?sort=top&page=1")`. For one which changes with every key, such as a search box, pass `true` after it, so that Back doesn't return one letter at a time.
+- Each write is a step in the history, unless it leaves the address as it was. To change several at once in one step, go to an address: `go("?sort=top&page=1")`. For one which changes with every key, such as a search box, pass `true` after it, so that Back doesn't return one letter at a time.
 - Every route has the same `query`. It belongs to the address and not to a route.
 - Values are text. A repeated key keeps its last value.
 
@@ -70,7 +70,7 @@ go({ id: "43" }); // the same page for another project
 | `go(-1)` | Back |
 | `go(undefined)` | Nowhere |
 
-A second argument, `true`, replaces the current step in the history instead of adding one.
+A second argument, `true`, replaces the current step in the history instead of adding one. Going to the address already showing adds none either way.
 
 The last row is for a target which may be missing. A save can return where to go next, or nothing:
 

@@ -165,6 +165,19 @@ class NavLink extends Link {
 }
 ```
 
-`active` includes pages below; `match === true` is this page exactly.
+`active` includes pages below; `match === true` is this page exactly. Both go by the path alone, so `?tab=files` and `#top` are active wherever their path shows. Where the tab is in the query, compare that:
+
+```tsx
+function Tab({ name }: { name: string }) {
+  const { query } = Route.get();
+  const here = (query.get("tab") ?? "tasks") === name;
+
+  return (
+    <Link to={`?tab=${name}`} className={here ? "here" : undefined}>
+      {name}
+    </Link>
+  );
+}
+```
 
 <Playground of="router/nav" />
