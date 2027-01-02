@@ -359,6 +359,7 @@ class SafeView extends Component {
 - Rejected `catch()` propagates to the parent boundary.
 - Sync `catch()` retries immediately.
 - A repeated throw after recovery propagates out.
+- New props, a change to a field `render()` read, or a Route's navigation retries without waiting for `catch()` to settle.
 - `<SafeView catch={(error, view) => …} />` handles errors for that placement in place of the member. Both receive `(error, instance)`.
 
 ## Subcomponents

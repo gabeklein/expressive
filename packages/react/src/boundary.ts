@@ -1,6 +1,7 @@
 import { Component } from '@expressive/mvc';
 import React from 'react';
 import { Context } from './context';
+import { commit, derive, handle, isRedirect, type Hold, type State } from './hold';
 
 interface Entry {
   committed?: boolean;
@@ -50,7 +51,6 @@ export function dedupe(on: Component, context: Context) {
   return entry;
 };
 
-const REDIRECT = Symbol.for('@expressive/router#redirect');
 const HOLD = Symbol.for('@expressive/router#hold-redirect');
 
 type Branded = { [key: symbol]: unknown };
@@ -59,7 +59,8 @@ export class ErrorBoundary extends React.Component<{
   self: Component;
   children: React.ReactNode;
 }> {
-  state = {} as { error?: Error };
+  state: State = {};
+  hold?: Hold;
   recovering = false;
   mounted = false;
   holding = new Map<Error, Promise<void>>();
@@ -68,8 +69,10 @@ export class ErrorBoundary extends React.Component<{
     super(props);
   }
 
+  static getDerivedStateFromProps = derive;
+
   static getDerivedStateFromError(error: Error) {
-    return { error };
+    return { error, fresh: true };
   }
 
   componentDidCatch(error: Error) {
@@ -77,18 +80,10 @@ export class ErrorBoundary extends React.Component<{
   }
 
   handle(error: Error) {
-    const { self } = this.props;
-    const { fallback } = self;
-    const reset = (error?: Error) => {
+    return handle(this, error, (next) => {
       this.recovering = true;
-      this.setState({ error });
-    };
-
-    const recovered = Promise.resolve((self.props.catch || self.catch)!.call(self, error, self.is))
-      .then(() => reset(), reset);
-
-    recovered.finally(() => self.set({ fallback }, true));
-    return recovered;
+      this.setState(next);
+    });
   }
 
   componentDidMount() {
@@ -97,6 +92,7 @@ export class ErrorBoundary extends React.Component<{
 
   componentDidUpdate() {
     this.recovering = false;
+    commit(this);
   }
 
   componentWillUnmount() {
@@ -124,7 +120,7 @@ export class ErrorBoundary extends React.Component<{
   }
 
   holds(error: Error) {
-    return this.mounted && (error as Error & Branded)[REDIRECT] && (this.props.self as Component & Branded)[HOLD] &&
+    return this.mounted && isRedirect(error) && (this.props.self as Component & Branded)[HOLD] &&
       (this as any)._reactInternals.mode & Number(!!React.startTransition);
   }
 };

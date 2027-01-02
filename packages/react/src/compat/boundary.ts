@@ -3,16 +3,22 @@ import { Component } from '@expressive/mvc';
 import { ComponentChildren } from 'preact';
 import { Component as PreactComponent } from 'preact/compat';
 
+import { commit, derive, handle, type Hold, type State } from '../hold';
+
 export class ErrorBoundary extends PreactComponent<{
   self: Component;
   children: ComponentChildren;
 }> {
-  state = {} as { error?: Error };
+  state: State = {};
+  hold?: Hold;
+  caught?: Error;
   recovering = false;
 
   constructor(props: ErrorBoundary['props']) {
     super(props);
   }
+
+  static getDerivedStateFromProps = derive;
 
   // Note: error state is assigned here rather than via a static
   // getDerivedStateFromError. Preact's catch-error walk would otherwise
@@ -28,31 +34,30 @@ export class ErrorBoundary extends PreactComponent<{
     // componentDidCatch continue up the boundary chain in preact.)
     if (this.recovering) throw error;
 
-    this.setState({ error });
+    this.caught = error;
+    this.setState({ error, fresh: true });
 
-    const { self } = this.props;
-    const { fallback } = self;
     // Reset on a macrotask: preact schedules re-renders on microtasks, so a
     // catch which resolves while render still throws would otherwise starve
     // the event loop (React schedules work through its scheduler instead).
-    const reset = (error?: Error) =>
-      setTimeout(() => {
-        this.recovering = true;
-        this.setState({ error });
-      });
-
-    Promise.resolve((self.props.catch || self.catch)!.call(self, error, self.is))
-      .then(() => reset(), reset)
-      .finally(() => self.set({ fallback }, true));
+    handle(this, error, (next) => void setTimeout(() => {
+      this.recovering = true;
+      this.setState(next);
+    }));
   }
 
   componentDidUpdate() {
     this.recovering = false;
+    // Preact runs this for the pass that threw too, before the error is in `state`.
+    if (!this.caught) commit(this);
   }
 
   render() {
-    if (!this.state.error) return this.props.children;
-    if (this.recovering) throw this.state.error;
+    const { error } = this.state;
+
+    if (error === this.caught) this.caught = undefined;
+    if (!error) return this.props.children;
+    if (this.recovering) throw error;
     return this.props.self.fallback;
   }
 };

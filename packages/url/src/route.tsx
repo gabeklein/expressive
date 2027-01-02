@@ -2,7 +2,7 @@ import { Component, Model, set, unbind } from '@expressive/mvc';
 import { childrenOf, Fragment, isElement, propsOf, typeOf } from '@expressive/jsx/jsx-runtime';
 import type { JSX } from '@expressive/jsx/jsx-runtime';
 
-import { HOLD, isRedirect } from './redirect';
+import { HOLD, LOCATION, isRedirect } from './redirect';
 import { Router, uncommitted } from './router';
 import { fillParams, fullPattern, matchPattern, paramNames, patternSegment } from './url';
 
@@ -282,6 +282,7 @@ let release: (() => boolean) | undefined;
 Route.on({
   setup(self) {
     Object.defineProperty(self, HOLD, { get: () => uncommitted(self.router) });
+    Object.defineProperty(self, LOCATION, { get(this: Route) { return this.router.url; } });
     Object.defineProperty(self, 'render', {
       configurable: true,
       writable: true,
@@ -341,7 +342,7 @@ function frame(this: Route): Component.Node {
 
   let slot = SLOT.get(self);
 
-  if (!slot || slot.get(null)) SLOT.set(self, slot = new Slot());
+  if (!slot) SLOT.set(self, slot = Slot.new());
 
   return <Component for={slot}>{out}</Component>;
 }

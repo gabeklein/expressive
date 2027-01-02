@@ -1,0 +1,248 @@
+import { Component } from '@expressive/mvc';
+import { Redirect, Route, Router } from '@expressive/url';
+import { act, render } from '@testing-library/react';
+import { Suspense, type ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { mockError, mockPromise } from '../test.setup';
+import '.';
+
+const never = () => new Promise<void>(() => {});
+const settle = () => act(async () => void await new Promise((done) => setTimeout(done, 10)));
+
+const Bad = ({ why = 'boom' }) => {
+  throw new Error(why);
+};
+
+describe('held catch', () => {
+  mockError();
+
+  function setup(initial: ReactNode, onCatch: () => Promise<void> | void = never) {
+    const caught = vi.fn();
+
+    class Holds extends Component {
+      fallback: ReactNode = 'loading';
+
+      catch(error: Error) {
+        caught(error.message);
+        this.fallback = `failed: ${error.message}`;
+        return onCatch();
+      }
+    }
+
+    const view = render(<Holds>{initial}</Holds>);
+
+    return {
+      caught,
+      Holds,
+      view,
+      text: () => view.container.textContent,
+      async show(children: ReactNode, props?: {}) {
+        view.rerender(<Holds {...props}>{children}</Holds>);
+        await settle();
+      }
+    };
+  }
+
+  it('will show new children', async () => {
+    const { show, text } = setup(<Bad />);
+    await settle();
+    expect(text()).toBe('failed: boom');
+
+    await show('good');
+    expect(text()).toBe('good');
+  });
+
+  it('will show a default fallback while new children load', async () => {
+    const loads = mockPromise();
+    let loaded = false;
+    const Loads = () => {
+      if (!loaded) throw loads;
+      return 'loaded';
+    };
+
+    const { show, text } = setup(<Bad />);
+    await settle();
+    await show(<Loads />);
+    expect(text()).toBe('loading');
+
+    loaded = true;
+    await act(async () => loads.resolve());
+    await settle();
+    expect(text()).toBe('loaded');
+  });
+
+  it('will render again when a field its render read changes', async () => {
+    let panel!: Panel;
+
+    class Panel extends Component {
+      id = 'bad';
+
+      catch() {
+        this.fallback = 'failed';
+        return never();
+      }
+
+      render() {
+        return this.id == 'bad' ? <Bad /> : this.id;
+      }
+    }
+
+    const { container } = render(<Panel is={(x) => void (panel = x)} />);
+    await settle();
+    expect(container.textContent).toBe('failed');
+
+    await act(async () => void (panel.id = 'good'));
+    await settle();
+    expect(container.textContent).toBe('good');
+  });
+
+  it('will not call catch again for the same error', async () => {
+    const { caught, show, text } = setup(<Bad />);
+    await settle();
+
+    await show(<Bad />);
+    await show(<Bad />, { fallback: <i>waiting</i> });
+
+    expect(text()).toBe('failed: boom');
+    expect(caught).toHaveBeenCalledTimes(1);
+
+    await show('good');
+    expect(text()).toBe('good');
+  });
+
+  it('will not loop where catch updates what renders it', async () => {
+    const caught = vi.fn();
+
+    class Parent extends Component {
+      count = 0;
+
+      render() {
+        return (
+          <Component catch={() => {
+            caught();
+            this.count++;
+            return never();
+          }} fallback="failed">
+            {this.count}<Bad />
+          </Component>
+        );
+      }
+    }
+
+    const { container } = render(<Parent />);
+    await settle();
+
+    expect(container.textContent).toBe('failed');
+    expect(caught).toHaveBeenCalledTimes(1);
+  });
+
+  it('will call catch for a different error', async () => {
+    const { caught, show, text } = setup(<Bad />);
+    await settle();
+    await show(<Bad why="worse" />);
+
+    expect(text()).toBe('failed: worse');
+    expect(caught.mock.calls).toEqual([['boom'], ['worse']]);
+
+    await show('good');
+    expect(text()).toBe('good');
+  });
+
+  it.each(['resolves', 'rejects'])('will ignore a replaced catch which %s', async (how) => {
+    const first = mockPromise();
+    const { show, text } = setup(<Bad />, vi.fn(never).mockReturnValueOnce(first));
+    await settle();
+    await show(<Bad why="worse" />);
+
+    await act(async () => how == 'resolves' ? first.resolve() : first.reject(new Error('late')));
+    await settle();
+
+    expect(text()).toBe('failed: worse');
+  });
+
+  it('will recover once a catch kept for the same error resolves', async () => {
+    const gate = mockPromise();
+    let fixed = false;
+    const Child = () => fixed ? 'good' : <Bad />;
+    const { show, text } = setup(<Child />, () => gate);
+    await settle();
+    await show(<Child />);
+
+    fixed = true;
+    await act(async () => gate.resolve());
+    await settle();
+
+    expect(text()).toBe('good');
+  });
+
+  describe('in a route', () => {
+    async function mount() {
+      const caught = vi.fn();
+      const router = Router.new();
+
+      class Section extends Route {
+        catch(error: Error) {
+          if (error instanceof Redirect) return super.catch(error);
+          caught(router.path);
+          this.fallback = `failed: ${router.path}`;
+          return never();
+        }
+      }
+
+      const Leaves = () => {
+        throw new Redirect('/other');
+      };
+
+      router.path = '/x/bad';
+
+      const { container } = render(
+        <Suspense>
+          <Component for={router}>
+            <Route>
+              <Section to="x">
+                <Route to="bad" as={Bad} />
+                <Route to="worse" as={Bad} />
+                <Route to="leaves" as={Leaves} />
+                <Route to="ok" as={() => 'ok'} />
+              </Section>
+              <Route to="other" as={() => 'other'} />
+            </Route>
+          </Component>
+        </Suspense>
+      );
+
+      await settle();
+      expect(container.textContent).toBe('failed: /x/bad');
+
+      return {
+        caught,
+        async go(path: string) {
+          await act(async () => router.go(path));
+          await settle();
+          return container.textContent;
+        }
+      };
+    }
+
+    it.each([
+      ['a sibling page', '/x/ok', 'ok'],
+      ['a page outside', '/other', 'other'],
+      ['where a sibling redirects', '/x/leaves', 'other']
+    ])('will show %s', async (_, path, text) => {
+      const { go } = await mount();
+      expect(await go(path)).toBe(text);
+      expect(await go('/x/ok')).toBe('ok');
+      expect(await go('/other')).toBe('other');
+      expect(await go('/x/bad')).toBe('failed: /x/bad');
+    });
+
+    it('will call catch for the same error at another page', async () => {
+      const { caught, go } = await mount();
+
+      expect(await go('/x/worse')).toBe('failed: /x/worse');
+      expect(caught.mock.calls).toEqual([['/x/bad'], ['/x/worse']]);
+      expect(await go('/x/ok')).toBe('ok');
+    });
+  });
+});
