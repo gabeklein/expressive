@@ -55,9 +55,9 @@ DATABASE_URL=postgres://localhost/app
 ```
 
 ```bash
-npx expressive env            # write env.d.ts, which types env.DATABASE_URL
+npx expressive env            # write env.d.ts, for types
 npx expressive env list       # DATABASE_URL  24 chars  .env:1
-npx expressive env check      # fail if a key in .env.example is not set
+npx expressive env check      # fail if .env.example lists more
 ```
 
 `list` gives lengths and never values. To set a secret without showing it, pipe it in: `openssl rand -hex 32 | npx expressive env write SESSION_KEY`.
@@ -65,7 +65,7 @@ npx expressive env check      # fail if a key in .env.example is not set
 ## Check the database
 
 ```bash
-npx expressive sql check src/db.ts   # list changes, and make none
+npx expressive sql check src/db.ts   # only list changes
 npx expressive sql sync src/db.ts    # make them
 ```
 

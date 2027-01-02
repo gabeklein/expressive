@@ -21,7 +21,8 @@ export const GET = () => ({ hello: "world" });
 
 ```bash
 npx expressive dev --port 3000
-curl localhost:3000/api/hello   # {"hello":"world"}
+curl localhost:3000/api/hello
+# {"hello":"world"}
 ```
 
 The first start asks whether to add a note to `AGENTS.md`, which tells coding agents where the guides for these packages are. Either answer is kept.
@@ -65,7 +66,13 @@ export class Show extends Model {
 
     if (!until) throw new NotFound(`No hold for ${name}.`);
 
-    return { name, price: this.price, seconds: Math.ceil((until - Date.now()) / 1000) };
+    const left = until - Date.now();
+
+    return {
+      name,
+      price: this.price,
+      seconds: Math.ceil(left / 1000)
+    };
   }
 
   expire() {
@@ -81,7 +88,10 @@ export const show = Show.new();
 // api/(show).ts
 import { show } from "../models/show";
 
-export const GET = () => ({ free: show.free, held: [...show.holds.keys()] });
+export const GET = () => ({
+  free: show.free,
+  held: [...show.holds.keys()]
+});
 ```
 
 ```ts
@@ -100,9 +110,14 @@ export function POST(this: { name: string }) {
 Hold a seat, and the next request knows:
 
 ```bash
-curl -X POST localhost:3000/api/hold/ada   # {"name":"ada","price":20,"seconds":60}
-curl localhost:3000/api/show               # {"free":2,"held":["ada"]}
-curl localhost:3000/api/hold/zed           # 404 {"message":"No hold for zed."}
+curl -X POST localhost:3000/api/hold/ada
+# {"name":"ada","price":20,"seconds":60}
+
+curl localhost:3000/api/show
+# {"free":2,"held":["ada"]}
+
+curl localhost:3000/api/hold/zed
+# 404 {"message":"No hold for zed."}
 ```
 
 Use `map()` rather than a plain `Map` here. `free` is a getter, which is kept until something it read changes, and changes to a plain `Map` go unseen.
@@ -112,11 +127,12 @@ Use `map()` rather than a plain `Map` here. `free` is a getter, which is kept un
 Leave the server up, and double the price in `quote()`:
 
 ```ts
-return { name, price: this.price * 2, seconds: Math.ceil((until - Date.now()) / 1000) };
+price: this.price * 2,
 ```
 
 ```bash
-curl localhost:3000/api/hold/ada           # {"name":"ada","price":40,"seconds":52}
+curl localhost:3000/api/hold/ada
+# {"name":"ada","price":40,"seconds":52}
 ```
 
 The seat is still held, and its minute still running, at the new price. [Hot reload](/dev/hot-reload) says what else a save keeps.
@@ -125,7 +141,8 @@ The seat is still held, and its minute still running, at the new price. [Hot rel
 
 ```bash
 npx expressive dev build
-node dist/server/index.js   # port 3000, unless PORT or index.ts sets another
+# port 3000, unless PORT or index.ts sets another
+node dist/server/index.js
 ```
 
 ## Types
@@ -143,7 +160,13 @@ node dist/server/index.js   # port 3000, unless PORT or index.ts sets another
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["api", "models", "index.ts", "index.dev.ts", "server.ts"]
+  "include": [
+    "api",
+    "models",
+    "index.ts",
+    "index.dev.ts",
+    "server.ts"
+  ]
 }
 ```
 

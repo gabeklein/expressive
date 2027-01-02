@@ -15,8 +15,14 @@ export class Shop extends Model {
   quiet = flag({ short: "q", help: "say less" });
 
   orders = cmd({ from: Orders });
-  import = cmd({ lazy: () => import("./import.ts"), help: "Load products from a file." });
-  version = cmd({ help: "Print the version.", run: () => console.log("1.0.0") });
+  import = cmd({
+    lazy: () => import("./import.ts"),
+    help: "Load products from a file."
+  });
+  version = cmd({
+    help: "Print the version.",
+    run: () => console.log("1.0.0")
+  });
 }
 
 export default main(import.meta, Shop);
@@ -64,8 +70,14 @@ A `lazy` command's file is read when that command runs, or its own help is asked
 
 ```ts
 class Shop extends Model {
-  import = cmd({ lazy: () => import("./import.ts"), help: "Load products." });
-  report = cmd({ lazy: () => import("./report.ts"), help: "Write the report." });
+  import = cmd({
+    lazy: () => import("./import.ts"),
+    help: "Load products."
+  });
+  report = cmd({
+    lazy: () => import("./report.ts"),
+    help: "Write the report."
+  });
 }
 ```
 

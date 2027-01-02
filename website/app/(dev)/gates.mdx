@@ -17,7 +17,10 @@ export default () => {
 ```ts
 // models/session.ts
 import { Model } from "@expressive/mvc";
-import { Current, Unauthorized } from "@expressive/dev/server";
+import {
+  Current,
+  Unauthorized
+} from "@expressive/dev/server";
 import { accountOf } from "../lib/accounts";
 
 export class Session extends Model {
@@ -26,7 +29,9 @@ export class Session extends Model {
 
   protected async new() {
     const { headers } = Current.get().request;
-    const key = headers.get("authorization")?.replace(/^Bearer /, "");
+    const key = headers
+      .get("authorization")
+      ?.replace(/^Bearer /, "");
     const account = key ? await accountOf(key) : undefined;
 
     if (!account) throw new Unauthorized("Send a valid key.");
@@ -58,7 +63,8 @@ import { Forbidden } from "@expressive/dev/server";
 import { Session } from "../../../models/session";
 
 export default () => {
-  if (!Session.get().admin) throw new Forbidden("Admins only.");
+  if (!Session.get().admin)
+    throw new Forbidden("Admins only.");
 };
 ```
 
@@ -97,7 +103,8 @@ Write `if (!(await allowed())) throw new Forbidden();`. Returning the answer doe
 **A missing secret can match.** This lets in anyone sending `Bearer undefined` when the variable is unset:
 
 ```ts
-if (header != `Bearer ${process.env.API_KEY}`) throw new Unauthorized();
+if (header != `Bearer ${process.env.API_KEY}`)
+  throw new Unauthorized();
 ```
 
 Check that the key exists first, as `Session` does above.

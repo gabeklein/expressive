@@ -25,7 +25,9 @@ export function GET() {
   return new ReadableStream({
     start(to) {
       const stop = show.get(({ free }) => {
-        to.enqueue(text.encode(`data: ${JSON.stringify({ free })}\n\n`));
+        const data = JSON.stringify({ free });
+
+        to.enqueue(text.encode(`data: ${data}\n\n`));
       });
 
       request.signal.addEventListener("abort", stop);
@@ -73,7 +75,10 @@ let server: ViteDevServer;
 let origin: string;
 
 beforeAll(async () => {
-  server = await createServer({ configFile: false, plugins: [expressive()] });
+  server = await createServer({
+    configFile: false,
+    plugins: [expressive()]
+  });
   await server.listen(4466);
   origin = server.resolvedUrls!.local[0];
 });
@@ -81,7 +86,9 @@ beforeAll(async () => {
 afterAll(() => server.close());
 
 it("answers 404 for a hold nobody has", async () => {
-  expect((await fetch(origin + "api/hold/nobody")).status).toBe(404);
+  const reply = await fetch(origin + "api/hold/nobody");
+
+  expect(reply.status).toBe(404);
 });
 ```
 
@@ -93,7 +100,14 @@ Memory ends with the process. Put what must last in a database, here [`@expressi
 
 ```ts
 // models/ticket.ts
-import { SQLiteConnection, Type, date, num, str, unique } from "@expressive/sql";
+import {
+  SQLiteConnection,
+  Type,
+  date,
+  num,
+  str,
+  unique
+} from "@expressive/sql";
 
 export class Ticket extends Type {
   name = str(unique);
@@ -101,7 +115,10 @@ export class Ticket extends Type {
   sold = date.created();
 }
 
-export const db = await SQLiteConnection.new({ Ticket }, "tickets.db");
+export const db = await SQLiteConnection.new(
+  { Ticket },
+  "tickets.db"
+);
 ```
 
 ```ts

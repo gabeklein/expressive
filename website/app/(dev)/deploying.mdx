@@ -33,13 +33,18 @@ export default config({
     const preflight =
       request.method == "OPTIONS" &&
       request.headers.has("access-control-request-method");
-    const reply = preflight ? new Response(null, { status: 204 }) : await next();
+    const reply = preflight
+      ? new Response(null, { status: 204 })
+      : await next();
 
     if (request.headers.get("origin") == origin) {
-      reply.headers.set("access-control-allow-origin", origin);
-      reply.headers.set("access-control-allow-headers", "authorization, content-type");
-      reply.headers.set("access-control-allow-methods", "GET, POST, DELETE");
-      reply.headers.append("vary", "origin");
+      const { headers } = reply;
+      const allow = "access-control-allow";
+
+      headers.set(`${allow}-origin`, origin);
+      headers.set(`${allow}-headers`, "authorization, content-type");
+      headers.set(`${allow}-methods`, "GET, POST, DELETE");
+      headers.append("vary", "origin");
     }
 
     return reply;
@@ -61,7 +66,8 @@ export class Limit extends Model {
   used = new Map<string, number>();
 
   protected new() {
-    const timer = setInterval(() => this.used.clear(), 60_000);
+    const clear = () => this.used.clear();
+    const timer = setInterval(clear, 60_000);
 
     return () => clearInterval(timer);
   }
@@ -69,7 +75,8 @@ export class Limit extends Model {
   take(who: string) {
     const used = (this.used.get(who) ?? 0) + 1;
 
-    if (used > this.max) throw new TooManyRequests("Try again in a minute.");
+    if (used > this.max)
+      throw new TooManyRequests("Try again in a minute.");
 
     this.used.set(who, used);
   }
@@ -84,7 +91,9 @@ import { Current } from "@expressive/dev/server";
 import { limit } from "../models/limit";
 
 export default () => {
-  limit.take(Current.get().request.headers.get("authorization") ?? "anyone");
+  const { headers } = Current.get().request;
+
+  limit.take(headers.get("authorization") ?? "anyone");
 };
 ```
 
@@ -138,7 +147,9 @@ Move the packages it was built from to `devDependencies`, as they are already in
 ```ts
 import notes from "notes-service";
 
-const reply = await notes.fetch(new Request("http://notes/api/notes"));
+const reply = await notes.fetch(
+  new Request("http://notes/api/notes")
+);
 ```
 
 On Bun, this serves it:
@@ -203,8 +214,12 @@ import handler from "@expressive/dev/node";
 import { WebSocketServer } from "ws";
 import { show } from "./models/show";
 
-const server = createServer(handler).listen(Number(process.env.PORT) || 3000);
-const sockets = new WebSocketServer({ server, path: "/live" });
+const port = Number(process.env.PORT) || 3000;
+const server = createServer(handler).listen(port);
+const sockets = new WebSocketServer({
+  server,
+  path: "/live"
+});
 
 sockets.on("connection", socket => {
   const stop = show.get(({ free }) => {
