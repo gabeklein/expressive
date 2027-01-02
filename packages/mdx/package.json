@@ -67,7 +67,7 @@
   },
   "peerDependencies": {
     "@expressive/mvc": "^0.102.1",
-    "@expressive/web": "^0.3.0",
+    "@expressive/web": "^0.3.1",
     "vite": "^8.0.0"
   },
   "devDependencies": {

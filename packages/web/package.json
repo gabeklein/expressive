@@ -1,6 +1,6 @@
 {
   "name": "@expressive/web",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Web apps on Expressive: pages from files, server calls and server Models, with one install and one command over Vite.",
   "license": "MIT",
   "author": {
@@ -79,10 +79,10 @@
   },
   "dependencies": {
     "@expressive/cli": "^0.5.2",
-    "@expressive/dev": "^0.12.0",
+    "@expressive/dev": "^0.13.0",
     "@expressive/dom": "^0.15.1",
     "@expressive/env": "^0.4.0",
-    "@expressive/url": "^0.15.1",
+    "@expressive/url": "^0.15.2",
     "image-size": "^2.0.2",
     "vite": "^8.3.0"
   },

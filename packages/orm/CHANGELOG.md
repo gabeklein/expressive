@@ -119,6 +119,14 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 # @expressive/orm
 
+## 0.34.1
+
+### Patch Changes
+
+- [#1197](https://github.com/gabeklein/expressive/pull/1197) [`19ef802`](https://github.com/gabeklein/expressive/commit/19ef8027e6083d87161f6c94d87d08e06eb9e78f) A `date` column refuses a day the calendar doesn't have. `2027-02-30` was stored as March 2 by every `date` type, and `2027-13-01` as the next January by `date({ datatype: "date" })`; both now throw as any other bad date does, and a page's request is refused as `invalid`.
+
+- [#1199](https://github.com/gabeklein/expressive/pull/1199) [`ee5182a`](https://github.com/gabeklein/expressive/commit/ee5182ae8a18983aa8da493ec9e8c0f706ad13a7) On a page, a save answered late no longer takes back a newer change. Each answer carried the whole row and was applied as it came, so of two quick saves to different fields - a status, then a priority - the first answer arriving last showed the old priority until a reload. A field now keeps its own latest save, and everything else, such as `date.updated()`, follows the latest request. The same holds for a read that was sent before a save and answered after it. A column the server sets follows the save sent last, not the one the server took last.
+
 ## 0.34.0
 
 ### Minor Changes
