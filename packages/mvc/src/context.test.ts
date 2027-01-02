@@ -1290,6 +1290,63 @@ describe('placed instance', () => {
   });
 });
 
+describe('explicit entry of a pool member', () => {
+  class Row extends Model {}
+  class Table extends Model {
+    rows = has(Row);
+  }
+
+  it('will not add a member its context or a parent provides', () => {
+    const outer = new Context();
+    const inner = outer.push();
+    const table = Table.new();
+    const here = new Row();
+    const above = new Row();
+
+    inner.add(table, true);
+    inner.add(here, true);
+    outer.add(above, true);
+
+    table.rows.add(here);
+    table.rows.add(above);
+
+    expect(inner.provide.get(Row)!.size).toBe(1);
+    expect(inner.get(Row)).toBe(here);
+    expect(outer.get(Row)).toBe(above);
+  });
+
+  it('will add a member once every explicit entry is removed', () => {
+    const context = new Context();
+    const table = Table.new();
+    const [kept, dropped] = [new Row(), new Row()];
+
+    context.add(table, true);
+    context.add(kept, true);
+    context.add(kept, true)();
+    context.add(dropped, true)();
+
+    table.rows.add(kept);
+    expect(context.provide.get(Row)!.size).toBe(1);
+
+    table.rows.add(dropped);
+    expect(context.provide.get(Row)!.size).toBe(2);
+  });
+
+  it('will not visit existing members to add one', () => {
+    const table = Table.new();
+    const context = new Context({ table });
+
+    table.rows.add();
+
+    const visit = vi.spyOn(context.provide.get(Row)!, Symbol.iterator);
+
+    table.rows.add();
+
+    expect(visit).not.toBeCalled();
+    expect(context.provide.get(Row)!.size).toBe(2);
+  });
+});
+
 describe('tracked lookup', () => {
   class Test extends Model {}
 

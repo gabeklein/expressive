@@ -707,3 +707,33 @@ it('will not insert a destroyed model', () => {
   expect(() => owner.items.add(dead)).toThrow();
   expect(owner.items.size).toBe(0);
 });
+
+it('will find a member by its instance, not a tracking proxy', async () => {
+  class Row extends Model {
+    table = get(Table);
+
+    get selected() {
+      return this.table.selected.has(this.is);
+    }
+
+    get tracked() {
+      return this.table.selected.has(this);
+    }
+  }
+
+  class Table extends Model {
+    rows = has(Row);
+    selected = has(Row);
+  }
+
+  const table = Table.new();
+  const row = table.rows.add();
+
+  expect(row.selected).toBe(false);
+
+  table.selected.add(row);
+  await expect(row).toHaveUpdated('selected');
+
+  expect(row.selected).toBe(true);
+  expect(row.tracked).toBe(false);
+});
