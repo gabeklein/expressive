@@ -63,8 +63,6 @@ function unmanaged(target: object, key: string, value: unknown) {
 
 /** Define a managed, reactive property using a descriptor config. `seed` replaces the config's value. */
 function apply(target: object, key: string, config: Config, seed?: [unknown]) {
-  const read = () => access(target, key);
-
   function set(value: unknown, silent?: boolean) {
     update(target, key, value, silent, true);
   }
@@ -75,7 +73,7 @@ function apply(target: object, key: string, config: Config, seed?: [unknown]) {
     get(this: object) {
       const value =
         typeof config.get == 'function'
-          ? config.get(this, read)
+          ? config.get(this, () => access(target, key))
           : access(target, key, config.get);
 
       return touch(this, key, value);
