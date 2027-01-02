@@ -21,6 +21,8 @@ Installed alone, it serves host-agnostic code - a shared domain package, a Node 
 npm install @expressive/mvc
 ```
 
+Agents: models are not trained on Expressive yet. Read `skills/expressive-mvc/SKILL.md` in this package first.
+
 ## Model
 
 A `Model` is a class whose fields are reactive - read to subscribe, assign to update. Getters are cached computed values.

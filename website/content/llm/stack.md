@@ -108,7 +108,7 @@ The rules are the security boundary. `true` opens every row to anyone; a real ap
 | Content | [`mdx`](/llm/expressive-mdx/SKILL.md), [`email`](/llm/expressive-email/SKILL.md) | Docs and article pages with search; emails from the same JSX | `mdx` needs `web`. `email` needs `dom`, on a server or in a browser, and can't share a process with `react` |
 | Tooling | [`cli`](/llm/expressive-cli/SKILL.md), [`env`](/llm/expressive-env/SKILL.md), [`inspect`](/llm/expressive-inspect/SKILL.md) | Commands from classes, typed `.env`, and a live view of every instance | `inspect` is for development |
 
-For a coding agent: each package ships its skill at the installed version, and `expressive dev` serves the inspector, so the open page's state can be read and driven with `curl` - no screenshot. Editing a method patches live instances, so a fix is checked in the state that showed the bug.
+For a coding agent: models are not trained on Expressive yet, so each package embeds its skill, at the installed version, in `node_modules/@expressive/<pkg>/skills/`. Reading it is a cost on every task - [measured](https://github.com/gabeklein/expressive-benchmarks) against the stacks agents know. `expressive dev` serves the inspector, so the open page's state can be read and driven with `curl` - no screenshot. Editing a method patches live instances, so a fix is checked in the state that showed the bug.
 
 ## What you still supply
 

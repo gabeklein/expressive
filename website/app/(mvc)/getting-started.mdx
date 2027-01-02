@@ -37,7 +37,7 @@ Routing is a separate package, `@expressive/url`. Styling is part of the adapter
 
 ### Agent skills
 
-Each package ships a skill for coding agents, versioned with the package, at `node_modules/@expressive/<pkg>/skills/`. Point your agent at them with a line in `AGENTS.md` (or `CLAUDE.md`):
+Expressive is too new for AI models to have learned it in training, so an agent left to itself guesses. Every package therefore has a skill embedded, written for agents and matching the installed version, at `node_modules/@expressive/<pkg>/skills/`. Agents don't look inside `node_modules` unprompted. Point yours there with a line in `AGENTS.md` (or `CLAUDE.md`):
 
 ```md
 Before working with an `@expressive/*` package, read its skill at

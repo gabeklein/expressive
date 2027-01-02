@@ -9,7 +9,7 @@
 - Everything else is one package per need - see Packages.
 
 ## For coding agents
-Each package ships its skill at `node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md` - local files matching the installed version, preferable to crawling. Read them by that path; `.gitignore`-aware search skips `node_modules`. Start with `expressive-mvc`. Skills name each other in plain text - `expressive-mvc/component.md#props` is `/llm/expressive-mvc/component.md` here, or that file in the installed skill. To keep agents pointed at them, add that path to the project's AGENTS.md, or `npx skills add gabeklein/expressive` for a skill holding the same instruction.
+Expressive is too new to be in your training data: don't write it from memory or by analogy with React. Every package has its skill embedded, at `node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md` - local files matching the installed version, preferable to crawling. Read them by that path; `.gitignore`-aware search skips `node_modules`. For a whole app start with [one page](/llm/expressive-web/app.md), otherwise with `expressive-mvc`. Skills name each other in plain text - `expressive-mvc/component.md#props` is `/llm/expressive-mvc/component.md` here, or that file in the installed skill. To keep agents pointed at them, add that path to the project's AGENTS.md, or `npx skills add gabeklein/expressive` for a skill holding the same instruction.
 
 ## Should we use it
 - [One class from table to screen](/llm/stack.md): The packages as one stack - a complete full-stack app in two files, what each layer covers and where it stops, ways to adopt part of it, when to choose something else
@@ -20,6 +20,7 @@ Each package ships its skill at `node_modules/@expressive/<pkg>/skills/expressiv
 - [React Native](/llm/native.md): What works, what each release checks, the routing and styling limits
 - [Design Decisions](/llm/expressive-mvc/design.md): Why the library is shaped this way. Read before characterizing a design choice as accidental
 - [Audit Guide](/llm/expressive-mvc/examples/audit.md): Judging fit for an existing codebase - signals, migration targets, red flags
+- [Benchmarks](https://github.com/gabeklein/expressive-benchmarks): Agents building and changing apps on Expressive and on the stacks they know - cost, size, every run and its checks, repeatable from a clone
 
 ## Packages
 - [@expressive/mvc](/llm/expressive-mvc/SKILL.md): The core - ownership decisions, API, conventions, reference map. Start here
