@@ -2,7 +2,7 @@ import { join } from '../context';
 import { def, fixed } from './def';
 import { element } from '../element';
 import { event, listener, touch } from '../observable';
-import { Model, parent } from '../model';
+import { actual, Model, parent } from '../model';
 import { exported, OMIT } from '../store';
 
 const SHAPE = Symbol('shape');
@@ -140,8 +140,11 @@ class Managed<K, V> extends Map<K, V> {
   get(...args: [key?: K]): unknown {
     const target = source(this);
 
-    if (args.length)
-      return touch(this, args[0], super.get.call(target, args[0] as K));
+    if (args.length) {
+      const key = actual(args[0]) as K;
+
+      return touch(this, key, super.get.call(target, key));
+    }
 
     const snapshot = new Map();
 
@@ -153,6 +156,8 @@ class Managed<K, V> extends Map<K, V> {
 
   /** Whether `key` is present - tracks that key only. */
   has(key: K): boolean {
+    key = actual(key);
+
     return touch(this, key, MAP.has.call(source(this), key));
   }
 
@@ -172,6 +177,8 @@ class Managed<K, V> extends Map<K, V> {
 
   /** Remove `key`, destroying an owned value; false if absent. Notifies that key and shape. */
   delete(key: K) {
+    key = actual(key);
+
     const target = source(this);
 
     if (!MAP.has.call(target, key)) return false;
@@ -305,6 +312,9 @@ function transform<T, R>(
 }
 
 function store<K, V>(target: Managed<K, V>, key: K, value: V) {
+  key = actual(key);
+  value = actual(value);
+
   const exists = MAP.has.call(target, key);
 
   if (exists && MAP.get.call(target, key) === value) return;
