@@ -2,25 +2,7 @@ import './App.css';
 
 import { Component, set } from '@expressive/mvc';
 
-export default () => (
-  <div className="container">
-    <h1>Computed</h1>
-    <p>
-      Declare a parameter and the same instruction becomes a computed slot -{' '}
-      <code>set(self =&gt; …)</code> re-runs whenever a field it read is updated,
-      where <code>set(() =&gt; …)</code> would have run once and cached. Arity is
-      the whole difference.
-    </p>
-    <Invoice />
-    <small>
-      Because a derivation is a value rather than a getter, it can be factored out
-      and reused - <code>money()</code> below builds two of these fields, which no
-      pair of getters could share.
-    </small>
-  </div>
-);
-
-class Invoice extends Component {
+export default class Invoice extends Component {
   hours = 12;
   rate = 85;
   discount = 10;

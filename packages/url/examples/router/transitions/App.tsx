@@ -34,16 +34,7 @@ export default () => (
 );
 
 const Frame = (props: { children?: Component.Node }) => (
-  <div className="container">
-    <h1>Transitions</h1>
-    <p>
-      Every navigation commits through <code>Router.navigate</code>, which
-      applies it with <code>pending</code>. That marks the updates non-urgent, so
-      moving to a page that is not ready yet <em>holds the current screen</em>
-      until the next one is - no fallback flash between pages already up. The
-      promise it returns settles once the new page is on screen, which is what
-      drives <code>navigating</code> and the bar above.
-    </p>
+  <>
     <Address />
     <Progress />
     <nav className="nav">
@@ -54,14 +45,7 @@ const Frame = (props: { children?: Component.Node }) => (
     </nav>
     <div className="view">{props.children}</div>
     <Deferral />
-    <small>
-      Each wing takes 700ms to unlock (an async entry guard). With deferral, the
-      bar runs while the current wing stays put, then address and page swap
-      together - no flash. Untick the box to commit urgently instead: the address
-      jumps at once and the wing flashes its fallback while it unlocks. A cold
-      load falls back either way - there is no previous screen to hold.
-    </small>
-  </div>
+  </>
 );
 
 const Address = () => {

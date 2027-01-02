@@ -4,21 +4,10 @@ import { Global, Session, Theme, Viewport } from './Global';
 
 export default () => (
   <Global>
-    <div className="container">
-      <h1>App-wide state</h1>
-      <p>
-        The app's top component owns three states and provides them with itself,
-        so anything below reaches each by type.
-      </p>
-      <div className="cards">
-        <Size />
-        <Account />
-        <Appearance />
-      </div>
-      <small>
-        Each card calls <code>.get()</code> and subscribes to only the fields it
-        reads - resize the window and just the first one moves.
-      </small>
+    <div className="cards">
+      <Size />
+      <Account />
+      <Appearance />
     </div>
   </Global>
 );

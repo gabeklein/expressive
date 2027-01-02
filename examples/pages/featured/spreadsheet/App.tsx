@@ -5,9 +5,6 @@ import { Model, Component, get, map } from '@expressive/mvc';
 const COLS = ['A', 'B', 'C', 'D'];
 const ROWS = [1, 2, 3, 4, 5];
 
-// The sheet owns the cells, keyed by coordinate, and spawns them lazily on
-// first edit - an empty coordinate simply has no member yet. Its own render
-// is static; each cell view subscribes to its own key and repaints alone.
 export default class Sheet extends Component {
   cells = map(() => new Cell());
   editing = '';
@@ -51,11 +48,6 @@ export default class Sheet extends Component {
   }
 }
 
-// A cell is a spawned, owned member of the sheet's map - the sparse data,
-// one per *filled* coordinate. Its value is a computed getter: a formula
-// substitutes each referenced cell's value (read through the map by key,
-// which subscribes to that key alone) and evaluates the arithmetic - so a
-// cell recomputes only when a cell it references changes, and it cascades.
 class Cell extends Model {
   sheet = get(Sheet);
   input = '';
@@ -70,9 +62,8 @@ class Cell extends Model {
       return isNaN(n) ? raw : n;
     }
 
-    // Replace A1-style refs with their numeric value, then evaluate the
-    // remaining arithmetic (+ - * / and parens). The substituted string is
-    // digits and operators only, checked before it runs.
+    // Swap refs for their values. What is left is digits and operators only,
+    // checked before it runs.
     const expr = raw.slice(1).replace(/[A-Za-z]+\d+/g, (ref) => {
       const cell = this.sheet.cells.get(ref.toUpperCase()); // subscribes
       const val = cell ? cell.value : 0;
@@ -91,11 +82,6 @@ class Cell extends Model {
   }
 }
 
-// One <td> per coordinate - the dense view, one per *slot*. It holds no
-// state, so it is a plain function component: Sheet.get() finds the sheet
-// from context and subscribes to just this coordinate's cell - absent until
-// first edit, then filled in. A keyed read that tracks a key before it
-// exists and repaints only when its own cell changes.
 const CellView = ({ id }: { id: string }) => {
   const sheet = Sheet.get();
   const cell = sheet.cells.get(id);

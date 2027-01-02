@@ -3,25 +3,10 @@ import './App.css';
 import { Component, def, Model, set } from '@expressive/mvc';
 
 export default () => (
-  <div className="container">
-    <h1>Redeclared Instruction</h1>
-
-    <p>
-      <code>Meter</code> records a peak through its <code>level</code>{' '}
-      instruction. Each subclass redeclares <code>level</code>, and{' '}
-      <code>def(this)</code> in the base constructor keeps the peak working.
-    </p>
-
-    <div className="meters">
-      <Meter />
-      <Loud />
-      <Mixed />
-    </div>
-
-    <small>
-      <code>Loud</code> gives a plain default. <code>Mixed</code> computes its
-      level, which <code>Meter</code> then observes.
-    </small>
+  <div className="meters">
+    <Meter />
+    <Loud />
+    <Mixed />
   </div>
 );
 

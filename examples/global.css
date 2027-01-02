@@ -240,6 +240,10 @@ pre {
   max-width: 30rem;
 }
 
+.container > p:has(+ p) {
+  margin-bottom: 0;
+}
+
 /* Side-by-side cards that stack when the column is narrow - two demos read as
    two surfaces, without a separator doing the work. */
 .pair {

@@ -1,16 +1,13 @@
 import './App.css';
 
-// Form is kept separate as a reusable base class.
 import { Form } from "./Form";
 import { Preview } from "./Preview";
 
-// Extending Form inherits the plumbing; can focus on values and layout.
 class MyForm extends Form {
   firstname = 'Grace';
   lastname = '';
   email = '';
 
-  // Methods and behavior are entirely up to you.
   submit(){
     if(!this.firstname || !this.lastname || !this.email){
       alert('Please fill out all fields');
@@ -20,8 +17,6 @@ class MyForm extends Form {
     alert(`Submitting ${this.firstname} ${this.lastname} with email ${this.email}`);
   }
 
-  // Optional: render makes this self-contained.
-  // Without it, children pass through in context of the form.
   render(){
     const { to, submit } = this;
 
@@ -38,5 +33,4 @@ class MyForm extends Form {
   }
 }
 
-// And just like that, we have a form component!
 export default MyForm;

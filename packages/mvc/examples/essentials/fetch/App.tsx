@@ -4,10 +4,6 @@ import { Component } from '@expressive/mvc';
 
 import { Query } from './Query';
 
-// Extending Query gives us all the request bookkeeping for free.
-// We just supply `request()` - the actual endpoint-specific work -
-// and inherit waiting/error tracking, run, and reset.
-
 class HelloQuery extends Query<string> {
   async request() {
     const res = await fetch('https://randomuser.me/api?nat=us&results=1');
@@ -17,8 +13,6 @@ class HelloQuery extends Query<string> {
 }
 
 const Example = () => {
-  // `.get()` reads the instance provided above.
-  // Destructuring subscribes us to those fields.
   const { response, error, waiting, reset, run } = HelloQuery.get();
 
   if (response) 
@@ -46,10 +40,7 @@ const Example = () => {
 };
 
 export default () => (
-  <div className="container">
-    <h1>Fetch Example</h1>
-    <Component for={HelloQuery}>
-      <Example />
-    </Component>
-  </div>
+  <Component for={HelloQuery}>
+    <Example />
+  </Component>
 );

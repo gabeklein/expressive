@@ -62,7 +62,7 @@ test('will escalate to the boundary and start over', async ({ page, open }) => {
   await expect(cards).toHaveCount(0);
   await expect(outer).toHaveText(`Reached the boundary: ${ESCALATED}Start over`);
   await expect(outer.getByRole('button')).toHaveClass('button primary');
-  await expect(page.locator('.container > small')).toContainText('The first card keeps its error');
+  await expect(page.getByText('The first card keeps its error')).toBeVisible();
 
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect(outer).toHaveCount(0);

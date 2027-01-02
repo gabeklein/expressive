@@ -1,6 +1,5 @@
 import './App.css';
 
-import type { Component } from '@expressive/mvc';
 import { Route, Router } from '@expressive/url';
 
 const BOOKS = [
@@ -11,26 +10,8 @@ const BOOKS = [
 
 export default () => (
   <Router>
-    <Route as={Frame}>
-      <Route as={Catalog} />
-    </Route>
+    <Route as={Catalog} />
   </Router>
-);
-
-const Frame = (props: { children?: Component.Node }) => (
-  <div className="container">
-    <h1>Query</h1>
-    <p>
-      <code>query</code> is not a string - it is a reactive map of the search
-      params. Reading a key subscribes to that key alone; writing or deleting one
-      navigates, pushing a history entry exactly as <code>go</code> would.
-    </p>
-    {props.children}
-    <small>
-      The URL stays the only source of truth, so Back walks the sort and filter
-      changes in order - no separate state to keep in step with it.
-    </small>
-  </div>
 );
 
 const Catalog = () => {

@@ -2,26 +2,6 @@ import './App.css';
 
 import { Model, Component, ref } from '@expressive/mvc';
 
-export default () => (
-  <div className="container">
-    <h1>Ref Proxy</h1>
-    <p>
-      <code>ref(this)</code> is the plural form: one call, one handle per field,
-      keyed by name. Give it a factory and each key maps to whatever the call site
-      wants instead - here the props for that field's input, so the state hands out
-      its own wiring. Nothing below names a fader; the desk walks the state's keys.
-    </p>
-    <Desk />
-    <small>
-      Add <code>presence = 20</code> to Bands and a fifth fader appears, labelled
-      and wired, because the list was never written down anywhere. The buttons use
-      the plain proxy - <code>refs[band].current</code> writes a field the loop
-      never had to name. Only <code>value</code> stays in render: that read is the
-      subscription.
-    </small>
-  </div>
-);
-
 class Bands extends Model {
   bass = 40;
   mids = 65;
@@ -46,7 +26,7 @@ class Bands extends Model {
 
 type Band = Exclude<Model.Field<Bands>, 'fader' | 'refs'>;
 
-class Desk extends Component {
+export default class Desk extends Component {
   bands = new Bands();
 
   nudge(by: number) {

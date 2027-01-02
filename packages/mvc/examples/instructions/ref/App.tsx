@@ -2,11 +2,7 @@ import './App.css';
 
 import { Component, ref } from '@expressive/mvc';
 
-// `ref` is the useRef replacement: a slot for a value outside the render
-// data - here the DOM node being dragged. Its callable form captures the
-// node; `.current` reaches it to measure geometry. Position is plain x/y
-// state, so the box just follows the numbers.
-class Draggable extends Component {
+export default class Draggable extends Component {
   box = ref<HTMLDivElement>();
 
   x = 72;
@@ -43,23 +39,15 @@ class Draggable extends Component {
     const { x, y, dragging } = this;
 
     return (
-      <div className="container drag">
-        <h1>Refs</h1>
-        <p>
-          Drag the box. Its position is plain <code>x</code>/<code>y</code>{' '}
-          state; <code>ref</code> holds the node so the handler can measure it.
-        </p>
-
-        <div className="surface">
-          <div
-            ref={this.box}
-            className={dragging ? 'box dragging' : 'box'}
-            style={{ transform: `translate(${x}px, ${y}px)` }}
-            onPointerDown={this.grab}
-            onPointerMove={this.move}
-            onPointerUp={this.drop}>
-            {Math.round(x)}, {Math.round(y)}
-          </div>
+      <div className="surface">
+        <div
+          ref={this.box}
+          className={dragging ? 'box dragging' : 'box'}
+          style={{ transform: `translate(${x}px, ${y}px)` }}
+          onPointerDown={this.grab}
+          onPointerMove={this.move}
+          onPointerUp={this.drop}>
+          {Math.round(x)}, {Math.round(y)}
         </div>
       </div>
     );
@@ -71,5 +59,3 @@ type Pointer = { currentTarget: Element; pointerId: number; clientX: number; cli
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }
-
-export default () => <Draggable />;

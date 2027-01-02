@@ -4,27 +4,15 @@ import type { Component } from '@expressive/mvc';
 import { Link, Route, Router } from '@expressive/url';
 
 export default () => (
-  <div className="container">
-    <h1>Router</h1>
-    <p>
-      Routes are nested Components. The first matching sibling wins, so the
-      literal <code>user/new</code> route sits before <code>user/:name</code>;
-      the final <code>none</code> route handles everything else.
-    </p>
-    <Router>
-      <Route as={Frame}>
-        <Route as={Home} />
-        <Route to="about" as={About} />
-        <Route to="user/new" as={NewUser} />
-        <Route to="user/:name" as={User} />
-        <Route none as={NotFound} />
-      </Route>
-    </Router>
-    <small>
-      The headless <code>Router</code> keeps navigation in memory.
-      Use <code>BrowserRouter</code> when the address bar participates.
-    </small>
-  </div>
+  <Router>
+    <Route as={Frame}>
+      <Route as={Home} />
+      <Route to="about" as={About} />
+      <Route to="user/new" as={NewUser} />
+      <Route to="user/:name" as={User} />
+      <Route none as={NotFound} />
+    </Route>
+  </Router>
 );
 
 const Frame = (props: { children?: Component.Node }) => (

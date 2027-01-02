@@ -1,9 +1,6 @@
-.todo {
-  max-width: 26rem;
-}
-
 .card {
   width: 100%;
+  max-width: 26rem;
   display: flex;
   flex-direction: column;
   background: var(--surface);

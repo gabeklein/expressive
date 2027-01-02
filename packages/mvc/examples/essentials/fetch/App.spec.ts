@@ -16,7 +16,7 @@ function hold(page: Page) {
 test('will wait, greet and reset', async ({ page, open }) => {
   let request = hold(page);
   await open('essentials/fetch');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fetch Example');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fetch');
 
   await page.getByRole('button', { name: 'Say hello to server' }).click();
   await expect(page.getByText('Sent. Waiting on response...')).toBeVisible();
