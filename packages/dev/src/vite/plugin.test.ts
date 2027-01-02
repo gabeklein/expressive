@@ -4288,6 +4288,31 @@ describe("vite host", { timeout: 30_000 }, () => {
         expect(await Promise.all([first, ...rest])).toEqual(Array(11).fill([403, 403]));
       });
 
+      it("will run it after a request which failed to have it run", async () => {
+        const { server, calls, save } = await gated(`import { status } from "../../lib/rule"; ${answer}`);
+
+        expect(await calls()).toEqual([204, 204]);
+        save("lib/rule.ts", shut);
+
+        const found = vi.spyOn(server.environments.ssr.moduleGraph, "getModuleById").mockImplementation(() => {
+          throw new Error("Not now.");
+        });
+
+        expect(await calls()).toEqual([500, 500]);
+        found.mockRestore();
+        expect(await calls()).toEqual([403, 403]);
+      });
+
+      it("will run it from a folder in place of its file", async () => {
+        const { root, calls, save } = await gated(`import { status } from "../../lib/rule"; ${answer}`);
+
+        expect(await calls()).toEqual([204, 204]);
+        rmSync(join(root, "lib/rule.ts"));
+        mkdirSync(join(root, "lib/rule"));
+        save("lib/rule/index.ts", shut.replace("403", "401"));
+        expect(await calls()).toEqual([401, 401]);
+      });
+
       it("will run it once, and what else imports it once the watcher tells of it", async () => {
         const ran: string[] = ((globalThis as any).ran = []);
         const rule = (text: string) => `globalThis.ran.push("rule"); ${text}`;
