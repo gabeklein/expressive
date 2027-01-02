@@ -75,17 +75,17 @@ The same change [written by hand](https://github.com/gabeklein/expressive-benchm
 
 ## Ask the running app
 
-`expressive dev` lets an agent, or a person with a terminal, read and use the open page by name. This is the app above, where the page's id was `sb7ube`:
+`expressive dev` lets an agent, or a person with a terminal, read and change the state of the open page, by class and field name. This is the app above:
 
 ```bash
-curl localhost:8080/__inspect/sb7ube -d '["get", "Loan.returned"]'
+curl localhost:5173/__inspect -d '["get", "Loan.returned"]'
 # false
 
-curl localhost:8080/__inspect/sb7ube -d '["act", ["call", "Loan.set", { "returned": true }]]'
+curl localhost:5173/__inspect -d '["act", ["call", "Loan.set", { "returned": true }]]'
 # { "value": ["returned"], "frames": [{ "events": [{ "type": "Loan", "key": "returned", "value": true, … }], … }], "settled": true, … }
 ```
 
-The answer lists what changed, and whether the page has finished reacting, with no screenshot to read. [`@expressive/inspect`](packages/inspect) adds the same to any Vite app that uses these classes, React included, with one plugin.
+The answer lists what changed, and whether the page has finished reacting, with no screenshot to read. It is there only on the dev server, and refuses requests from other machines and from web pages. [`@expressive/inspect`](packages/inspect) adds the same to any Vite app that uses these classes, React included, with one plugin.
 
 ## A whole app
 
@@ -98,8 +98,8 @@ npx expressive dev
 
 ## With a coding agent
 
-- **Less to check.** What an agent writes is mostly the app's own rules, and who may see or change a row is in one place.
-- **It can see what it did,** by asking the running app.
+- **Less to read in review.** In the runs below, the new apps were about a fifth smaller in tokens, and about the same in lines. Who may see or change a row is in one place.
+- **It can see what it did,** by [asking the running app](#ask-the-running-app). No run below used that.
 - **It doesn't know Expressive yet.** Models learned React in training. So every package carries its own guide, matching the installed version:
 
 ```text
@@ -108,11 +108,11 @@ node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md
 
 Agents don't look there unprompted. `npx skills add gabeklein/expressive` tells them to, as does [one line in `AGENTS.md`](https://expressive.dev/mvc/getting-started/#agent-skills).
 
-That reading is paid for in every task, and it shows when [measured](https://github.com/gabeklein/expressive-benchmarks):
+It costs more today, as [measured](https://github.com/gabeklein/expressive-benchmarks):
 
-- **New apps:** one model built three small apps, twice each, from the one-page guide above. Every run passed its hidden checks. They cost 1.5 to 2.8 times what the same model spent on a stack of its own choice, mostly plain Node, and 2.8 to 3.9 times when it read each package's guide instead. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
-- **Changes to a larger app:** as many passed as on the original React stack, for 43% more. Without the reading, the estimate is [about even](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost).
-- **Not tried yet:** a model that already knows Expressive. Its author wrote these prompts and checks, and every run is public, so anyone can try, or write harder ones. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
+- **New apps cost 1.5 to 2.8 times as much** as the same model spent on a stack of its own choice, mostly plain Node. It built three small apps, twice each, from [one page](packages/web/skills/expressive-web/app.md), and every run passed its hidden checks. Reading each package's guide instead, 2.8 to 3.9 times. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
+- **Changes to a larger app cost 43% more** than on its original React stack. Five of six runs passed on each. Without the reading, the estimate is [about even](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost).
+- **Not tried yet:** a model that already knows Expressive. Expressive's author wrote these prompts and checks, and every run is public, so anyone can try, or write harder ones. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
 
 ## In a React app
 
