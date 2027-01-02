@@ -281,7 +281,10 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   const inApi = (file: string) => normalizePath(file).startsWith(normalizePath(apiDir) + "/");
   const apiRoute = (file: string) => (inApi(file) ? apiScanned().routes.find(route => normalizePath(route.file) === normalizePath(file)) : undefined);
 
-  const imports = new Map<string, Map<string, string[] | "*">>();
+  type Imported = Map<string, string[] | "*">;
+
+  const imports = new Map<string, Imported>();
+  const reading = new Map<string, Imported>();
   const rendered = new Map<string, string[]>();
 
   const render = (bundle: Rollup.OutputBundle) => {
@@ -353,12 +356,14 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       }),
     );
 
-  const record = (file: string, from: string, names: string[] | "*") => {
+  /** Take `names` of `file` as imported by `from` - at once, or once the read filling `into` is done. */
+  const record = (file: string, from: string, names: string[] | "*", into?: Imported) => {
     if (!imports.has(file)) imports.set(file, new Map());
 
-    const had = imports.get(file)!.get(from) ?? [];
+    const [to, key] = into ? [into, file] : [imports.get(file)!, from];
+    const had = to.get(key) ?? [];
 
-    imports.get(file)!.set(from, had === "*" || names === "*" ? "*" : [...had, ...names]);
+    to.set(key, had === "*" || names === "*" ? "*" : [...had, ...names]);
   };
 
   type Taken = [route: ApiFile, names: string[] | "*"];
@@ -504,7 +509,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
    *
    * A plugin's page isn't JavaScript yet where it is transformed: in dev `resolveId` opens each module it imports whole, a build reads it once compiled.
    */
-  const opens = async (context: Rollup.PluginContext, code: string, from: string) => {
+  const opens = async (context: Rollup.PluginContext, code: string, from: string, into?: Imported) => {
     const api = existsSync(apiDir) && !inApi(from);
 
     if ((!api && !project.appDir) || privateOf(from) || from.includes("/node_modules/")) return;
@@ -518,7 +523,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         const wrong = importErrors(serverFile(module), names, scan, [], [], "a `_` module");
 
         if (wrong.length) context.error(`${relative(root, from)} imports ${module.name} - ${wrong.join(" ")}`);
-        record(keyOf(file), from, names);
+        record(keyOf(file), from, names, into);
         if (build && scan.remotes.length && !exposure.api.has(keyOf(file))) exposePrivate(module, { ...scan, calls: [], errors: [] });
         continue;
       }
@@ -535,7 +540,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         const wrong = importErrors(to, taken, await scanOf(context, to), routes, beside);
 
         if (wrong.length) context.error(`${relative(root, from)} imports ${to.name} - ${wrong.join(" ")}`);
-        record(to.file, from, taken);
+        record(to.file, from, taken, into);
 
         const offered = await scanOf(context, to);
 
@@ -545,7 +550,24 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   };
 
   const dropped = (from: string) => {
+    reading.delete(from);
     for (const taken of imports.values()) taken.delete(from);
+  };
+
+  /** Read what the client module `from` imports - what its last read found is served until then, and only the newest read counts. */
+  const reread = async (from: string, read: (into: Imported) => Promise<void>) => {
+    const fresh: Imported = new Map();
+
+    reading.set(from, fresh);
+
+    try {
+      await read(fresh);
+    } finally {
+      if (reading.get(from) === fresh) {
+        dropped(from);
+        for (const [file, names] of fresh) imports.get(file)!.set(from, names);
+      }
+    }
   };
 
   const opened = (file: string) => {
@@ -1014,8 +1036,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         return;
       }
 
-      if (id === path) dropped(path);
-      if (!types.has(extname(path))) await opens(this, code, path);
+      const read = async (into?: Imported) => {
+        if (!types.has(extname(path))) await opens(this, code, path, into);
+      };
+
+      await (id === path ? reread(path, read) : read());
     },
 
     async moduleParsed({ id, code }) {
@@ -1350,7 +1375,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           if (forwarding.has(mod.file!))
             for (const one of [mod, ...mod.importers]) {
               moduleGraph.invalidateModule(one);
-              if (!unread.has(one.file!) && ![...imports.values()].some(taken => taken.has(one.file!))) continue;
+              if (!unread.has(one.file!) && !reading.has(one.file!) && ![...imports.values()].some(taken => taken.has(one.file!))) continue;
 
               unread.add(one.file!);
               server.environments.client.transformRequest(one.url).then(() => unread.delete(one.file!), () => {});
