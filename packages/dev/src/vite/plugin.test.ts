@@ -3759,6 +3759,55 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await statuses()).toEqual([404, 404]);
     });
 
+    it("will serve what a page imported until it has been read again, by its newest read alone, in dev", async () => {
+      const root = realpathSync(project({
+        ...STORE,
+        "app/index.tsx": "import { Note } from '../api/notes'; import { Pen } from '../api/pens'; export default () => <h1>{[Note.name, Pen.name]}</h1>;",
+        "api/notes.ts": "import { Table } from 'store'; export class Note extends Table {}",
+        "api/pens.ts": "import { Table } from 'store'; export class Pen extends Table {}",
+      }));
+      const reached = vi.fn();
+      let held: Promise<void> | undefined;
+      const slow: Plugin = {
+        name: "slow",
+        enforce: "pre",
+        async resolveId(id, importer) {
+          if (!held || id !== "../api/pens" || !importer?.endsWith("/app/index.tsx")) return;
+
+          reached();
+          await held;
+        },
+      };
+      const server = await serve(root, undefined, undefined, [slow]);
+      await server.listen(0);
+
+      const statuses = () => Promise.all(["notes/note", "pens/pen"].map(async path => (await fetch(new URL(`/api/${path}`, server.resolvedUrls!.local[0]), sent([{}]))).status));
+      const again = () => {
+        server.environments.client.moduleGraph.invalidateAll();
+        return server.transformRequest("/app/index.tsx");
+      };
+
+      await again();
+      expect(await statuses()).toEqual([200, 200]);
+
+      let release!: () => void;
+
+      held = new Promise(resolve => (release = resolve));
+      writeFileSync(join(root, "app/index.tsx"), "import { Pen } from '../api/pens'; export default () => <h1>{Pen.name}</h1>;");
+
+      const overtaken = again();
+      await vi.waitFor(() => expect(reached).toHaveBeenCalled());
+      expect(await statuses()).toEqual([200, 200]);
+
+      writeFileSync(join(root, "app/index.tsx"), "import { Note } from '../api/notes'; export default () => <h1>{Note.name}</h1>;");
+      await again();
+      expect(await statuses()).toEqual([200, 404]);
+
+      release();
+      await overtaken;
+      expect(await statuses()).toEqual([200, 404]);
+    });
+
     it("will refuse a remote class an index and a module on its path both export", async () => {
       const server = await serve(project({
         ...STORE,
