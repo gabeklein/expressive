@@ -73,28 +73,57 @@ Every added line is about loans, and that is all there is to review, whoever wro
 
 The same change [written by hand](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/due-date) on Hono, Zod, Drizzle and SWR is 13 lines added and 5 removed over three files, and a migration. Ten of those lines only let a button that sent one field send any. It is an illustration: when an agent made [three changes to a larger app](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md), the diff was about a quarter smaller on one, and about even on two.
 
+## Let an agent use the running app
+
+`expressive dev` lets an agent, or a person with a terminal, read and change the state of the open page, by class and field name. This is the app above:
+
+```bash
+curl localhost:5173/__inspect -d '["get", "Loan.returned"]'
+# false
+
+curl localhost:5173/__inspect -d '["act", ["call", "Loan.set", { "returned": true }]]'
+# { "value": ["returned"], "frames": [{ "events": [{ "type": "Loan", "key": "returned", "value": true, … }], … }], "settled": true, … }
+```
+
+The answer lists what changed, and whether the page has finished reacting, with no screenshot to read. It is there only on the dev server, and refuses requests from other machines and from web pages. [`@expressive/inspect`](packages/inspect) adds the same to any Vite app that uses these classes, React included, with one plugin.
+
 ## A whole app
+
+Two files like those, with the lines left out, are the app. There is nothing else to configure: no Vite config, `index.html` or route table.
 
 ```bash
 npm install @expressive/web @expressive/sql @expressive/mvc
-npx expressive dev
+
+npx expressive dev           # pages, server and tables, with hot reload
+npx expressive dev build     # the same app for production, in dist/
+node dist/server/index.js
 ```
 
-`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. Start with the two files above and the `tsconfig.json` on [the page that shows all of it](packages/web/skills/expressive-web/app.md), for a person or an agent. [Another](https://expressive.dev/llm/stack.md) says where each layer stops.
+**The database comes with it.** The first run creates the file and its tables, and a later run adds new columns that are optional or have a default. On Node 24 or Bun there is no database to install, schema file or migration command before the first row. Moving to Postgres, embedded Postgres (PGlite) or memory for tests changes one import and one line, plus the driver's package where it needs one. Two related tables and a query across them are [one file and no command](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/first-database), against three files and one command with Drizzle, or three and two with Prisma, each in its documented setup.
+
+**Features stack.** With UI components, forms, server calls, Postgres, email, typed environment and a command line, an app installs [56 packages](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/features-stacking), against 261 for one common Next.js stack. Each pick is listed there, and `@expressive/ui` covers less than Radix today.
+
+What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconfig.json` adds type checking.
+
+[One page](packages/web/skills/expressive-web/app.md) has a complete app to start from, for a person or an agent. [Another](https://expressive.dev/llm/stack.md) says where each layer stops.
 
 ## With a coding agent
 
-- **It works from one prompt.** One model built three small apps, twice each, starting from the page above. Every run passed its hidden checks, as on the stacks the agent chose for itself. The app code was about a fifth smaller in tokens, and about the same in lines. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
-- **It costs more today:** 1.5 to 2.8 times for those apps, and 43% more for the changes to the larger one. Models know React from training, and have to read about Expressive in every task. [What is left without the reading](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost)
-- **Nobody has tried the other case:** a model that already knows Expressive. Its author wrote these prompts and checks, and every run is public, so anyone can try, or write harder ones. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
-
-Every package therefore carries its own guide for agents, matching the installed version:
+- **Less to read in review.** In the runs below, the new apps were about a fifth smaller in tokens, and about the same in lines. Who may see or change a row is in one place.
+- **It can see what it did,** by [using the running app](#let-an-agent-use-the-running-app). No run below used that.
+- **It doesn't know Expressive yet.** Models learned React in training. So every package carries its own guide, matching the installed version:
 
 ```text
 node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md
 ```
 
 Agents don't look there unprompted. `npx skills add gabeklein/expressive` tells them to, as does [one line in `AGENTS.md`](https://expressive.dev/mvc/getting-started/#agent-skills).
+
+It costs more today, as [measured](https://github.com/gabeklein/expressive-benchmarks):
+
+- **New apps cost 1.5 to 2.8 times as much** as the same model spent on a stack of its own choice, mostly plain Node. It built three small apps, twice each, from [one page](packages/web/skills/expressive-web/app.md), and every run passed its hidden checks. Reading each package's guide instead, 2.8 to 3.9 times. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
+- **Changes to a larger app cost 43% more** than on its original React stack. Five of six runs passed on each. Without the reading, the estimate is [about even](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost).
+- **Not tried yet:** a model that already knows Expressive. Expressive's author wrote these prompts and checks, and every run is public, so anyone can try, or write harder ones. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
 
 ## In a React app
 
