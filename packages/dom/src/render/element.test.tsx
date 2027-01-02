@@ -656,6 +656,80 @@ describe('element', () => {
       expect(writes).toEqual([]);
     });
 
+    it('will put back refused text where a component around it has an unrelated render to come', async () => {
+      const loading = mockPromise<void>();
+
+      class Page extends Component {
+        text = 'ab';
+        other = '';
+
+        type = (event: { currentTarget: HTMLInputElement }) => {
+          const { value } = event.currentTarget;
+          if (!value.includes('!')) this.text = value;
+        };
+
+        render() {
+          const { text, type, other } = this;
+          if (other && !loaded.has(loading)) throw loading;
+          return <Field value={text} onInput={type} />;
+        }
+      }
+
+      const Field = (props: { value: string; onInput: Page['type'] }) => <input {...props} />;
+
+      const page = Page.new();
+      const { input, type } = mounted(page);
+
+      void pending(() => void (page.other = 'x'));
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+      await type('!');
+      expect(input.value).toBe('ab');
+    });
+
+    it('will leave a checkbox and a select as chosen until the write renders', async () => {
+      class Choice extends Component {
+        on = false;
+        pick = 'a';
+
+        render() {
+          const { on, pick } = this;
+
+          return (
+            <>
+              <input type="checkbox" checked={on} onChange={(event) => { const { checked } = event.currentTarget; void pending(() => void (this.on = checked)); }} />
+              <input type="checkbox" checked={on} onChange={() => {}} />
+              <select value={pick} onChange={(event) => { const { value } = event.currentTarget; void pending(() => void (this.pick = value)); }}>
+                <option value="a" />
+                <option value="b" />
+              </select>
+            </>
+          );
+        }
+      }
+
+      const choice = Choice.new();
+      const root = place(choice, attached());
+      const [box, refused] = root.querySelectorAll('input');
+      const select = root.querySelector('select')!;
+      const change = async (element: HTMLElement) => {
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+        await flushMicrotasks();
+      };
+
+      refused.checked = true;
+      await change(refused);
+      expect(refused.checked).toBe(false);
+
+      box.checked = true;
+      await change(box);
+      select.value = 'b';
+      await change(select);
+      expect([choice.on, box.checked, choice.pick, select.value]).toEqual([true, true, 'b', 'b']);
+
+      await flushTasks();
+      expect([box.checked, refused.checked, select.value]).toEqual([true, true, 'b']);
+    });
+
     it('will restore a write refused after one', async () => {
       const { filter, input, type } = mounted();
 
