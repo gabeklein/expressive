@@ -2304,7 +2304,7 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await status(files["app/(admin)/_index.ts"])).toBe(403);
 
       save("export async function save() {}");
-      const rewritten = saveOnWait(100, gate, () => save(files["app/(admin)/_index.ts"]));
+      const rewritten = saveOnWait(100, gate, () => writeFileSync(gate, files["app/(admin)/_index.ts"]));
       expect(await list()).toBe(403);
       expect(rewritten).toHaveBeenCalled();
 
