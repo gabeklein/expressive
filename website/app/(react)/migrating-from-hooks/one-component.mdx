@@ -1,0 +1,226 @@
+---
+title: Move One Component
+description: State, effects and handlers first, then the view
+---
+
+A form is moved here, one pass at a time. The app keeps working after each.
+
+## Move state
+
+Start by identifying which hook values are directly written by events, async callbacks, or subscriptions. Those become class fields:
+
+```tsx
+// Before
+const [name, setName] = useState('');
+const [email, setEmail] = useState('');
+const [saving, setSaving] = useState(false);
+const dirty = name !== initial.name || email !== initial.email;
+```
+
+```tsx
+class UserForm extends Model {
+  initial = { name: '', email: '' };
+  name = '';
+  email = '';
+  saving = false;
+
+  get dirty() {
+    const { initial } = this;
+
+    return this.name !== initial.name || this.email !== initial.email;
+  }
+}
+```
+
+Derived values move to getters, not to extra fields that need to be synchronized.
+
+Write the class beside the existing component. Nothing renders it yet, so the app keeps working while you fill it in. The [last step](#move-the-view-into-the-class) moves the JSX in and retires the hooks.
+
+## Move effects
+
+For a `useEffect` that opens a client resource - a timer, a listener, a socket - declare an effect in `new()`. Its first run waits until the owning component commits, never during server render, and its returned function runs on destroy:
+
+```tsx
+protected new() {
+  this.get(() => {
+    const id = setInterval(() => this.poll(), 5000);
+    return () => clearInterval(id);
+  });
+}
+```
+
+Setup that accompanies the instance itself - a listener on its own state, an initial value computed from applied props - goes in `new()`, which runs once after activation wherever the instance is created, server included:
+
+```tsx
+protected new() {
+  this.set('query', () => {
+    this.page = 0;
+  });
+}
+```
+
+For a `useEffect` that syncs two values, delete it - replace the target with a computed property:
+
+```tsx
+// Before
+const [dirty, setDirty] = useState(false);
+useEffect(() => {
+  setDirty(name !== initial.name || email !== initial.email);
+}, [name, email]);
+```
+
+```tsx
+// After
+get dirty() {
+  const { name, email, initial } = this;
+
+  return name !== initial.name || email !== initial.email;
+}
+```
+
+For a `useEffect` that fetches once, use an async `set()`:
+
+```tsx
+user = set(async () => {
+  const res = await fetch(`/api/users/${this.userId}`);
+  return res.json();
+});
+```
+
+It runs once. An effect with `[userId]` ran again for another user, and this does not: give the element `key={userId}`, which makes a new instance, or fetch from an effect in `new()` that reads `userId`.
+
+For a `useEffect` that subscribes to an external source, store the external source's raw value and derive the resolved view from it:
+
+```tsx
+class Viewport extends Model {
+  width = Infinity; // desktop-first until measured
+
+  get compact() {
+    return this.width < 720;
+  }
+
+  protected new() {
+    this.get(() => {
+      const update = () => {
+        this.width = window.innerWidth;
+      };
+
+      update();
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    });
+  }
+}
+```
+
+The effect first runs once the owning component commits - and never during server render, so `window` is safe inside it. In a field initializer or the body of `new()` it would throw on the server. This effect takes no argument, so it runs once. One that reads fields from its argument, `this.get(({ query }) => …)`, runs again when they change. See [lifecycle hooks, in the MVC docs](/mvc/api/state#lifecycle-hooks).
+
+## Move handlers to methods
+
+```tsx
+// Before
+const save = useCallback(async () => {
+  setSaving(true);
+
+  try {
+    await api.save({ name, email });
+  } finally {
+    setSaving(false);
+  }
+}, [name, email]);
+```
+
+```tsx
+// After
+async save() {
+  this.saving = true;
+
+  try {
+    await api.save({ name: this.name, email: this.email });
+  } finally {
+    this.saving = false;
+  }
+}
+```
+
+Methods are bound: destructure `save` and pass it as a handler.
+
+## Check it without rendering
+
+The class runs without React, so check its behavior before wiring it in:
+
+```ts
+const form = UserForm.new();
+
+form.name = 'Ada';
+expect(form.dirty).toBe(true);
+```
+
+The component still runs on its hooks, so nothing has changed for a user yet.
+
+## Move the view into the class
+
+With the class complete, make it the component: extend `Component`, turn props into fields, move the body into `render()`, and delete the hook calls:
+
+```tsx
+// Before
+function UserFormView({ onSaved }: { onSaved: () => void }) {
+  // useState, dirty and useCallback(save) as above
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save().then(onSaved);
+      }}>
+      <input value={name} onChange={(e) => setName(e.target.value)} />
+      <input value={email} onChange={(e) => setEmail(e.target.value)} />
+      <button disabled={!dirty || saving}>Save</button>
+    </form>
+  );
+}
+```
+
+```tsx
+// After
+class UserForm extends Component {
+  initial = { name: '', email: '' };
+  name = '';
+  email = '';
+  saving = false;
+
+  // ...dirty and save() as before
+
+  render(props = {} as { onSaved: () => void }) {
+    const { name, email, saving, dirty, save } = this;
+
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save().then(props.onSaved);
+        }}>
+        <input value={name} onChange={(e) => (this.name = e.target.value)} />
+        <input value={email} onChange={(e) => (this.email = e.target.value)} />
+        <button disabled={!dirty || saving}>Save</button>
+      </form>
+    );
+  }
+}
+
+<UserForm onSaved={close} />;
+```
+
+The instance is created when `<UserForm />` first renders and destroyed when it unmounts. Every field is now an optional, typed prop, and other props are declared on `render()`.
+
+A prop is assigned again on each render of the parent, so `<UserForm name={user.name} />` undoes what was typed whenever the parent renders. To fill in a form the user then edits, use `is`, which runs once:
+
+```tsx
+<UserForm is={() => ({ ...user, initial: user })} onSaved={close} />
+```
+
+If a field is an async `set()`, the Component is already its Suspense boundary. Set `fallback` to something: by default it shows nothing.
+
+The Component form is not shorter than the hook form. But the class provides itself, so a view that grows splits into functions that call `UserForm.get()`.
+
+If the state turns out to be shared - a second view needs it - keep it a `Model`, place it with `<Component for>`, and let each view read it with `.get()`. See [Share state](/react/migrating-from-hooks/sharing).

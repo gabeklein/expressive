@@ -1,0 +1,125 @@
+---
+title: Share State
+description: In place of a context, its provider, and hooks that return an object
+---
+
+A class is its own context. Put it above the views that read it, and each asks for it by name.
+
+## Replace a context
+
+`<Component for>` creates an instance and provides it to what it wraps:
+
+```tsx
+// Before
+const ThemeContext = createContext<{ color: string; toggle: () => void }>(
+  null!
+);
+
+function App() {
+  const [color, setColor] = useState('blue');
+  const toggle = useCallback(
+    () => setColor((c) => (c === 'blue' ? 'red' : 'blue')),
+    []
+  );
+  return (
+    <ThemeContext.Provider value={{ color, toggle }}>
+      <Header />
+      <Main />
+    </ThemeContext.Provider>
+  );
+}
+```
+
+```tsx
+// After
+class Theme extends Model {
+  color = 'blue';
+  toggle() {
+    this.color = this.color === 'blue' ? 'red' : 'blue';
+  }
+}
+
+function App() {
+  return (
+    <Component for={Theme}>
+      <Header />
+      <Main />
+    </Component>
+  );
+}
+
+function Header() {
+  const { color, toggle } = Theme.get();
+  return (
+    <button style={{ color }} onClick={toggle}>
+      {color}
+    </button>
+  );
+}
+```
+
+The class is the context key. Before, `Main` re-rendered with the context if it read any of it. Now each view re-renders for the fields it reads.
+
+One element provides one instance, and the instances in its fields. So several need one element, not one each:
+
+```tsx
+class Control extends Model {
+  theme = new Theme();
+  auth = new Auth();
+}
+
+<Component for={Control}>
+  <App />
+</Component>;
+
+function Header() {
+  const { color } = Theme.get();
+  // resolves from Control.theme
+}
+```
+
+> App-wide state needs one element at the top - a `Global` Component without a `render()`, whose fields are `Theme` and the rest. Anything below finds each with `Theme.get()`. [See it in the Playground.](/examples/composition/globals)
+
+Extend `Component` instead when the owner has something to show or to catch: a `Boundary` that handles errors for what it wraps, or a `Toasts` that renders messages beside the app.
+
+## Replace a custom hook
+
+A custom hook that returns an object is the easiest to move. This:
+
+```ts
+function useCart() {
+  const [items, setItems] = useState<Item[]>([]);
+  const total = useMemo(
+    () => items.reduce((s, i) => s + i.price * i.qty, 0),
+    [items]
+  );
+  const add = useCallback((item: Item) => setItems((xs) => [...xs, item]), []);
+  const remove = useCallback(
+    (id: string) => setItems((xs) => xs.filter((x) => x.id !== id)),
+    []
+  );
+  return { items, total, add, remove };
+}
+```
+
+Becomes:
+
+```ts
+class Cart extends Model {
+  items: Item[] = [];
+
+  get total() {
+    return this.items.reduce((s, i) => s + i.price * i.qty, 0);
+  }
+
+  add(item: Item) {
+    this.items = [...this.items, item];
+  }
+
+  remove(id: string) {
+    this.items = this.items.filter((x) => x.id !== id);
+  }
+}
+```
+
+Each call of `useCart()` made a separate cart. One `Cart` is shared by everything under its `<Component for>`, and runs in a test without rendering.

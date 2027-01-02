@@ -33,7 +33,7 @@ const SOURCES = {
 
 export default class React extends Vertical {
   site = 'Expressive for React';
-  pages = ['getting-started', 'migrating-from-hooks', 'comparisons', 'styling'];
+  pages = ['getting-started', 'comparisons', 'styling', 'migrating-from-hooks'];
 
   Index() {
     return (

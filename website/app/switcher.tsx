@@ -106,7 +106,6 @@ export class Switcher extends Component {
 
 style(Switcher, ($) => ({
   _root: {
-    marginTop: -2,
     $md: { position: 'relative', marginInlineStart: 4 }
   },
   _button: {
