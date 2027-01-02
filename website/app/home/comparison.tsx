@@ -64,5 +64,10 @@ export function Aside({ children }: { children?: Component.Node }) {
 }
 
 style(Aside, {
-  _p: { maxWidth: 672, margin: [40, 'auto', 0], textAlign: 'center', textWrap: 'balance' }
+  _p: {
+    maxWidth: 672,
+    margin: [40, 'auto', 0],
+    textAlign: 'center',
+    textWrap: 'balance'
+  }
 });

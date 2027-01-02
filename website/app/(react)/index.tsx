@@ -1,9 +1,11 @@
 import { Basics } from '../home/basics';
 import { Begin } from '../home/begin';
 import { Benefits } from '../home/benefits';
+import { Classic } from '../home/classic';
 import { Aside, Comparison } from '../home/comparison';
 import { Open } from '../home/open';
 import { Snippet } from '../home/snippet';
+import classic from '../home/snippets/compare/classic.tsx?snippet';
 import expressive from '../home/snippets/compare/expressive.tsx?snippet';
 import hooks from '../home/snippets/compare/hooks.tsx?snippet';
 import jotai from '../home/snippets/compare/jotai.tsx?snippet';
@@ -21,6 +23,7 @@ const INSTALL = 'npm install @expressive/mvc @expressive/react';
 const SOURCES = {
   FooBarBaz: expressive,
   Hooks: hooks,
+  'React class': classic,
   Zustand: zustand,
   Jotai: jotai,
   Redux: redux,
@@ -37,7 +40,7 @@ export default class React extends Vertical {
       <Landing
         name="React"
         of="@expressive/react"
-        kicker="Classes for the app you have"
+        kicker="The class component, reimagined"
         title={
           <>
             Keep React.
@@ -55,55 +58,55 @@ export default class React extends Vertical {
             <SearchResult />
           </>
         }>
-          <Comparison
-            shaded
-            kicker="For local state"
-            title="The same logic."
-            ending="Half the noise."
-            about="Say you want a widget that owns a few values and re-renders when they change. Every example has the same state and behavior - in Expressive, the widget is the class."
-            of={SOURCES}>
-            <Open example="essentials/counter" />
-            <Aside>
-              With MVC, destructuring <em>is</em> your dependency list. Just read
-              a field to subscribe to it. No setters, dependency arrays, or
-              memoized callbacks.
-            </Aside>
-          </Comparison>
-          <Basics />
-          <Benefits />
-          <Ways
-            title="Where to go."
-            of={[
-              {
-                to: '/react/migrating-from-hooks',
-                label: 'Migrating from hooks',
-                about: 'One component at a time, side by side'
-              },
-              {
-                to: '/react/comparisons',
-                label: 'Comparisons',
-                about: 'Beside other state libraries, feature by feature'
-              },
-              {
-                to: '/react/styling',
-                label: 'Styling',
-                about: 'Rules beside the component, on React’s own renderer'
-              },
-              {
-                to: '/mvc',
-                label: 'The classes themselves',
-                about: 'Models, components and context, in full'
-              }
-            ]}
-          />
-          <Begin
-            title="Move just one feature out of hooks."
-            about="Start with one, leave the rest. See how it feels."
-            install={INSTALL}
-            ask="Ask your agent if MVC is right for you.">
-            The agent skill gives your coding agent the full API and best
-            practices.
-          </Begin>
+        <Classic />
+        <Comparison
+          kicker="For local state"
+          title="The same logic."
+          ending="Half the noise."
+          about="Say you want a widget that owns a few values and re-renders when they change. Every example has the same state and behavior - in Expressive, the widget is the class."
+          of={SOURCES}>
+          <Open example="essentials/counter" />
+          <Aside>
+            With MVC, destructuring <em>is</em> your dependency list. Just read
+            a field to subscribe to it. No setters, dependency arrays, or
+            memoized callbacks.
+          </Aside>
+        </Comparison>
+        <Basics />
+        <Benefits />
+        <Ways
+          title="Where to go."
+          of={[
+            {
+              to: '/react/migrating-from-hooks',
+              label: 'Migrating from hooks',
+              about: 'One component at a time, side by side'
+            },
+            {
+              to: '/react/comparisons',
+              label: 'Comparisons',
+              about: 'Beside other state libraries, feature by feature'
+            },
+            {
+              to: '/react/styling',
+              label: 'Styling',
+              about: 'Rules beside the component, on React’s own renderer'
+            },
+            {
+              to: '/mvc',
+              label: 'The classes themselves',
+              about: 'Models, components and context, in full'
+            }
+          ]}
+        />
+        <Begin
+          title="Move just one feature out of hooks."
+          about="Start with one, leave the rest. See how it feels."
+          install={INSTALL}
+          ask="Ask your agent if MVC is right for you.">
+          The agent skill gives your coding agent the full API and best
+          practices.
+        </Begin>
       </Landing>
     );
   }
