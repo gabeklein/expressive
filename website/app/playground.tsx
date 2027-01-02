@@ -71,8 +71,10 @@ style(Playground, ($) => ({
     '--ui-accent': $.accent,
     '--ui-highlight': '#7864f799'
   },
-  /** With no headings beside it, it has their room. */
-  _whole: { $xl: { marginInlineEnd: -252 } },
+  /** With no headings beside it, it has their room, over the empty column. */
+  _whole: {
+    $xl: { position: 'relative', zIndex: 1, marginInlineEnd: -252 }
+  },
   _panes: { position: 'relative' },
   _pane: {
     flex: 1,
