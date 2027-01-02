@@ -24,7 +24,6 @@ function mountElement(fiber: Fiber, value: VNode, parent: globalThis.Node, befor
     () => namespace ? activeDocument().createElementNS(SVG, tag) : activeDocument().createElement(tag),
     (node) => node.nodeType == 1 && (node as Element).localName == tag && ((node as Element).namespaceURI == SVG) == !!namespace
   );
-  fiber.events = new Map();
 
   const adopting = adopted(element);
 
@@ -144,13 +143,13 @@ function patchProp(fiber: Fiber, element: Element, key: string, previous: any, n
     const lower = (capture ? key.slice(2, -7) : key.slice(2)).toLowerCase();
     const name = lower == 'doubleclick' ? 'dblclick' : lower;
     const id = `${name}:${capture}`;
-    const current = fiber.events!.get(id);
+    const current = fiber.events?.get(id);
 
     if (current) element.removeEventListener(name, current, capture);
     if (typeof next == 'function') {
-      fiber.events!.set(id, next);
+      (fiber.events ||= new Map()).set(id, next);
       element.addEventListener(name, next, capture);
-    } else fiber.events!.delete(id);
+    } else fiber.events?.delete(id);
     return;
   }
 
@@ -251,7 +250,7 @@ function detachRef(fiber: Fiber) {
 
 function unmountElement(fiber: Fiber) {
   detachRef(fiber);
-  for (const [id, listener] of fiber.events!) {
+  for (const [id, listener] of fiber.events || []) {
     const [name, capture] = id.split(':');
     (fiber.start as Element).removeEventListener(name, listener, capture === 'true');
   }

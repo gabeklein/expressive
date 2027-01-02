@@ -1144,11 +1144,35 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const { moduleGraph, pluginContainer } = ssr;
       const load = pluginContainer.load.bind(pluginContainer);
       const changed = moduleGraph.onFileChange.bind(moduleGraph);
+      const resolveId = pluginContainer.resolveId.bind(pluginContainer);
+      /** What each import resolved to, by the id of the module importing it. */
+      const imported = new Map<string, Map<string, { at: Promise<string | undefined>; again: () => Promise<string | undefined> }>>();
 
       moduleGraph.onFileChange = file => void (isRenewed(file) || changed(file));
 
+      /** The folders of those modules and the ones above, each by its stamp as an import was last resolved - a file added or gone changes it. */
+      const folders = new Map<string, string | undefined>();
+
+      pluginContainer.resolveId = (spec, importer, options) => {
+        const found = resolveId(spec, importer, options);
+        const from = importer ?? "";
+        const known = imported.get(from) ?? new Map();
+        const idOf = (found: ReturnType<typeof resolveId>) => found.then(at => at?.id, () => undefined);
+
+        imported.set(from, known.set(spec, { at: idOf(found), again: () => idOf(resolveId(spec, importer, options)) }));
+
+        return found;
+      };
+
       pluginContainer.load = id => {
-        if (!/^\0|\/node_modules\//.test(id)) loaded.set(id, stampOf(fileOf(id)));
+        const file = fileOf(id);
+
+        imported.delete(id);
+
+        if (!/^\0|\/node_modules\//.test(id)) {
+          loaded.set(id, stampOf(file));
+          for (const dir of [dirname(file), dirname(dirname(file))]) if (!folders.has(dir)) folders.set(dir, stampOf(dir));
+        }
 
         return load(id);
       };
@@ -1265,8 +1289,52 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           else if (holds(full)) basedOn(full);
       };
 
+      let added = 0;
+      let heard = 0;
+
+      /** Has modules run again whose imports resolve to another file since one was added or gone - Vite keeps what each resolved to. */
+      const readdress = async () => {
+        const shifted = [...folders].map(([dir, was]) => ({ dir, was, at: stampOf(dir) })).filter(({ was, at }) => was !== at);
+
+        const count = added;
+
+        if (count === heard && !shifted.length) return;
+
+        const moved = new Set<EnvironmentModuleNode>();
+        const answers: (() => void)[] = [];
+
+        await pluginContainer.watchChange(root, { event: "create" });
+
+        for (const [from, specs] of [...imported])
+          for (const [spec, known] of [...specs]) {
+            const was = await known.at;
+            const now = await known.again();
+
+            if (was === now) continue;
+
+            answers.push(() => (known.at = Promise.resolve(now)));
+            (moduleGraph as unknown as { _unresolvedUrlToModuleMap: Map<string, unknown> })._unresolvedUrlToModuleMap.delete(spec);
+            for (const mod of [moduleGraph.getModuleById(from), moduleGraph.getModuleById(was ?? "")]) if (mod) moved.add(mod);
+          }
+
+        if (moved.size) {
+          scans.clear();
+          table = serverTable = undefined;
+          for (const mod of moved) moduleGraph.invalidateModule(mod);
+          await host.renew([...moved].map(({ id }) => id!));
+        }
+
+        heard = count;
+        for (const answer of answers) answer();
+        for (const { dir, at } of shifted) folders.set(dir, at);
+      };
+
+      server.watcher.on("add", () => added++);
+
       /** Has the app's modules loaded run again where not as last saved, before the watcher tells of it - an old gate, or what one imports, might let in what the new one refuses. */
       const renew = async () => {
+        await readdress();
+
         const changed = [...loaded].filter(([id, at]) => stampOf(fileOf(id)) !== at).map(([id]) => ({ id, file: fileOf(id), at: stampOf(fileOf(id)) }));
 
         if (!changed.length) return;
@@ -1286,9 +1354,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       let renewing = Promise.resolve();
 
-      /** Renews for one request at a time, so none runs what another is having run again. */
-      const renewal = () => {
-        const done = renewing.then(renew);
+      /** Takes one step at a time, so no request runs what another is having run again. */
+      const inTurn = (step: () => Promise<void>) => {
+        const done = renewing.then(step);
 
         renewing = done.catch(() => {});
         return done;
@@ -1599,7 +1667,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           if (broken) return await send(res, Response.json({ message: stripVTControlCharacters(broken) }, { status: 500 }));
           if (!called && (owned ? stubbed(request) : skipped(request))) return next();
           if (!owned && !calling) refresh();
-          await renewal();
+          await inTurn(renew);
           const settings = await api.config();
 
           if (!owned && !called && !settings.handle) return next();

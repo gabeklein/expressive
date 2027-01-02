@@ -389,6 +389,7 @@ describe('hydrate', () => {
 
     sheet.textContent = css;
 
+    const server = [...sheet.sheet!.cssRules] as CSSStyleRule[];
     const early = document.body.appendChild(document.createElement('div'));
     const root = attached();
 
@@ -397,8 +398,8 @@ describe('hydrate', () => {
     hydrate(<Card />, root);
 
     const other = early.querySelector('b')!;
-    const server = [...sheet.sheet!.cssRules] as CSSStyleRule[];
 
+    expect(server.length).toBe(1);
     expect(server.some((rule) => other.matches(rule.selectorText))).toBe(false);
 
     sheet.remove();

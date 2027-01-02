@@ -59,6 +59,9 @@ const Observing: unique symbol = Symbol('Observing');
 /** Event every observer treats as watched, to force a refresh. */
 const REFRESH = Symbol.for('@expressive/mvc.refresh');
 
+/** Filter shared by every listener for destroy alone. */
+const ENDED = new Set<Observer.Signal>([null]);
+
 interface Observable { [Observer]?: Observer | null }
 interface Observed { [Observing]?: Observing }
 
@@ -168,7 +171,7 @@ function listener<T extends object>(
   const o = observer(subject, true);
 
   if (select !== undefined && !(select instanceof Set))
-    select = new Set([select]);
+    select = select === null ? ENDED : new Set([select]);
 
   if (o.ready && !select) callback(true);
 

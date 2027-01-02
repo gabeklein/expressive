@@ -44,6 +44,24 @@ describe('blocked', () => {
   });
 });
 
+describe('undeclared', () => {
+  it('will not read the style of an element without declarations', () => {
+    const read = vi.spyOn(HTMLElement.prototype, 'style', 'get');
+
+    try {
+      const root = place(createElement('p', { className: 'plain' }, createElement('b', null)));
+
+      expect(root.innerHTML).toContain('<p class="plain"><b></b></p>');
+      expect(read).not.toBeCalled();
+
+      place(createElement('p', { style: { color: 'red' } }));
+      expect(read).toBeCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+});
+
 describe('important', () => {
   const important = { marginTop: '2px !important', '--gap': '1px!IMPORTANT' };
 
