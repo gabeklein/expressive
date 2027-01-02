@@ -13,6 +13,7 @@ import type { Model } from "@expressive/mvc";
 import { Current } from "@expressive/rpc";
 import { Web } from "@expressive/web/web";
 
+import { saveOnWait } from "../../test.setup";
 import { Platform } from "../platform";
 import { clientBuild as client, runBuild, serverBuild as server, type BuildOptions } from "./build";
 import type { Kept } from "./modules";
@@ -1117,7 +1118,8 @@ describe("vite host", { timeout: 30_000 }, () => {
       "api/orders.ts": `export async function list() { return "one"; }`,
       "lib/orders.ts": `import { list } from "../api/orders"; export const load = () => list(); import.meta.hot.accept();`,
     }));
-    const server = await serve(root);
+    const handled = new Set<string>();
+    const server = await serve(root, expressive(), SOURCES, [{ name: "handled", hotUpdate: { order: "post", handler() { handled.add(this.environment.name); } } }]);
     const client = server.environments.client;
     const sent: { type: string }[] = [];
 
@@ -1129,8 +1131,10 @@ describe("vite host", { timeout: 30_000 }, () => {
 
     const edit = async (file: string, source: string) => {
       sent.length = 0;
+      handled.clear();
       writeFileSync(join(root, file), source);
       server.watcher.emit("change", join(root, file));
+      await vi.waitFor(() => expect([...handled].sort()).toEqual(Object.keys(server.environments).sort()), { timeout: 15_000 });
       await new Promise(resolve => setTimeout(resolve, 400));
 
       return sent.map(({ type }) => type);
@@ -2289,20 +2293,20 @@ describe("vite host", { timeout: 30_000 }, () => {
       await server.listen(0);
       for (const page of ["index.tsx", "(admin)/index.tsx", "(admin)/(users)/index.tsx"]) await server.transformRequest(`/app/${page}`);
 
-      const status = async (source: string) => {
+      const list = async () => (await fetch(new URL("/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" })).status;
+      const save = (source: string) => {
         writeFileSync(gate, source);
         server.watcher.emit("change", gate);
-        return (await fetch(new URL("/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" })).status;
       };
+      const status = (source: string) => (save(source), list());
 
       expect(await status("")).toBe(500);
       expect(await status(files["app/(admin)/_index.ts"])).toBe(403);
 
-      setTimeout(() => writeFileSync(gate, files["app/(admin)/_index.ts"]), 30);
-      expect(await status("export async function save() {}")).toBe(403);
-
-      const again = (source: string, ms: number) => setTimeout(() => writeFileSync(gate, source), ms);
-      const list = async () => (await fetch(new URL("/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" })).status;
+      save("export async function save() {}");
+      const rewritten = saveOnWait(100, gate, () => save(files["app/(admin)/_index.ts"]));
+      expect(await list()).toBe(403);
+      expect(rewritten).toHaveBeenCalled();
 
       expect(await status("")).toBe(500);
       writeFileSync(gate, files["app/(admin)/_index.ts"]);
@@ -2310,8 +2314,9 @@ describe("vite host", { timeout: 30_000 }, () => {
 
       rmSync(gate);
       server.watcher.emit("unlink", gate);
-      again(files["app/(admin)/_index.ts"], 30);
+      const restored = saveOnWait(100, gate, () => writeFileSync(gate, files["app/(admin)/_index.ts"]));
       expect(await list()).toBe(403);
+      expect(restored).toHaveBeenCalled();
 
       rmSync(gate);
       server.watcher.emit("unlink", gate);
@@ -4061,14 +4066,13 @@ describe("vite host", { timeout: 30_000 }, () => {
       await server.listen(0);
       await server.transformRequest("/app/index.tsx");
 
-      const status = async (source: string) => {
-        writeFileSync(join(root, "api/admin/index.ts"), source);
-        server.watcher.emit("change", join(root, "api/admin/index.ts"));
-
-        const reply = await fetch(new URL("/api/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-
-        return reply.status;
+      const index = join(root, "api/admin/index.ts");
+      const list = async () => (await fetch(new URL("/api/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status;
+      const save = (source: string) => {
+        writeFileSync(index, source);
+        server.watcher.emit("change", index);
       };
+      const status = (source: string) => (save(source), list());
 
       expect(await status(gate)).toBe(403);
       expect(await status("")).toBe(500);
@@ -4089,13 +4093,16 @@ describe("vite host", { timeout: 30_000 }, () => {
       expect(await status("export { default } from '../../lib/gate';")).toBe(403);
       expect(await status("export { missing as default } from '../../lib/gate';")).toBe(500);
 
-      setTimeout(() => writeFileSync(join(root, "api/admin/index.ts"), gate), 30);
-      expect(await status("export async function open() {}")).toBe(403);
+      save("export async function open() {}");
+      const rewritten = saveOnWait(100, index, () => save(gate));
+      expect(await list()).toBe(403);
+      expect(rewritten).toHaveBeenCalled();
 
-      rmSync(join(root, "api/admin/index.ts"));
-      server.watcher.emit("unlink", join(root, "api/admin/index.ts"));
-      setTimeout(() => writeFileSync(join(root, "api/admin/index.ts"), gate), 30);
-      expect((await fetch(new URL("/api/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(403);
+      rmSync(index);
+      server.watcher.emit("unlink", index);
+      const restored = saveOnWait(100, index, () => writeFileSync(index, gate));
+      expect(await list()).toBe(403);
+      expect(restored).toHaveBeenCalled();
     });
 
     it("will refuse in a build a folder whose gate comes from elsewhere as no function, and fail one left out by export *", async () => {
