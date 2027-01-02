@@ -4,6 +4,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Component } from "@expressive/mvc";
 import { Route } from "@expressive/url";
+import { renderToString } from "@expressive/dom/server";
+import { jsx } from "@expressive/dom/jsx-runtime";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -2511,6 +2513,32 @@ describe("pages", () => {
 
     await shows(() => view.querySelector("p")?.textContent, "leafc");
     expect(view.querySelectorAll('nav a[href="/c"]')).toHaveLength(1);
+  });
+
+  it("will name an index in NavLinks by its class's label, listing a section once", async () => {
+    const NAV = (name: string, label: string) => `import { NavLinks, Route } from "@expressive/web"; export default class ${name} extends Route { label = "${label}"; Frame({ children }) { return <><nav id="${name}"><NavLinks /></nav>{children}</>; } Index() { return <b>{[Route.get(), Route.get().parent, Route.get().parent?.parent].map(route => route?.label).join()}</b>; } }`;
+    const files = {
+      "index.tsx": NAV("Site", "Home"),
+      "(guides)/index.tsx": NAV("Guides", "Guides"),
+      "(guides)/(setup).tsx": `${ROUTE} export default class Setup extends Route { label = "Setup"; Index() { return <i>{Route.get().parent.parent.parent.label}</i>; } Default() { return <p>lost</p>; } }`,
+    };
+    const { view, module } = await app(files, "/guides");
+    const links = (root: ParentNode, id: string) => [...root.querySelectorAll(`#${id} a`)].map(a => `${a.getAttribute("href")} ${a.textContent}`);
+    const site = ["/ Home", "/guides Guides", "/guides/setup Setup"];
+    const guides = ["/guides Guides", "/guides/setup Setup"];
+    const served = document.createElement("div");
+
+    served.innerHTML = (await renderToString(jsx(module.default, {}))).html;
+    expect([links(served, "Site"), links(served, "Guides")]).toEqual([site, guides]);
+
+    await shows(() => view.querySelector("b")?.textContent, ",Guides,Guides");
+    expect([links(view, "Site"), links(view, "Guides")]).toEqual([site, guides]);
+    go("/guides/setup");
+    await shows(() => view.querySelector("i")?.textContent, "Guides");
+    expect([links(view, "Site"), links(view, "Guides")]).toEqual([site, guides]);
+    go("/");
+    await shows(() => view.querySelector("b")?.textContent, ",Home,Home");
+    expect(links(view, "Site")).toEqual(site);
   });
 
   it("will refuse a name at runtime that generation didn't list", async () => {
