@@ -155,6 +155,8 @@ const serve = Remote.handle(host, { expose: { User: ["name"], Post: ["author", "
 Under `@expressive/web` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to the function `Class.server()` returns, answering as `Remote.handle` does - every stored property its column doesn't keep back, nothing of a class with neither rule. So give the class its static `read` and `write` - its body never reaches the browser.
 
 - Runs: `load(where, limit, offset)`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. `where(filter, limit?)` holds a `Type.List` and `count` counts, as on a server - a list adds what its own `insert` makes, drops what this page deletes, and one over 1000 rows needs a `limit`. `load`, `one` and a list's `insert` resolve entities on Model, one per key per class; `query` and the class's own `insert` resolve plain rows; a client `class Shown extends Note` adds members.
+- An entity's `set` resolves once the server replies. Columns the server sets, such as `date.updated()`, change then, if `read` covers the row.
+- A raw request, as a test posts, gets `{ data }`, or `{ error: { code, message } }` for a refusal - status 200 either way. An `insert` answers `{}` unless it has `returns: true`.
 - An entity a server function returns arrives as that class's entity, `set` and `delete` working - a plain row if its own class is not exported from a server module, the page never uses it or the caller is refused its schema. Its `toJSON()` decides what is sent, not the `read` rule.
 - A calendar day (`date({ datatype: "date" })`) is the same day on both sides, as local midnight on each - through reads, writes, filters, `Query` and returned entities. In a plain row a function returns (`query()`, `columns`) it is a Date, so an instant: send `toJSON()`. A function given a page's entity gets the day as `YYYY-MM-DD`.
 - Throws, naming the method: `get(id)`, `new`, `query(callback)`, `query` with `from`, writes by filter, insert options.
@@ -223,7 +225,7 @@ await ann.delete();
 ```
 
 - `insert`, `new`, `update` and `Query` writes throw for a key that isn't a column unless its value is `undefined`; a server `entity.set` skips one. Keep view state `private` or `protected` - public, its type asks `insert` for it.
-- An instance is read-only - assigning a field throws. Write with `await entity.set(patch)`: it writes, then settles stored values in, notifying once. `null` clears a nullable column. A patch naming no column with a value - `{}`, unknown keys, only `undefined` - writes nothing, `update` columns included. Other `set` forms are Model's.
+- An instance is read-only - assigning a field throws. Write with `await entity.set(patch)`: it writes, then settles stored values in, notifying once. `null` clears a nullable column. A patch naming no column with a value - `{}`, unknown keys, only `undefined` - writes nothing, `update` columns included; values equal to the current ones are written, hooks run. Other `set` forms are Model's.
 - `Type.new(values)` returns the instance at once; columns suspend until the row lands. A failed insert destroys it and rejects awaits.
 - `User.update(id, ...)` / `User.delete(id)` and query writes settle into or destroy loaded instances.
 - `entity.columns` is its row in the shape `insert` takes, never loading; `entity.get()` is the full snapshot.
@@ -400,7 +402,7 @@ Rules apply to requests - through a server module or `Remote.handle` - never to 
 - Insert - refused unless the row it would write matches. The filter fills nothing, so a property it names comes from the client or a default - from the default alone where `expose` hides it.
 - Update or delete by id - reaches only rows inside the filter, else `denied`, whether the row is outside or missing; the page's entity keeps its values. Under `true` a missing id resolves, writing nothing.
 - An update may write a property the filter names only with a matching value. Under a list the row must match one of the filters before and one after.
-- Upsert - the conflict target is the id (every part of a composite key) or one `unique` property, else `invalid`. Updating on conflict needs `write` for `"update"` too, and the row returns only where `read` covers it.
+- Upsert - the conflict target is the id (every part of a composite key) or one `unique` property, else `invalid`. Updating on conflict needs `write` for `"update"` too - a stored row outside the rule is `denied` - and the row returns only where `read` covers it.
 - Ordinary statics: a subclass inherits them, one it declares replaces its parent's, `super.read()` reaches it. Annotate `Type.Rule<Upload>` to type-check the filter - on a base always, else its inferred return type refuses a subclass's.
 - A class the browser also loads (`Remote`) declares them bodiless - `static read?(): Type.Rule<Upload>`, `static write?(op: "insert" | "update" | "delete"): Type.Rule<Upload>`, as on `Type` they are `protected`; its parent must have none with a body - and gets them assigned in server code: `Upload.read = () => true`.
 
@@ -421,7 +423,29 @@ Upload.on({                                                   // returns a remov
 
 - `insert(row)` runs for `new`, `insert` and upserts, whatever the upsert ends up doing; `update(row, next)` for `set`, `update(id)` and an upsert onto a row; `delete(row)` for instance `delete()` and `delete(id)`. The floor called directly, for a class the connection lists or has used, and a client's requests run them too - so prefer `delete` over `onDelete` for rules that must hold wherever a delete was called.
 - A write by filter, a `Query` write or a cascade skips them.
-- A throw cancels the write. A returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback.
+- A throw cancels the write. A returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback. Use it for an email or a file, not for a row that must be there.
+- `row` is read before the write, not in one step with it: overlapping updates can be given the same one.
+
+To record every change of a field, write the record in the hook and run each update in a transaction, in turn where one holds several - both rows land or neither, and each update sees the last:
+
+```ts
+Issue.on({
+  async update(row, next){
+    if (row.status != next.status)
+      await Change.insert({ issue: row.id, from: row.status, to: next.status });
+  }
+});
+
+// api/index.ts - a page's writes, and calls
+export default () => db.transaction(() => {
+  Session.new();   // the gate's Model, not an entity
+  return Current.get().next();
+});
+```
+
+- Make the gate's Models inside: one made before the transaction that queries in `new()` hangs the request. Return the reply. Gates are in `expressive-rpc/gates.md`.
+- On SQLite and PGlite the folder's requests then run one at a time. `PGConnection` runs transactions side by side, so two can still be given the same `row`.
+- A host without interactive transactions needs a database trigger.
 
 ## Live rows
 
