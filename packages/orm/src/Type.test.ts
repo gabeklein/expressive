@@ -2614,6 +2614,46 @@ describe("types", () => {
     expect(check).toBeTypeOf("function");
   })
 
+  it("will not type a getter as a column", () => {
+    class User extends Type {
+      readonly id = key();
+      readonly code = str();
+      name = str();
+      boss = one(User, null);
+      age?: number = num(null);
+
+      get label() {
+        return `${this.name}!`;
+      }
+
+      get nick() {
+        return this.name;
+      }
+
+      set nick(value: string) {
+        this.name = value;
+      }
+    }
+
+    type Keys = "name" | "boss" | "age" | "nick";
+
+    const check = () => {
+      User.query({ id: 1, name: "a" });
+      // @ts-expect-error
+      User.query({ label: "a" });
+      // @ts-expect-error
+      User.update(1, { label: "a" });
+      // @ts-expect-error
+      Query(where => where(User).label);
+
+      expectTypeOf<keyof Type.Insert<User>>().toEqualTypeOf<Keys | "id">();
+      expectTypeOf<keyof Type.Columns<User>>().toEqualTypeOf<Keys | "id">();
+      expectTypeOf<keyof Type.Compat<User>>().toEqualTypeOf<Keys>();
+    };
+
+    expect(check).toBeTypeOf("function");
+  })
+
   it("will type only stored members as columns", () => {
     class Draft extends Model {
       value = "";
