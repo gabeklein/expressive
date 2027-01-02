@@ -189,7 +189,6 @@ class Row extends Component {
     return scope ? scopeResolves(scope, entry.path, path) : !!match(base, to);
   }
 
-  /** A `:param` here is of a section the nav is inside, so the current URL has its value. */
   get path(): string {
     const { path } = this.listing!.entry;
 
