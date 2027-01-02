@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -483,6 +483,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     return dropped.size;
   };
 
+  /** A file's URL as Vite has it where imported. Under two at once, the runner runs a file twice - each waits for its code, and the last to get it drops the run the first began. */
+  const urlOf = (id: string) => (id.startsWith(`${root}/`) ? id.slice(root.length) : `/@fs/${id.replace(/^\//, "")}`);
+
   const ran = (id: string) => !!runner.evaluatedModules.getModuleById(id)?.promise;
 
   /** Imports the host's modules again. Where one fails as a class kept its last run's imports, that class is replaced first. */
@@ -656,9 +659,12 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       const found = await environment.pluginContainer.resolveId(url);
 
       await queue;
-      if (found) roots.set(url, found.id);
 
-      const module = await load(url);
+      const at = found && existsSync(found.id) ? urlOf(found.id) : url;
+
+      if (found) roots.set(at, found.id);
+
+      const module = await load(at);
 
       await settled();
       return module;

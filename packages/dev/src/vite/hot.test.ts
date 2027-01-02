@@ -49,6 +49,9 @@ async function app(files: Record<string, string>, installed = false, root = real
       serverHot(),
       {
         name: "reload",
+        async transform(_, id) {
+          await seen.reading?.(id);
+        },
         hotUpdate(update) {
           if (this.environment.name !== "ssr") return;
 
@@ -573,6 +576,42 @@ describe("Models", () => {
     expect((await load("job.ts")).job).toBe(job);
     seen.go();
     expect(await said).toBe("new");
+  });
+
+  it.each([
+    ["inside", ""],
+    ["outside", "../"],
+  ])("will run a file %s the app once where asked for as another imports it, before it has loaded", async (_, up) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "hot-")));
+
+    done.push(() => rmSync(dir, { recursive: true, force: true }));
+
+    const { load } = await app({
+      [`${up}data.ts`]: `${MVC}class Db extends Model { at = seen.runs = (seen.runs || 0) + 1; } export const db = Db.new(); await new Promise(resolve => setTimeout(resolve, 20));`,
+      "gate.ts": `export { db } from "./${up}data";`,
+    }, false, join(dir, "app"));
+
+    let read!: () => void;
+    const reading = new Promise<void>(resolve => (read = resolve));
+
+    seen.reading = async (id: string) => {
+      if (!id.endsWith("data.ts")) return;
+
+      seen.waiting = true;
+      await reading;
+    };
+
+    const gate = load("gate.ts");
+
+    await vi.waitFor(() => expect(seen.waiting).toBe(true));
+
+    const data = load(`${up}data.ts`);
+
+    await new Promise(resolve => setTimeout(resolve, 20));
+    read();
+
+    expect((await gate).db).toBe((await data).db);
+    expect(seen.runs).toBe(1);
   });
 
   it("will keep one in a file first imported during a request", async () => {
