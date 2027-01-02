@@ -1,5 +1,16 @@
 # @expressive/dev
 
+## 0.13.2
+
+### Patch Changes
+
+- [#1223](https://github.com/gabeklein/expressive/pull/1223) [`b9d98f3`](https://github.com/gabeklein/expressive/commit/b9d98f347d07b9c730e782db7cb614b1352f040a) In dev, the server runs the file an import now resolves to when one is added beside the file in use, or takes its place, such as `rule.ts` beside `rule/index.ts`. It kept running the old one until a restart, gates included.
+
+- [#1218](https://github.com/gabeklein/expressive/pull/1218) [`c4a93c0`](https://github.com/gabeklein/expressive/commit/c4a93c0f7fb1bd68b017bdd34dbe58711252f79c) In dev, when a file the server imports becomes a folder, requests are answered by the folder's `index` without waiting for the file watcher. A failed attempt to run edited code again is made again by the next request.
+- Updated dependencies [[`32d7cb8`](https://github.com/gabeklein/expressive/commit/32d7cb8b9800c9c4b9b04efac87560ef530ee1ca), [`74ca4b6`](https://github.com/gabeklein/expressive/commit/74ca4b6e266308baee089008223330d775058a3d), [`8a5d812`](https://github.com/gabeklein/expressive/commit/8a5d812892dad7eae1aba133ece144d7c3698d2d), [`080d5c0`](https://github.com/gabeklein/expressive/commit/080d5c0ded9a709bfa854f52f28b692548410dc1), [`9d93c49`](https://github.com/gabeklein/expressive/commit/9d93c4984af3d69f6d50c28cd4fc5a46c6dfe80c)]:
+  - @expressive/mvc@0.102.2
+  - @expressive/url@0.15.4
+
 ## 0.13.1
 
 ### Patch Changes
