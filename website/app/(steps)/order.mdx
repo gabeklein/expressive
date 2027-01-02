@@ -1,0 +1,164 @@
+---
+title: Order
+description: Run steps in turn, skip them, loop, end early, and run again
+---
+
+Steps run in the order they are called. Each one finishes, with everything it called in turn, before the next one starts.
+
+## Two ways to write it
+
+`run` can list the steps, or each step can call the next:
+
+```ts
+async run() {
+  this.bookFlight();
+  this.bookHotel();
+
+  await this;
+}
+```
+
+```ts
+async run() {
+  this.bookFlight();
+
+  await this;
+}
+
+protected async bookFlight() {
+  this.flight = await flights.book(this.to);
+  this.bookHotel();
+}
+```
+
+List them in `run` when the order is fixed, as it is easier to read. Call the next one from a step when it depends on what the step found.
+
+In that second form, the call has to be the last thing the step does. A write or an `await` after it fails the run.
+
+## Skip and choose
+
+A step is called or it isn't, so a plain `if` decides:
+
+```ts
+// invoice.ts
+import { Steps } from "@expressive/steps";
+
+const RATES: Record<string, number> = { PT: 0.23, DE: 0.19 };
+
+export class Invoice extends Steps {
+  country = "";
+  total = 0;
+  sent = "";
+
+  async run(amount: number) {
+    this.total = amount;
+    this.sent = "";
+
+    if (this.country in RATES) this.addTax(RATES[this.country]);
+
+    this.send();
+
+    await this;
+
+    return this.sent;
+  }
+
+  protected async addTax(rate: number) {
+    this.total *= 1 + rate;
+  }
+
+  protected async send() {
+    if (this.total > 1000) this.review();
+    else this.deliver();
+  }
+
+  protected async review() {
+    this.sent = "to an accountant";
+  }
+
+  protected async deliver() {
+    this.sent = "to the customer";
+  }
+}
+```
+
+An `if` in `run` decides before any step has run. `send` is a step of its own because it needs the total with tax.
+
+Pass an argument for what differs between calls, as with `rate`. Use a field for what several steps read.
+
+## Loop
+
+A plain loop works when the number is known: `for (const name of names) this.send(name)` sends them one after another. When it isn't, a step can call itself:
+
+```ts
+// pull.ts
+import { has } from "@expressive/mvc";
+import { Steps } from "@expressive/steps";
+
+async function read(url: string): Promise<{ rows: string[]; next?: number }> {
+  const reply = await fetch(url);
+
+  if (!reply.ok) throw new Error(`The server said ${reply.status}.`);
+
+  return reply.json();
+}
+
+export class Pull extends Steps {
+  url = "";
+  rows = has<string>();
+
+  async run() {
+    this.rows.clear();
+    this.load(1);
+
+    await this;
+
+    return this.rows.size;
+  }
+
+  protected async load(page: number) {
+    const { rows, next } = await read(`${this.url}?page=${page}`);
+
+    this.rows.push(...rows);
+
+    if (next) this.load(next);
+  }
+}
+```
+
+If the third page fails, the rows of the first two are taken out again. To keep them, call `this.then.commit()` in `load`, which makes each page [final](/steps/undo#a-point-of-no-return).
+
+## Carry on past a failure
+
+`.catch()` with nothing in it lets a step fail. What it did is undone, and the run goes on:
+
+```ts
+this.bookFlight();
+this.bookCar().catch();
+this.bookHotel();
+```
+
+To do something about the failure, see [Retries](/steps/retries).
+
+## End early
+
+`this.then.end()` in a step finishes the run there. Steps not yet started are dropped, what was done is kept, and `run` goes on from `await this` to return its result:
+
+```ts
+protected async look() {
+  this.found = await cache.find(this.name);
+
+  if (this.found) this.then.end();
+}
+```
+
+## Run again
+
+Calling `run` while one is going puts the second in line. Runs of one instance go one at a time, and one which fails doesn't stop the next.
+
+Fields keep their values from one run to the next. Clear at the top of `run` what the next should not see, as `this.sent = ""` does above.
+
+For several at the same time, make an instance for each.
+
+> [!WARNING]
+> `await trip` on an instance which isn't running **starts a run**, as `Steps` instances can be awaited. Keep the promise `run()` gave you, and await that.

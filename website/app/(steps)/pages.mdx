@@ -1,0 +1,85 @@
+---
+title: On a Page
+description: Show a run as it goes, with the buttons that apply
+---
+
+A `Steps` class is a [Model](/mvc/guides/state-classes), so a component which reads its fields draws again when they change. The same goes for `then.status` and what else is on `then`.
+
+This uses `Trip` from [Getting Started](/steps/getting-started):
+
+```tsx
+// booking.tsx
+import { Component } from "@expressive/mvc";
+import { Trip } from "./trip.ts";
+
+const DOING: Record<string, string> = {
+  bookFlight: "Booking a flight",
+  bookHotel: "Booking a hotel"
+};
+
+export class Booking extends Component {
+  trip = new Trip();
+
+  book(to: string) {
+    this.trip.to = to;
+    this.trip.run().catch(() => {});
+  }
+
+  render() {
+    const { book, trip } = this;
+    const { flight, hotel, then } = trip;
+    const { active, error, status } = then;
+    const running = status == "running";
+
+    return (
+      <section>
+        {running && active && <p>{DOING[active]}</p>}
+        {status == "failed" && <p>{String(error)}</p>}
+        {flight && <p>Flight: {flight}</p>}
+        {hotel && <p>Hotel: {hotel}</p>}
+        {running ? (
+          <button onClick={() => then.abort()}>Cancel</button>
+        ) : (
+          <>
+            <button onClick={() => book("Porto")}>Porto</button>
+            <button onClick={() => book("Lisbon")}>Lisbon</button>
+          </>
+        )}
+      </section>
+    );
+  }
+}
+```
+
+For Lisbon, the flight appears, and goes again when there is no hotel.
+
+A component already extends `Component`, so it holds the steps in a field. Any Model can.
+
+## What there is to show
+
+| On `trip.then` | |
+| --- | --- |
+| `status` | `idle`, `running`, `waiting`, or how the last run ended: `failed`, `stopped`, `aborted`. A run which finished leaves `idle` |
+| `active` | The name of a step in progress |
+| `error` | What failed the last run, until the next one starts |
+| `waiting` | The [waits](/steps/waiting) open now |
+| `queue` | Arguments of the runs in line |
+| `runs` | How many have ended, in any way |
+
+`status` says `failed` or `aborted` as soon as the undo begins. `run` settles once it is done.
+
+For progress, write to a field in each step. If the run is undone, that field goes back with the rest. A message which should outlast a failure is written in `run`, after `await this`, as [Undo](/steps/undo#clean-up-either-way) shows.
+
+## Handle the failure
+
+`run` rejects when the run fails. Either `await` it, or add a `.catch` as above and show `status` instead. A failure nobody handles is thrown as an uncaught error: on a page it is logged, and in Node it ends the process.
+
+## Leaving the page
+
+When the component goes away, its `trip` goes too. The run stops after the call in progress, and what it did is kept. To undo it, give `Trip` a [cleanup](/steps/undo#cancel). Closing the tab runs neither.
+
+Work which has to finish belongs [on a server](/steps/servers), with the page following along.
+
+## A whole one
+
+[Checkout](/steps/checkout) is a running example, with an approval, a retry with another card, and a record of each step.

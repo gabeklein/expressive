@@ -115,7 +115,7 @@ export const GET = () => Ticket.query();
 
 ## Undo a half-finished request
 
-Buying a ticket charges a card and then writes a row. If the row fails, the charge has to go back. [Steps](https://github.com/gabeklein/expressive/tree/main/packages/steps#readme) keeps each action beside its undo:
+Buying a ticket charges a card and then writes a row. If the row fails, the charge has to go back. [Steps](/steps) keeps each action beside its undo:
 
 ```ts
 // models/purchase.ts

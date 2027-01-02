@@ -1,0 +1,127 @@
+---
+title: Undo
+description: Exactly what goes back when a step fails, what doesn't, and what happens in a crash
+---
+
+These examples continue the trip from [Getting Started](/steps/getting-started).
+
+When a step fails, its run is taken back:
+
+1. Steps still running are told to stop, and have to finish.
+2. Each `reset` runs, the newest step's first.
+3. Fields go back to what they were before each step.
+4. `run` rejects with the error.
+
+## What goes back
+
+| Changed in a step | When the run fails |
+| --- | --- |
+| A field of the class | Put back |
+| A `has()` list or a `map()` of the class | Put back |
+| A flight, a payment, an email, a file, a row | Only what your `reset` does about it |
+| A plain array changed in place, as `list.push()` does | Kept. Assign a new array, or use `has()` |
+| A field of another Model | Kept |
+
+Fields that `run` itself writes are kept too.
+
+## Register it right after the call
+
+```ts
+protected async bookFlight() {
+  const id = await flights.book(this.to);
+
+  this.flight = id;
+  this.then.on({ reset: () => flights.cancel(id) });
+}
+```
+
+Use `id` in the `reset` rather than `this.flight`, which a later step may have changed.
+
+Give the last step one as well. Nothing after it can fail, but the run may be [cancelled](#cancel) while its call is out. The call still finishes, and its `reset` then runs.
+
+Three cases need some thought:
+
+- **The call fails, but did its work.** If the airline took the booking and its reply was lost, the step fails before there is a `reset`. Send a key of your own with the request, so you can look it up or safely send it again.
+- **A `reset` fails.** The undo stops there. The resets of earlier steps don't run, and `run` rejects with this new error in place of the first. Catch inside the `reset` whatever should not stop the others, and record it somewhere a person will look:
+
+  ```ts
+  this.then.on({
+    reset: () => flights.cancel(id).catch((error) => report(error, id))
+  });
+  ```
+
+- **It can't be undone.** An email stays sent. Put such a step last.
+
+## A point of no return
+
+After `this.then.commit()`, a later failure undoes nothing from this step or from any before it:
+
+```ts
+protected async sendTickets() {
+  await mail.send(this.flight, this.hotel);
+
+  this.then.commit();
+  this.askForReview();
+}
+```
+
+If `askForReview` fails, the run still fails, but the trip stays booked.
+
+## Cancel
+
+From outside, a run ends early in one of two ways:
+
+| | Work done so far | `run` rejects with |
+| --- | --- | --- |
+| `trip.then.stop()` | Kept | `Steps.Stopped` |
+| `trip.then.abort()` | Undone | `Steps.Aborted` |
+
+Both take a reason, as in `abort("Changed my mind.")`, which becomes the message.
+
+A call that is already out has to finish first. Pass it `this.then.signal`, and it ends at once:
+
+```ts
+protected async compare() {
+  const reply = await fetch(this.url, { signal: this.then.signal });
+
+  this.prices = await reply.json();
+}
+```
+
+Do that for calls which only read. If a booking is cut off, the hotel may have it all the same, and you have no `id` to cancel it with. Let a call like that finish, and its `reset` takes it back.
+
+Destroying the instance, as happens when its component leaves the page, is a `stop()`. To have it undo instead, return an `abort` from `new()`:
+
+```ts
+protected new() {
+  return () => this.then.abort();
+}
+```
+
+## Clean up either way
+
+What follows `await this` can use `try`, `catch` and `finally`. It runs after the undo:
+
+```ts
+async run() {
+  this.notice = "";
+  this.bookFlight();
+  this.bookHotel();
+
+  try {
+    await this;
+  } catch (error) {
+    this.notice = "Nothing was booked.";
+    throw error;
+  }
+}
+```
+
+## When the process ends
+
+A run is in memory. If the process crashes, is killed or is restarted, **no `reset` runs**. The flight stays booked, and nothing is left that knows about it. On a page, the same goes for closing the tab or reloading it.
+
+- **Planned stops.** When the server is told to stop, abort its runs and wait for them. [On a server](/steps/servers#stopping-the-server) shows how.
+- **Crashes.** Have the steps write what matters to a database: a row before the call, marked done after it. At startup, look for rows left halfway, and decide about each.
+
+If a job has to carry on after a restart by itself, use an engine which saves its progress.

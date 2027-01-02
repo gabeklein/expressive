@@ -1,0 +1,205 @@
+---
+title: On a Server
+description: Start a run from a request, follow it, run one from a command, and stop cleanly
+---
+
+If a run is short, a route can wait for it and answer with the result:
+
+```ts
+export async function POST() {
+  return { booked: await Trip.new({ to: "Porto" }).run() };
+}
+```
+
+If the run fails, so does the request. If the client leaves, the run still goes on to its end.
+
+## Start one, and follow it
+
+A longer run goes on after the reply. Keep it where the next request can find it. This is a server with [`@expressive/dev`](/dev/getting-started). Its `models/` folder has the `trip.ts` and `travel.ts` of [Getting Started](/steps/getting-started):
+
+```ts
+// models/trips.ts
+import { Model } from "@expressive/mvc";
+import { NotFound } from "@expressive/dev/server";
+import { Trip } from "./trip.ts";
+
+export class Trips extends Model {
+  all = new Map<string, { trip: Trip; done: Promise<void> }>();
+
+  book(to: string) {
+    const id = crypto.randomUUID();
+    const trip = Trip.new({ to });
+    const done = trip.run().then(
+      () => {},
+      () => {} // `status` says how it went
+    );
+
+    this.all.set(id, { trip, done });
+
+    return { id, done };
+  }
+
+  find(id: string) {
+    const found = this.all.get(id);
+
+    if (!found) throw new NotFound("No such trip.");
+
+    return found.trip;
+  }
+
+  async close() {
+    const all = [...this.all.values()];
+
+    for (const { trip } of all) trip.then.abort("The server is stopping.");
+
+    await Promise.all(all.map(({ done }) => done));
+  }
+}
+
+export const trips = Trips.new();
+```
+
+```ts
+// api/(trips).ts
+import { Current } from "@expressive/dev/server";
+import { trips } from "../models/trips.ts";
+
+function place(body: unknown) {
+  const { to } = body as { to: unknown };
+
+  if (typeof to != "string") throw new Error("Say where to.");
+
+  return to;
+}
+
+export async function POST() {
+  const { json, send } = Current.get();
+  const { id, done } = trips.book(await json(place));
+
+  await send(202, { id });
+  await done;
+}
+```
+
+```ts
+// api/trips/[id].ts
+import { trips } from "../../models/trips.ts";
+
+export function GET(this: { id: string }) {
+  const { flight, hotel, then } = trips.find(this.id);
+  const { error, status } = then;
+
+  return { status, flight, hotel, error: error ? String(error) : undefined };
+}
+
+export function DELETE(this: { id: string }) {
+  trips.find(this.id).then.abort("Cancelled by the customer.");
+}
+```
+
+```bash
+curl localhost:3000/api/trips --json '{"to":"Lisbon"}'   # {"id":"6f1c…"}
+curl localhost:3000/api/trips/6f1c…   # {"status":"running","flight":"flight-1","hotel":""}
+curl localhost:3000/api/trips/6f1c…   # {"status":"failed","flight":"","hotel":"","error":"Error: No rooms left."}
+```
+
+> [!WARNING]
+> Keep the `await done`. A Model made in a route is destroyed when the route ends, and destroying a run stops it where it is, **with nothing undone**. So this route answers with `send`, then stays until the run is over. The client doesn't wait for that.
+
+- Decide who may ask, with a [gate](/dev/gates), and check that the trip is theirs.
+- Take trips out of `all` some time after they end, or it only grows.
+- A run needs a process that stays up. A host which ends the process between requests ends its runs too, and a second server has its own trips.
+
+### Push it instead
+
+`trip.get(callback)` runs again whenever something it read changes, status included, so a stream can follow along:
+
+```ts
+// api/watch/[id].ts
+import { Current } from "@expressive/dev/server";
+import { trips } from "../../models/trips.ts";
+
+export function GET(this: { id: string }) {
+  const trip = trips.find(this.id);
+  const { request, setHeader } = Current.get();
+  const text = new TextEncoder();
+
+  setHeader("content-type", "text/event-stream");
+
+  return new ReadableStream({
+    start(to) {
+      const stop = trip.get(({ flight, hotel, then }) => {
+        const { status } = then;
+
+        to.enqueue(text.encode(`data: ${JSON.stringify({ status, flight, hotel })}\n\n`));
+      });
+
+      request.signal.addEventListener("abort", stop);
+    }
+  });
+}
+```
+
+A trip which is over can still be read, but no longer watched: `trip.get(callback)` throws. Have the client ask for the status first.
+
+## Stopping the server
+
+The generated server exits once it has answered the requests it has. It doesn't know about runs which go on after a reply, so a deploy in the middle of one leaves a flight booked. With a [`server.ts`](/dev/deploying#your-own-server) of your own, abort them and wait:
+
+```ts
+// server.ts
+import { createServer } from "node:http";
+import handler from "@expressive/dev/node";
+import { trips } from "./models/trips.ts";
+
+const server = createServer(handler).listen(Number(process.env.PORT) || 3000);
+
+process.on("SIGTERM", async () => {
+  server.close();
+  await trips.close();
+  process.exit();
+});
+```
+
+Hosts allow some seconds for this, then end the process regardless. What happens in that case, or in a crash, is under [When the process ends](/steps/undo#when-the-process-ends).
+
+## From a command
+
+With [`@expressive/cli`](/cli/getting-started), a command can start a run and print what came of it:
+
+```ts
+// travel-cli.ts
+import { arg, main } from "@expressive/cli";
+import { Model } from "@expressive/mvc";
+import { Trip } from "./trip.ts";
+
+class Travel extends Model {
+  static help = "Book a flight and a hotel.";
+
+  to = arg({ required: true });
+
+  async run() {
+    const trip = Trip.new({ to: this.to });
+
+    process.once("SIGINT", () => trip.then.abort("Interrupted."));
+
+    console.log(await trip.run());
+  }
+}
+
+main(import.meta, Travel);
+```
+
+```
+$ node travel-cli.ts Lisbon
+booked a flight to Lisbon
+cancelled flight-1
+No rooms left.
+```
+
+A run which fails prints its message, and the command exits with 1. Ctrl-C ends a command at once, with nothing undone, unless it calls `abort` as here.
+
+A `Steps` class can also be the command itself, with `arg()` and the like for its fields, if its `run` returns nothing. The command line has no use for a returned value.
+
+> [!NOTE]
+> A run which only waits for an answer doesn't keep Node going. A script with nothing else to do exits while it waits.

@@ -1,0 +1,109 @@
+---
+title: Retries
+description: Try a step again, give up after a while, or do something else
+---
+
+`.catch` on a step handles a failure in it, or in any step it called. By the time the handler runs, their resets have run.
+
+```ts
+// stay.ts
+import { Steps } from "@expressive/steps";
+import { Full, hotels } from "./travel.ts";
+
+export class Stay extends Steps {
+  to = "";
+  room = "";
+
+  async run() {
+    this.find().catch((error) => {
+      if (error instanceof Full) this.askFriends();
+      else if (this.then.retried < 3) this.then.retry();
+      else throw error;
+    });
+
+    await this;
+
+    return this.room;
+  }
+
+  protected async find() {
+    if (this.then.retried) this.then({ sec: this.then.retried });
+
+    this.book();
+  }
+
+  protected async book() {
+    const id = await hotels.book(this.to);
+
+    this.room = id;
+    this.then.on({ reset: () => hotels.cancel(id) });
+  }
+
+  protected async askFriends() {
+    this.room = "a sofa";
+  }
+}
+```
+
+```ts
+await Stay.new({ to: "Lisbon" }).run(); // "a sofa"
+```
+
+`travel.ts` is from [Getting Started](/steps/getting-started#write-one). Here a full hotel isn't worth asking twice. Anything else, such as a lost connection, is tried three more times, after 1, 2 and 3 seconds.
+
+## What a handler can do
+
+| In the handler | What happens |
+| --- | --- |
+| `this.then.retry()` | The step runs again, with the arguments it had |
+| Call another step | It runs in place of the one that failed |
+| Nothing | The run goes on without it |
+| `throw error` | The failure goes on to the next `.catch` around it, or fails the run |
+
+Check what the error is, and throw the ones you didn't expect. An empty handler hides your own mistakes too.
+
+There is no policy by default. How often and how long are yours to write, and `this.then.retried` counts the repeats so far.
+
+## Wait before trying again
+
+`this.then({ sec: 2 })` pauses before the next step. It can't come before work in the same step, which is why `find` waits and `book` calls. Units are `ms`, `sec`, `min`, `hr` and `day`, added together.
+
+## What is repeated
+
+A retry repeats the step it is attached to, and all that step called. Steps before it are left alone: the flight isn't booked again because the hotel failed.
+
+For steps in parallel, put the `.catch` on each, not on the group. Retrying the group repeats those that had worked:
+
+```ts
+this.then(
+  this.bookHotel().catch(this.again),
+  this.bookCar().catch(this.again)
+);
+```
+
+```ts
+protected async again(error: unknown) {
+  if (this.then.retried < 3) this.then.retry();
+  else throw error;
+}
+```
+
+A handler can be a step of its own, as `again` is, for use in several places.
+
+> [!WARNING]
+> A step which is tried again makes its call again. If the first try booked a room and its reply was lost, the second books another. Send a key the service can recognize a repeat by.
+
+## Give up on a slow call
+
+Join a time limit to the step's own signal:
+
+```ts
+protected async load() {
+  const signal = AbortSignal.any([this.then.signal, AbortSignal.timeout(5000)]);
+  const reply = await fetch(this.url, { signal });
+
+  this.text = await reply.text();
+}
+```
+
+After five seconds `fetch` rejects with a `TimeoutError`, and the step fails as with any other error.

@@ -1,0 +1,172 @@
+---
+title: Getting Started
+description: Write a job as a class whose methods are its steps
+---
+
+Booking a trip takes two calls: a flight, then a hotel. If the hotel is full, the flight has to be cancelled. With a third call there are two things to cancel, in the right order, and the code which undoes the work soon outgrows the code which does it.
+
+`Steps` keeps each action beside what undoes it. Use it when an async function would need its own bookkeeping to:
+
+- undo earlier work when a later part fails,
+- wait for an answer from a person,
+- or try one part again without repeating the rest.
+
+If none of these apply, an async function is simpler. Write that.
+
+## Install
+
+```bash
+npm install @expressive/steps @expressive/mvc
+```
+
+## Write one
+
+These stand in for real services, so the example runs as it is. There are no rooms in Lisbon:
+
+```ts
+// travel.ts
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+export class Full extends Error {}
+
+export const flights = {
+  async book(to: string) {
+    await wait(300);
+    console.log(`booked a flight to ${to}`);
+
+    return "flight-1";
+  },
+
+  async cancel(id: string) {
+    console.log(`cancelled ${id}`);
+  }
+};
+
+export const hotels = {
+  async book(to: string) {
+    await wait(300);
+
+    if (to == "Lisbon") throw new Full("No rooms left.");
+
+    console.log(`booked a hotel in ${to}`);
+
+    return "hotel-1";
+  },
+
+  async cancel(id: string) {
+    console.log(`cancelled ${id}`);
+  }
+};
+```
+
+Each method of a `Steps` class is a step. `run` says which ones, and in what order:
+
+```ts
+// trip.ts
+import { Steps } from "@expressive/steps";
+import { flights, hotels } from "./travel.ts";
+
+export class Trip extends Steps {
+  to = "";
+  flight = "";
+  hotel = "";
+
+  async run() {
+    this.bookFlight();
+    this.bookHotel();
+
+    await this;
+
+    return `${this.flight}, ${this.hotel}`;
+  }
+
+  protected async bookFlight() {
+    const id = await flights.book(this.to);
+
+    this.flight = id;
+    this.then.on({ reset: () => flights.cancel(id) });
+  }
+
+  protected async bookHotel() {
+    const id = await hotels.book(this.to);
+
+    this.hotel = id;
+    this.then.on({ reset: () => hotels.cancel(id) });
+  }
+}
+```
+
+```ts
+// book.ts
+import { Trip } from "./trip.ts";
+
+console.log(await Trip.new({ to: "Porto" }).run());
+
+const trip = Trip.new({ to: "Lisbon" });
+
+await trip.run().catch((error) => console.log(error.message));
+
+console.log(trip.then.status, [trip.flight]);
+```
+
+```bash
+node book.ts
+```
+
+```
+booked a flight to Porto
+booked a hotel in Porto
+flight-1, hotel-1
+booked a flight to Lisbon
+cancelled flight-1
+No rooms left.
+failed [ '' ]
+```
+
+The second trip booked a flight and found no hotel. The flight was cancelled, `flight` went back to what it was, and `run` rejected with the error from the hotel.
+
+Node runs TypeScript from 22.18 on. For `tsc` to accept the `.ts` in these imports, set `allowImportingTsExtensions` and `noEmit`, or leave the ending out if a bundler runs your code.
+
+## How it reads
+
+- **`run` is the plan.** It calls the steps, waits for them all at `await this`, and returns the result. It is the only method to call from outside.
+- **Calling a step schedules it.** `this.bookHotel()` doesn't start the hotel there and then. It runs when the flight is done, and never does if the flight fails.
+- **Fields carry values.** A step puts what it found in a field, where later steps can read it, and a page can show it.
+- **`this.then` has the controls.** `on` and others are for use in a step. `status`, `stop()` and `abort()` are for use from outside.
+
+## Keep each step to one call
+
+A `Steps` class only coordinates. A step makes one call, keeps what came back, says how to undo it, and hands off. Everything else belongs somewhere else: put the building of a request, the parsing of a reply or a choice between prices in a function, or in another [Model](/mvc/guides/state-classes) the class holds.
+
+Two things follow. The class reads from top to bottom as what happens, and each step is the smallest thing which can be undone or tried again. A step which makes two calls is easy to get wrong: if the second fails before the first has its `reset`, the first stays done.
+
+## The rules
+
+Breaking one of these fails the run, with an error which names the step:
+
+| Rule | Instead of |
+| --- | --- |
+| Do the work first, then call the next step | writing a field or awaiting after that call |
+| A step returns nothing | returning a value. Put it in a field |
+| `run` does no work before `await this` | awaiting a service there. Make it a step |
+
+One mistake gives no error: `await this.bookFlight()` doesn't wait for the flight, as the call only schedules it. What it finds is there for the next step, not on the next line.
+
+Every method of the class is a step, apart from `new`, the hooks `before` and `after`, and any whose name starts with `_`. A getter is an ordinary getter. `then`, `end`, `gate` and `wait` can't be names of steps.
+
+## What it isn't
+
+- **Nothing is saved.** A run is in the memory of one process, and ends with it. [Nothing is undone then](/steps/undo#when-the-process-ends), and there is nothing to resume.
+- **It isn't a transaction.** Others can see the flight before it is cancelled. Only fields go back by themselves. For database rows alone, use [a transaction](/orm/queries#transactions).
+- **It isn't a job queue.** There are no workers, schedules or dashboard.
+
+`@expressive/steps` is before 1.0, so a release may change it. The changelog says how.
+
+## Where to next
+
+- [Undo](/steps/undo) - exactly what goes back, and what doesn't
+- [Order](/steps/order) - skip, loop, end early, and run again
+- [In parallel](/steps/parallel) - several at once, and what they may share
+- [Retries](/steps/retries) - try again, or try something else
+- [Waiting](/steps/waiting) - pause for a person, or for time
+- [On a page](/steps/pages) and [on a server](/steps/servers) - where to run one

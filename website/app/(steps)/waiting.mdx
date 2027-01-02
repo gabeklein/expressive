@@ -1,0 +1,114 @@
+---
+title: Waiting
+description: Pause a run until somebody answers, or until time is up
+---
+
+Small expenses are approved at once. Larger ones wait for somebody to decide, for three days at most:
+
+```ts
+// expense.ts
+import { Steps } from "@expressive/steps";
+
+export class Expense extends Steps {
+  outcome = "";
+
+  async run(amount: number) {
+    this.outcome = "";
+
+    if (amount < 100) this.approve();
+    else this.then(this.approve, this.reject, this.expire());
+
+    await this;
+
+    return this.outcome;
+  }
+
+  async approve() {
+    this.outcome = "approved";
+  }
+
+  async reject(reason = "rejected") {
+    this.outcome = reason;
+  }
+
+  protected async expire() {
+    this.then({ day: 3 });
+    this.reject("nobody answered");
+  }
+}
+```
+
+Look at the parentheses in `this.then(this.approve, this.reject, this.expire())`. `approve` and `reject` are named without being called: they are the answers, and the run waits until one is given. `expire` is called, so it starts along with the wait.
+
+The first answer wins. If a person decides first, `expire` is dropped. If the three days pass first, `expire` gives the answer itself.
+
+## Answer it
+
+```ts
+const expense = Expense.new();
+const outcome = expense.run(250);
+
+// later, from a button or a request
+expense.approve();
+
+await outcome; // "approved"
+```
+
+`expense.then.status` is `"waiting"` in between. Answers are public methods, unlike other steps, as they are called from outside.
+
+An answer is only there while it is wanted. At any other time, `expense.approve` is `undefined`. On a page, that decides which buttons show:
+
+```tsx
+{expense.approve && <button onClick={() => expense.approve()}>Approve</button>}
+```
+
+On a server, check it first, as a request may come late or twice:
+
+```ts
+if (!expense.approve) throw new Conflict("Already decided.");
+
+await expense.approve();
+```
+
+The type says it is always there, so TypeScript won't remind you.
+
+## Several questions at once
+
+Each wait remembers the first argument of the step which opened it. Give the same value back to answer that one:
+
+```ts
+// purchase.ts
+import { has } from "@expressive/mvc";
+import { Steps } from "@expressive/steps";
+
+export class Purchase extends Steps {
+  bought = has<string>();
+
+  async run(items: string[]) {
+    this.then(items, this.ask);
+
+    await this;
+
+    return [...this.bought];
+  }
+
+  protected async ask(item: string) {
+    this.then(this.allow, this.deny);
+  }
+
+  async allow(item: string) {
+    this.bought.push(item);
+  }
+
+  async deny(item: string) {}
+}
+```
+
+`purchase.allow("desk")` answers for the desk, whatever else is open. If nothing matches, the wait that has been open longest takes the answer. `purchase.then.waiting` lists what is open, with the arguments.
+
+## Cancel a wait
+
+`expense.then.abort()` ends the run, and undoes what was done before the wait. `stop()` ends it and keeps that.
+
+> [!WARNING]
+> A wait is in memory. If the process restarts during those three days, the question is gone. For answers that take longer than your server is sure to stay up, keep the question in a database row, and start a run when the answer comes.

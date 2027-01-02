@@ -1,0 +1,240 @@
+---
+title: In Parallel
+description: Run steps at the same time, a few at a time, each with its own state
+---
+
+`this.then` runs the steps you call inside it at the same time:
+
+```ts
+this.then(this.bookHotel(), this.bookCar());
+this.sendTickets();
+```
+
+`sendTickets` starts once both are done, along with anything they called. If one fails, the other is told to stop, and both are undone.
+
+For one step per item of a list, pass the list and the step:
+
+```ts
+this.then(names, this.upload);
+```
+
+## Don't share a field
+
+Steps in parallel have the same fields. This album loses a picture, and nothing fails:
+
+```ts
+// files.ts
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+export const files = {
+  async send(name: string) {
+    await wait(50);
+
+    return `/files/${name}`;
+  },
+
+  async check(url: string) {
+    await wait(50);
+
+    if (url.includes("blurry")) throw new Error("Too blurry.");
+  },
+
+  async remove(url: string) {
+    console.log(`removed ${url}`);
+  }
+};
+
+export const gallery = {
+  pictures: {} as Record<string, string>,
+
+  async add(name: string, url: string) {
+    this.pictures[name] = url;
+  },
+
+  async remove(name: string) {
+    delete this.pictures[name];
+  }
+};
+```
+
+```ts
+// shared.ts
+import { Steps } from "@expressive/steps";
+import { files, gallery } from "./files.ts";
+
+class Album extends Steps {
+  url = "";
+
+  async run(names: string[]) {
+    this.then(names, this.upload);
+
+    await this;
+  }
+
+  protected async upload(name: string) {
+    this.url = await files.send(name); // every picture writes here
+    this.check(name);
+  }
+
+  protected async check(name: string) {
+    await files.check(this.url);
+    this.list(name);
+  }
+
+  protected async list(name: string) {
+    await gallery.add(name, this.url);
+  }
+}
+
+await Album.new().run(["sea.jpg", "hill.jpg"]);
+
+console.log(gallery.pictures);
+```
+
+```
+{ 'sea.jpg': '/files/hill.jpg', 'hill.jpg': '/files/hill.jpg' }
+```
+
+While the first picture was being checked, the second wrote its own `url` over it. Whether that happens depends on timing, so it may pass every test and fail later.
+
+Adding up in one field goes wrong as well. `this.total += await price(name)` reads `total` before it waits, so one amount overwrites the other. And if one branch is undone after another has added to the same number, its amount stays in the total.
+
+## A child for each
+
+Give each branch an instance of its own. What happens to one picture is a `Steps` class, and the album runs one for each:
+
+```ts
+// photo.ts
+import { Steps } from "@expressive/steps";
+import { files, gallery } from "./files.ts";
+
+export class Photo extends Steps {
+  name = "";
+  url = "";
+
+  async run() {
+    this.upload();
+    this.check();
+    this.list();
+
+    await this;
+
+    return this.url;
+  }
+
+  protected async upload() {
+    const url = await files.send(this.name);
+
+    this.url = url;
+    this.then.on({ reset: () => files.remove(url) });
+  }
+
+  protected async check() {
+    await files.check(this.url);
+  }
+
+  protected async list() {
+    await gallery.add(this.name, this.url);
+    this.then.on({ reset: () => gallery.remove(this.name) });
+  }
+}
+```
+
+```ts
+// album.ts
+import { has } from "@expressive/mvc";
+import { Steps } from "@expressive/steps";
+import { Photo } from "./photo.ts";
+
+export class Album extends Steps {
+  photos = has(Photo);
+
+  async run(names: string[]) {
+    this.then(names, (name) => this.add(name).catch());
+
+    await this;
+
+    return this.photos.map((photo) => photo.url);
+  }
+
+  protected async add(name: string) {
+    const photo = this.photos.add({ name });
+
+    await photo.run();
+  }
+}
+```
+
+```ts
+// upload.ts
+import { Album } from "./album.ts";
+
+console.log(await Album.new().run(["sea.jpg", "blurry.jpg", "hill.jpg"]));
+```
+
+```
+removed /files/blurry.jpg
+[ '/files/sea.jpg', '/files/hill.jpg' ]
+```
+
+Each picture has its own `url`, and undoes its own upload. The blurry one is taken out of `photos` again, as `add` failed, and `.catch()` lets the others go on. Meanwhile a page can show each `photo` with its own status.
+
+You don't need a child when a branch has nothing to remember. Pass what one step found to the next as an argument, as in `this.check(name, url)`. To collect results in one place, push them to a `has()` list or set them in a `map()`: changes to those are undone one by one, without touching what other branches added.
+
+### What a child doesn't know
+
+To its parent, a child's run is a call like any other. Two things don't reach it by themselves:
+
+- **Undo.** Once the child is done, the parent failing later doesn't take its work back. Register a `reset` for it, as after any call.
+- **Cancelling.** If the parent ends while the child is running, the child carries on to its end. Tell it, through `signal`.
+
+An album which should be listed whole or not at all needs both:
+
+```ts
+// strict-album.ts
+import { files, gallery } from "./files.ts";
+import { Album } from "./album.ts";
+
+export class StrictAlbum extends Album {
+  async run(names: string[]) {
+    this.then(names, this.add);
+
+    await this;
+
+    return this.photos.map((photo) => photo.url);
+  }
+
+  protected async add(name: string) {
+    const photo = this.photos.add({ name });
+
+    this.then.signal.addEventListener("abort", () => photo.then.abort());
+
+    const url = await photo.run();
+
+    this.then.on({
+      reset: async () => {
+        await gallery.remove(name);
+        await files.remove(url);
+      }
+    });
+  }
+}
+```
+
+## A few at a time
+
+`this.then.only(3)` lets three through at once. What the step calls next keeps its place until it is done:
+
+```ts
+protected async add(name: string) {
+  this.then.only(3);
+  this.upload(name);
+}
+```
+
+The work goes in the step called after it. Any work in `add` itself after `only` fails the run.
+
+- `only(($) => $.limit)` reads the limit from a field, so a change applies during the run. `0` pauses.
+- `only(1, printer)` shares one line between every instance that passes the same object.
+
+The line is in one process. Two servers have two.

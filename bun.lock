@@ -421,6 +421,7 @@
       "dependencies": {
         "@expressive/mdx": "workspace:*",
         "@expressive/mvc": "workspace:*",
+        "@expressive/steps": "workspace:*",
         "@expressive/ui": "^0.14.0",
         "@expressive/url": "workspace:*",
         "@expressive/web": "workspace:*",

@@ -1,0 +1,107 @@
+---
+title: Testing
+description: Check what a run does, what it undoes, and what it does when time passes
+---
+
+A run needs no server and no page. Create one, run it, and look at what came out. This tests the trip from [Getting Started](/steps/getting-started) with [Vitest](https://vitest.dev):
+
+```ts
+// trip.test.ts
+import { afterEach, expect, it, vi } from "vitest";
+import { flights, hotels } from "./travel.ts";
+import { Trip } from "./trip.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+it("books both", async () => {
+  const trip = Trip.new({ to: "Porto" });
+
+  await expect(trip.run()).resolves.toBe("flight-1, hotel-1");
+});
+
+it("cancels the flight when there is no hotel", async () => {
+  vi.spyOn(hotels, "book").mockRejectedValue(new Error("Hotel is down."));
+
+  const cancel = vi.spyOn(flights, "cancel");
+  const trip = Trip.new({ to: "Porto" });
+
+  await expect(trip.run()).rejects.toThrow("Hotel is down.");
+
+  expect(cancel).toHaveBeenCalledWith("flight-1");
+  expect(trip.flight).toBe("");
+});
+```
+
+Write the second kind for each step with a `reset`: make the step after it fail, and check that the undo was called. That is the code which otherwise first runs on a bad day.
+
+## Without the wait
+
+Waits use ordinary timers, so fake ones work. This is the expense from [Waiting](/steps/waiting), three days later:
+
+```ts
+// expense.test.ts
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Expense } from "./expense.ts";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it("gives up after three days", async () => {
+  const outcome = Expense.new().run(250);
+
+  await vi.advanceTimersByTimeAsync(3 * 24 * 60 * 60 * 1000);
+
+  await expect(outcome).resolves.toBe("nobody answered");
+});
+
+it("takes an answer", async () => {
+  const expense = Expense.new();
+  const outcome = expense.run(250);
+
+  await vi.waitUntil(() => expense.then.status == "waiting");
+  await expense.approve();
+
+  await expect(outcome).resolves.toBe("approved");
+  expect(expense.approve).toBeUndefined();
+});
+```
+
+An answer is only there once the run has got as far as asking, so wait for the status first.
+
+## Which steps ran
+
+The `after` hook is given each step as it finishes, which a subclass can record:
+
+```ts
+// order.test.ts
+import { expect, it } from "vitest";
+import { Invoice } from "./invoice.ts";
+
+class Recorded extends Invoice {
+  _log: string[] = [];
+
+  protected after(step: string) {
+    this._log.push(step);
+  }
+}
+
+it("sends a large invoice for review", async () => {
+  const invoice = Recorded.new({ country: "PT" });
+
+  await invoice.run(1000);
+
+  expect(invoice._log).toEqual(["run", "addTax", "send", "review"]);
+});
+```
+
+`Invoice` is from [Order](/steps/order#skip-and-choose).
+
+> [!NOTE]
+> Under Bun's own test runner, `expect(run).rejects` reports the failure as uncaught. Use `await trip.run().catch((error) => error)`, and check what it gives.
