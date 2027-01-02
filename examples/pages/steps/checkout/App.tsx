@@ -11,34 +11,7 @@ const CART = [
 const TOTAL = CART.reduce((sum, item) => sum + item.price, 0);
 const APPROVAL = 15000;
 
-export default () => (
-  <div className="container">
-    <h1>Checkout</h1>
-    <p>
-      A <code>Steps</code> model, its methods steps: <code>run</code> reserves the
-      cart, <code>reserve</code> schedules <code>pay</code>, and <code>pay</code>{' '}
-      parks on <code>this.then(this.approve, this.decline, this.timeout())</code> - <code>timeout</code> races the answer, declining once its duration passes. While
-      that wait is open, <code>checkout.approve</code> and{' '}
-      <code>checkout.decline</code> read as callable steps, so their buttons
-      appear and disappear with it. Approving ships and mails the receipt in
-      parallel, then ends.
-    </p>
-    <Storefront />
-    <small>
-      A decline throws <code>Declined</code>, caught where <code>reserve</code>{' '}
-      called <code>this.pay(card).catch(this.declined)</code>: the unwind runs
-      the undo <code>pay</code> registered with{' '}
-      <code>{'this.then.on({ reset: async () => { await bank.cancel(authorization); } })'}</code>
-      - and restores{' '}
-      <code>pay</code>'s fields; the hold stays. <code>declined</code> then waits on{' '}
-      <code>this.then(this.pay)</code> for another card. Stop aborts - halts and
-      unwinds everything. The journal below is <code>checkout.log</code>, filled by the{' '}
-      <code>after</code> hook with each step's entry.
-    </small>
-  </div>
-);
-
-class Storefront extends Component {
+export default class Storefront extends Component {
   checkout = new Checkout();
   card = '4242 4242 4242 4242';
 

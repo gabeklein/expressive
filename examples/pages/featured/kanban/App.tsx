@@ -2,18 +2,11 @@ import './App.css';
 
 import { Component, get, has } from '@expressive/mvc';
 
-// The board owns every card in one pool and its columns in another, and
-// provides itself to both (and to the cards) so they reach it with
-// get(Board). Columns are a pool, not a list: the pool spawns each column
-// owned and activated inside the board's context, which is what lets a
-// column resolve get(Board) and pull its own cards.
 export default class Board extends Component {
   cards = has(Card);
   columns = has(Column);
 
-  // Where a drop would land: a card's key (insert before it) or a column
-  // id (append). Empty between drags. Cards and columns read it to draw the
-  // indicator, so a hover anywhere refreshes only what the position touches.
+  // Where a drop would land: a card's key (insert before it) or a column id (append).
   over = '';
 
   protected new() {
@@ -35,16 +28,11 @@ export default class Board extends Component {
     this.cards.add({ title, column, order: this.next() });
   }
 
-  // One increasing order shared across columns - only compared within a
-  // column, so a global value still sorts each correctly. Reads the current
-  // max, not the count, so it survives deletes and the fractional orders a
-  // drop inserts.
+  // From the current max, not the count: drops insert fractional orders.
   next() {
     return Math.max(0, ...this.cards.map((c) => c.order)) + 1;
   }
 
-  // Place the dragged card into a column, before `target` if given -
-  // fractional ordering keeps neighbors untouched.
   drop(key: string, column: string, target?: Card) {
     this.over = '';
 
@@ -80,15 +68,11 @@ export default class Board extends Component {
   }
 }
 
-// The cards of one column, in order. A plain function, not a method: read
-// through a component's render proxy (`ordered(this.cards, ...)`) it also
-// subscribes that component to member moves.
+// A function, not a method: called with a render proxy's cards, it also
+// subscribes that component to their moves.
 const ordered = (cards: has.Pool<Card>, column: string) =>
   cards.filter((card) => card.column === column).sort((a, b) => a.order - b.order);
 
-// A card is a Component - it owns its data, its inline editor, and its
-// own markup. An activated instance renders directly as an element, so
-// columns drop the card straight into JSX; no <Row>, props, or keys.
 class Card extends Component {
   board = get(Board);
 
@@ -104,7 +88,6 @@ class Card extends Component {
     this.editing = false;
   }
 
-  // Destroying a member is a complete removal: the owning pool evicts it.
   remove() {
     this.set(null);
   }
@@ -158,9 +141,6 @@ class Card extends Component {
   }
 }
 
-// A column pulls its own slice of the board's cards. Reading
-// this.board.cards through the render proxy (via the ordered() helper, not
-// a bound method) subscribes the column to its members' moves.
 class Column extends Component {
   board = get(Board);
 

@@ -3,25 +3,7 @@ import './App.css';
 import Button from '@common/Button';
 import { Component } from '@expressive/mvc';
 
-export default () => (
-  <div className="container">
-    <h1>Injection</h1>
-    <p>
-      An activated instance <em>is</em> an element, so rendering one is a matter of
-      putting the object you already hold into the tree - no element type to pick,
-      no props to forward. The field holding it is the switch: assign a different
-      instance and the view swaps.
-    </p>
-    <Workspace />
-    <small>
-      Type in one, switch, come back - the text is still there, because the
-      instances live on the workspace and only their placement changed. Each is
-      bare-constructed, making it nested state the workspace owns.
-    </small>
-  </div>
-);
-
-class Workspace extends Component {
+export default class Workspace extends Component {
   draft = new Panel({ name: 'Draft' });
   review = new Panel({ name: 'Review' });
 

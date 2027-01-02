@@ -59,16 +59,22 @@ function marked(source: string) {
 const rank = (name: string) =>
   name == 'App.tsx' ? 0 : name.endsWith('.css') ? 2 : 1;
 
-/** An example's files, `App.tsx` first. */
+/** An example's files, `App.tsx` first. Leaves out `Page.tsx`, its introduction, which the frame shows. */
 export const filesOf = (dir: string) =>
   readdirSync(dir)
-    .filter((name) => /\.(tsx?|css)$/.test(name) && !name.includes('.spec.'))
+    .filter(
+      (name) =>
+        /\.(tsx?|css)$/.test(name) &&
+        !name.includes('.spec.') &&
+        name != 'Page.tsx'
+    )
     .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 
 /**
  * Highlights at build, so no highlighter ships.
  *
  * `?snippet` is one file, `{ html, tokens }`. `?example` is each file beside an example's `App.tsx`, markup by name.
+ * `?intro` is an example's `Page.tsx` without the example, to put its text in the page.
  */
 export function highlighted(): Plugin {
   return {
@@ -85,6 +91,14 @@ export function highlighted(): Plugin {
 
         this.addWatchFile(file);
         return `export default ${JSON.stringify({ html, tokens })}`;
+      }
+
+      if (query == 'intro') {
+        this.addWatchFile(file);
+        return readFileSync(file, 'utf8').replace(
+          /^import App from '\.\/App';$/m,
+          'const App = () => null;'
+        );
       }
 
       if (query == 'example') {

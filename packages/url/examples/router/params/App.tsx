@@ -19,24 +19,13 @@ export default () => (
 );
 
 const Frame = (props: { children?: Component.Node }) => (
-  <div className="container">
-    <h1>Params</h1>
-    <p>
-      A <code>:page</code> segment captures whatever sits in that position, and the
-      page reads it back off its own route. Handing <code>go</code> an object
-      swaps a param in place instead of composing a path.
-    </p>
+  <>
     <nav className="nav">
       <Link to="/">Home</Link>
       <Link to="/docs/intro">Docs</Link>
     </nav>
     <div className="view">{props.children}</div>
-    <small>
-      Same-pattern navigation reconciles rather than remounts, so the instance
-      number below holds while you switch pages - and only changes when you leave
-      the section and come back. The section chrome persists for the same reason.
-    </small>
-  </div>
+  </>
 );
 
 const Index = () => <p>Pick Docs above to enter a section with a param.</p>;

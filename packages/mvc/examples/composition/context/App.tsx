@@ -9,30 +9,14 @@ const SHELF = [
 ];
 
 export default () => (
-  <div className="container">
-    <h1>Context</h1>
-    <p>
-      <code>{'<Component for>'}</code> puts state in context - a class it constructs
-      and will destroy, or an instance it leaves alone. A Model's own child states
-      come along: the shop owns its cart, so one element provides both. Anything
-      below finds either by class with <code>.get()</code>, which is the difference
-      between joining state and creating it.
-    </p>
-    <Component for={Shop}>
-      <div className="counter">
-        <Greeting />
-        <Shelf />
-        <Badge />
-        <Total />
-      </div>
-    </Component>
-    <small>
-      Subscriptions are per component and per field: the badge tracks{' '}
-      <code>count</code>, the total tracks <code>total</code>, and the greeting
-      re-renders for neither. The shelf takes only <code>add</code> - a method is
-      already bound and isn't state, so it writes to a cart it never subscribes to.
-    </small>
-  </div>
+  <Component for={Shop}>
+    <div className="counter">
+      <Greeting />
+      <Shelf />
+      <Badge />
+      <Total />
+    </div>
+  </Component>
 );
 
 class Cart extends Model {

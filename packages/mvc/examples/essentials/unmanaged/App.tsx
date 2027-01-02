@@ -3,26 +3,10 @@ import './App.css';
 import Button from '@common/Button';
 import { Component } from '@expressive/mvc';
 
-export default () => (
-  <div className="container">
-    <h1>Unmanaged fields</h1>
-    <p>
-      Type, then pause - the draft saves itself. A <code>_</code> prefix opts a
-      field out of state: <code>_timer</code> holds the pending save, so the
-      effect and <code>save()</code> can replace or clear it without a render.
-      <code>delay</code> stays state - the label tracks it - but the effect
-      reads it through <code>is</code>, a silent read. A <code>_</code> field
-      opts out everywhere; <code>is</code> opts out one read. Moving the slider
-      sets the next save's delay without restarting a pending one.
-    </p>
-    <Draft delay={600} />
-  </div>
-);
-
-class Draft extends Component {
+export default class Draft extends Component {
   text = '';
   saved = '';
-  delay = 1000;
+  delay = 600;
 
   _timer?: ReturnType<typeof setTimeout>;
 

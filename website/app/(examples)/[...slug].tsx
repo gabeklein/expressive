@@ -15,6 +15,14 @@ const SOURCES = import.meta.glob<Record<string, string>>(
   { query: '?example', import: 'default' }
 );
 
+const INTROS = import.meta.glob<() => any>(
+  ['@examples/pages/**/Page.tsx', '../../../packages/*/examples/*/*/Page.tsx'],
+  { query: '?intro', import: 'default' }
+);
+
+const beside = <T,>(modules: Record<string, T>, file: string) =>
+  Object.entries(modules).find(([path]) => path.endsWith(`/${file}`))?.[1];
+
 /** An example's source beside it running. */
 export default class Example extends Route {
   static paths() {
@@ -34,9 +42,14 @@ export default class Example extends Route {
     if (!LABELS[name])
       throw new Redirect(`/examples/${MOVED[name] ?? LANDING}`);
 
-    return Object.entries(SOURCES).find(([path]) =>
-      path.endsWith(`/${name}/App.tsx`)
-    )![1]();
+    return beside(SOURCES, `${name}/App.tsx`)!();
+  }, true);
+
+  /** What its page says above it, which the frame shows - here for a reader without one. */
+  intro = set(async () => {
+    const Intro = await beside(INTROS, `${this.slug.join('/')}/Page.tsx`)?.();
+
+    return Intro ? <Intro /> : null;
   }, true);
 
   get name() {
@@ -44,7 +57,7 @@ export default class Example extends Route {
   }
 
   Index() {
-    const { files, is, mode, name, runs, stacked } = this;
+    const { files, intro, is, mode, name, runs, stacked } = this;
     const title = plainly(LABELS[name]);
 
     return (
@@ -55,7 +68,7 @@ export default class Example extends Route {
             name="description"
             content={`${title} built with Expressive, a framework made of classes - full source beside the running program.`}
           />
-          <h1>{title}</h1>
+          <div _intro>{intro ?? <h1>{title}</h1>}</div>
           <Panes min={120} direction={stacked ? 'column' : 'row'}>
             <Source />
             <div _preview _away={mode == 'code'}>
@@ -78,7 +91,7 @@ style(Example, ($) => ({
       '--ui-accent': $.accent,
       '--ui-highlight': '#7864f799'
     },
-    _h1: {
+    _intro: {
       position: 'absolute',
       width: 1,
       height: 1,

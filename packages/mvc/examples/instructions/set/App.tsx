@@ -2,24 +2,7 @@ import './App.css';
 
 import { Component, set } from '@expressive/mvc';
 
-export default () => (
-  <div className="container">
-    <h1>Managed Slots</h1>
-    <p>
-      A value plus a callback makes the field its own gatekeeper. The callback runs
-      on every assignment: <code>throw false</code> rejects the update outright,
-      and a returned function is cleanup, run before the next change - which is all
-      a debounce ever was.
-    </p>
-    <Account />
-    <small>
-      Both fields are still read and written as plain properties. No reducer, no
-      effect, no dependency array - the rule lives with the field it governs.
-    </small>
-  </div>
-);
-
-class Account extends Component {
+export default class Account extends Component {
   name = set('guest', (next) => {
     if (next.length > 12) throw false;
   });
