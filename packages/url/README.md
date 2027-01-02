@@ -18,8 +18,6 @@ The URL is the state: `Router` keeps its path, query and hash in memory on any h
 npm install @expressive/url @expressive/mvc @expressive/react react
 ```
 
-Agents: models are not trained on Expressive yet. Read `skills/expressive-url/SKILL.md` in this package first.
-
 Published as `@expressive/router` before 0.14. Swap the dependency and import paths; exports are unchanged.
 
 ## Declaring routes

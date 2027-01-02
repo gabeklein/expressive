@@ -21,7 +21,7 @@ Installed alone, it serves host-agnostic code - a shared domain package, a Node 
 npm install @expressive/mvc
 ```
 
-Agents: models are not trained on Expressive yet. Read `skills/expressive-mvc/SKILL.md` in this package first.
+Agents: models know little of Expressive from training. Read `skills/expressive-mvc/SKILL.md` in this package first.
 
 ## Model
 
