@@ -38,11 +38,20 @@ npx expressive sql check src/db.ts   # list changes, make none; exits 1 if there
 npx expressive sql sync src/db.ts    # make them
 ```
 
-The file is the module that creates the connection. It must not query as it loads. TypeScript needs Node 22.18 or later with `.ts` in the import paths, or Bun: `bunx --bun expressive sql check src/db.ts`.
+The file is the module that creates the connection and awaits it. It must not query as it loads. TypeScript needs Node 22.18 or later with `.ts` in the import paths, or Bun: `bunx --bun expressive sql check src/db.ts`.
 
 From code, `await db.plan()` gives the same list, with the SQL.
 
 To keep a server from changing its database as it starts, don't await the connection. Call `await db.sync(false)`, which throws if anything is missing. On Postgres that still installs the triggers for [live rows](/orm/databases#live-rows).
+
+`check` and `sync` only see a connection which is awaited. So then give them a file of its own:
+
+```ts
+// src/schema.ts
+import { db } from "./db.ts";
+
+await db;
+```
 
 ## Rebuild a column
 
