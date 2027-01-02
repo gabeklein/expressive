@@ -5,7 +5,7 @@ import receipt from '../home/snippets/dom/receipt.tsx?snippet';
 import { Feature, Landing, Running, Ways } from '../landing';
 import { CounterResult, Panel } from '../results';
 import { Vertical } from '../vertical';
-import { Plan } from './plan';
+import { Plans } from './plan';
 
 export default class Dom extends Vertical {
   site = 'Expressive DOM';
@@ -18,7 +18,7 @@ export default class Dom extends Vertical {
     'playground'
   ];
 
-  Plan = Plan;
+  Plan = Plans;
 
   Index() {
     return (
@@ -46,12 +46,12 @@ export default class Dom extends Vertical {
         <Feature
           shaded
           title="Styles belong to a component."
-          about="An attribute such as _on turns a rule on. Nothing leaks out, and there are no class names to invent. This one runs below its markup and rules."
+          about="An attribute such as _on turns a rule on. Nothing leaks out, and there are no class names to invent. This one runs below the component and its rules."
           to="/dom/styling"
           more="About styling">
           <Snippet of={source} />
           <Panel>
-            <Plan />
+            <Plans />
           </Panel>
         </Feature>
         <Feature
