@@ -1,0 +1,126 @@
+---
+title: Filters and Lists
+description: Find rows, page through them, and keep a list that can be narrowed
+---
+
+Every read takes the same filter: an object with the columns to match.
+
+```ts
+import { asc, desc, greaterThan, isIn, isLike, lessThan, notNull } from "@expressive/sql";
+
+await Post.where({ author: ann, draft: false });
+await Post.where({ views: [greaterThan(10), lessThan(1000)] }, 20);
+await Post.one({ title: isLike("Hello%"), views: desc() });
+await Post.count({ editor: notNull() });
+await Post.query({ id: isIn([1, 2, 3]) });
+```
+
+A plain value must be equal. Conditions on one column go in an array, and all of them apply. A relation takes an object, its id, or fields to find it by: `{ author: { name: "Ann" } }`.
+
+| For | Write |
+| --- | --- |
+| Equal or not | `"Ann"`, `notEqual("Ann")` |
+| Compared | `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual` |
+| One of several | `isIn([1, 2])`, `notIn([1, 2])` |
+| Empty or not | `null`, `notNull()` |
+| Part of a text | `isLike("%word%")` |
+| In order | `asc()`, `desc()`, in the order you write them |
+
+A filter can't say "or". [`Query`](/orm/queries#or) does.
+
+> [!WARNING]
+> `undefined` drops its condition in `where`, `query` and `count`, which suits a search form with empty boxes. Check a value you depend on. `one` throws instead, and `update` and `delete` refuse a filter with nothing left in it.
+
+## Order
+
+Given no order, a read takes the newest first: by the class's `date.created()` column, else by its counting `id`. So `Post.where({ draft: false }, 10)` is the latest ten, and `Post.one({ author })` is that author's last.
+
+## Lists
+
+`where` gives a list. It is an array, and nothing is selected until you use it:
+
+```ts
+const posts = Post.where({ author: ann, draft: false, views: asc() });
+
+await posts.count(); // counts in the database, and loads none
+await posts;
+posts.map((post) => post.title); // ["One", "Three"]
+```
+
+It knows its own filter, so it can be narrowed, and written to:
+
+```ts
+const popular = posts.where({ views: greaterThan(10) });
+const post = await posts.insert({ title: "Four", views: 1 });
+
+post.author === ann; // true
+post.draft; // false
+posts.map((post) => post.title); // ["Four", "One", "Three"]
+```
+
+`insert` filled in the author and the draft from the filter, and put the post where the order has it. Another value for either is refused. A narrower list can't reach outside the one it came from, whatever filter you give it.
+
+Hold one in a component and it follows those changes, as well as changes to any row in it:
+
+```tsx
+class Posts extends Component {
+  author = set<Author>();
+  posts = set(() => Post.where({ author: this.author, draft: false }));
+
+  render() {
+    return (
+      <ul>
+        {this.posts.map((post) => (
+          <li key={post.id}>{post.title}</li>
+        ))}
+      </ul>
+    );
+  }
+}
+```
+
+It isn't a live query: a row written elsewhere isn't added, and a row edited out of the filter stays until you make a new list.
+
+## Part of a table
+
+A filter is a plain object, so one that matters can have a name:
+
+```ts
+const PUBLISHED = { draft: false };
+
+const published = Post.where(PUBLISHED);
+
+await Post.one({ id, ...PUBLISHED }, false); // undefined for a draft
+```
+
+`many(Post, PUBLISHED)` makes [a relation](/orm/relations#a-filtered-list) of it.
+
+Nothing applies it for you: `Post.get(id)` still finds a draft. Which rows a browser may have is for [rules](/orm/pages#rules).
+
+## Plain rows
+
+`query` takes the same filter and gives plain objects, which nothing watches. Use it for an export, a report, or more rows than you want to hold as objects.
+
+Like a list, it waits until it is used, and can be narrowed:
+
+```ts
+const mine = Post.query({ author: ann });
+const recent = await mine.query({ views: greaterThan(4) }, 20);
+```
+
+### Pages
+
+```ts
+const page = await Post.query({ draft: false }, 20);
+const next = await Post.query({ draft: false }, 20, page[19]);
+```
+
+The third argument is the last row the reader got. The next page starts after that row rather than at a count, so rows added meanwhile don't repeat one or skip one. It can go to a client and come back as JSON. A page shorter than you asked for is the last: there is no `page[19]` in it, and asking with `undefined` starts again from the top.
+
+### Every row, in batches
+
+```ts
+for await (const batch of Post.query({ draft: false }, 500)) await send(batch);
+```
+
+Each batch starts after the last row of the one before, so the loop may delete what it reads.

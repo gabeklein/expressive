@@ -1,0 +1,116 @@
+---
+title: Address and History
+description: Params, query and hash as state you read and write
+---
+
+The address is state, held in one object. Read a part of it, and what you drew follows. Write it, and the app navigates.
+
+```tsx
+function Posts() {
+  const { query } = Route.get();
+  const page = Number(query.get("page") ?? 1);
+
+  return (
+    <>
+      <select
+        value={query.get("sort") ?? "new"}
+        onChange={(event) => query.set("sort", event.currentTarget.value)}>
+        <option value="new">Newest</option>
+        <option value="top">Most read</option>
+      </select>
+      <PostList sort={query.get("sort")} page={page} />
+      <button onClick={() => query.set("page", String(page + 1))}>Next</button>
+    </>
+  );
+}
+```
+
+There is no copy of either in the component, so a shared link, a reload and Back all show what they should.
+
+## Query
+
+`query` is a live `Map` of text:
+
+| Call | Does |
+| --- | --- |
+| `query.get("page")` | Reads one, or `undefined`. A component reading it updates when that one changes, and not for the others |
+| `query.set("page", "2")` | Navigates, and leaves the rest of the address alone |
+| `query.delete("sort")` | Navigates without it |
+| `query.clear()` | Navigates without any |
+
+- Writes made together are one step in the history, and none if they leave the address as it was.
+- For text being typed, such as a search box, replace the step instead: `` go(`?find=${encodeURIComponent(text)}`, true) ``. Otherwise Back returns one letter at a time.
+- Every route has the same `query`. It belongs to the address and not to a route.
+- Values are text. A repeated key keeps its last value.
+
+## Params
+
+`match` has the params of this route, decoded:
+
+```tsx
+const { match, go } = Route.get();
+
+match?.id; // "42"
+go({ id: "43" }); // the same page for another project
+```
+
+`go` with an object keeps the rest of the path and encodes what you give it. It is checked as it runs: a param this route doesn't have throws, and so does an empty value.
+
+## Go
+
+`go` on a route starts from that route, as links in it do. Inside `/projects/42`:
+
+| Call | Goes to |
+| --- | --- |
+| `go("tasks")` | `/projects/42/tasks` |
+| `go(".")` | `/projects/42` |
+| `go("..")` | `/projects` |
+| `go("/settings")` | `/settings` |
+| `go("#notes")` | The same page, with a hash |
+| `go({ id: "43" })` | `/projects/43` |
+| `go(-1)` | Back |
+| `go(undefined)` | Nowhere |
+
+A second argument, `true`, replaces the current step in the history instead of adding one. Going to the address already showing adds none either way.
+
+The last row is for a target which may be missing. A save can return where to go next, or nothing:
+
+```tsx
+<button onClick={() => save().then(go)}>Save</button>
+```
+
+A target which is only a query or a hash is for the path of the route it is used in. From a layout at `/projects`, with `/projects/42` open below it, `go("?sort=top")` leaves that project for `/projects?sort=top`. `query.set` stays on the page that is open.
+
+`resolve("tasks")` gives the address without going there.
+
+## From anywhere
+
+`BrowserRouter.get()` is the whole of it, for a component outside any route, or a class which isn't a component:
+
+```tsx
+class Cart extends Model {
+  router = get(Router);
+
+  async checkout() {
+    const order = await placeOrder(this.items);
+
+    this.router.go(`/orders/${order.id}`, true);
+  }
+}
+```
+
+| On the router | |
+| --- | --- |
+| `path`, `query`, `hash`, `url` | The parts, and all of it. Assigning `url` or `hash` navigates |
+| `go(to, replace?)`, `back()` | `go` takes a whole path here, or a number of steps |
+| `navigating` | True until [the next page is ready](/url/loading#while-a-page-loads) |
+
+Each is a field of a [Model](/mvc/introduction), so an effect can follow one:
+
+```ts
+router.get(({ path }) => {
+  track(path);
+});
+```
+
+It also follows changes made by other code through the browser's own `history`.
