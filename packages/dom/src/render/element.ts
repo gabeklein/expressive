@@ -10,24 +10,21 @@ const CONTENT = ['dangerouslySetInnerHTML', 'innerHTML', 'innerText', 'textConte
 const controlled = new WeakMap<Element, Fiber>();
 const attached = new WeakMap<Fiber, unknown>();
 const restoring = new WeakSet<Document | ShadowRoot>();
-/** Fields left as typed until a deferred render writes their props, or the work their events began settles. */
+/** Fields left as typed until a deferred render writes their props, or the navigation their events began settles. */
 const awaiting = new WeakMap<Fiber, Wait>();
-/** An event's field, and the components with a render of it to come before any handler ran. */
-const noted = new WeakMap<Event, { fiber: Fiber; before: Fiber[] }>();
 const mounting = new WeakMap<Fiber, boolean>();
+const LATEST = Symbol.for('@expressive/url#latest');
 
-/** What mvc notes of the latest `pending()` and url of the latest navigation - when it began, and a promise of it settled. */
-const NOTES = ['@expressive/mvc#pending', '@expressive/url#latest'].map(Symbol.for);
-
-interface Deferred {
+/** What url notes of the latest navigation - when it began, and a promise of it settled. */
+interface Navigation {
   at: number;
   done: Promise<void>;
 }
 
-/** Dropping `fiber` ends it - work that never settles then holds on to no field. */
+/** Dropping `fiber` ends it - a navigation that never settles then holds on to no field. */
 interface Wait {
   fiber?: Fiber;
-  done: Promise<unknown>;
+  done?: Promise<unknown>;
 }
 
 function mountElement(fiber: Fiber, value: VNode, parent: globalThis.Node, before: globalThis.Node | null) {
@@ -131,11 +128,8 @@ function settleProps(fiber: Fiber, value: VNode, previous: Record<string, any>) 
 
     if (!restoring.has(root)) {
       restoring.add(root);
-
-      for (const type of ['input', 'change']) {
-        root.addEventListener(type, note, true);
-        root.addEventListener(type, restoreTarget);
-      }
+      root.addEventListener('input', restoreTarget);
+      root.addEventListener('change', restoreTarget);
     }
   }
 
@@ -208,17 +202,12 @@ function unchanged(element: Element, key: string, value: unknown) {
   return (typeof value == 'string' || typeof value == 'number') && element.getAttribute(attributeOf(key)) === String(value);
 }
 
-function note(event: Event) {
-  const fiber = controlled.get(event.target as Element);
-
-  if (fiber) noted.set(event, { fiber, before: authorsOf(fiber).filter(passive) });
-}
-
 function restoreTarget(event: Event) {
-  const { fiber, before } = noted.get(event) || {};
+  const element = event.target as HTMLInputElement;
+  const fiber = controlled.get(element);
 
-  if (fiber && event.type == settles(fiber.props!, event.target as HTMLInputElement))
-    queueMicrotask(() => afterFlush(() => restore(fiber, event, before!)));
+  if (fiber && event.type == settles(fiber.props!, element))
+    queueMicrotask(() => afterFlush(() => restore(fiber, begun(event))));
 }
 
 function settles(props: Record<string, any>, element: HTMLInputElement) {
@@ -227,26 +216,28 @@ function settles(props: Record<string, any>, element: HTMLInputElement) {
   return element.type == 'checkbox' || element.type == 'radio' || element.localName == 'select' ? 'change' : 'input';
 }
 
-/** Put a field back after an event, unless it waits on a render. */
-function restore(fiber: Fiber, event: Event, before: Fiber[]) {
-  const authors = authorsOf(fiber);
-  const work = begun(event);
+/** The navigation an event began. */
+function begun(event: Event): Navigation | undefined {
+  const latest = (globalThis as any)[LATEST];
+
+  return latest?.at >= event.timeStamp ? latest : undefined;
+}
+
+/** Put a field back after an event, unless it waits on a render or `navigation`. */
+function restore(fiber: Fiber, navigation?: Navigation) {
+  const queued = queuedFor(fiber);
 
   if (!stale(fiber).length) {
-    if (!authors.some(queued)) release(fiber);
+    if (!queued.length) release(fiber);
   }
-  else if (work.length || authors.some((author) => passive(author) && !before.includes(author))) wait(fiber, work);
+  else if (navigation) wait(fiber, navigation);
+  else if (queued.includes('passive')) awaiting.set(fiber, awaiting.get(fiber) || { fiber });
   else if (!awaiting.has(fiber)) putBack(fiber);
 }
 
-/** The deferred work an event began. */
-const begun = (event: Event) => NOTES
-  .map((key): Deferred | undefined => (globalThis as any)[key])
-  .filter((each) => !!each && each.at >= event.timeStamp) as Deferred[];
-
-/** Leave a field as typed until `work` and what it waits on already settled - a navigation may apply its own later, so no render need be queued yet. */
-function wait(fiber: Fiber, work: Deferred[]) {
-  const done = Promise.all([awaiting.get(fiber)?.done, ...work.map((each) => each.done)]);
+/** Leave a field as typed until `navigation` and any it waits on already settle - one may apply its work later, so no render need be queued yet. */
+function wait(fiber: Fiber, navigation: Navigation) {
+  const done = Promise.all([awaiting.get(fiber)?.done, navigation.done]);
   const next: Wait = { fiber, done };
 
   release(fiber);
@@ -255,7 +246,7 @@ function wait(fiber: Fiber, work: Deferred[]) {
   void done.then(() => afterFlush(() => {
     const { fiber } = next;
 
-    if (!fiber || authorsOf(fiber).some(queued)) return;
+    if (!fiber || queuedFor(fiber).length) return;
 
     release(fiber);
     putBack(fiber);
@@ -284,17 +275,15 @@ function stale(fiber: Fiber) {
   });
 }
 
-/** The components an element's props come from - the one which wrote it, the one which wrote that, and so on. */
-function authorsOf(fiber: Fiber) {
-  const authors: Fiber[] = [];
+/** How the components an element's props come from are queued to render, where they are - the one which wrote it, the one which wrote that, and so on. */
+function queuedFor(fiber: Fiber) {
+  const queued = [];
 
-  for (let each = fiber.appearance?.author; each; each = (each as Fiber).appearance?.author) authors.push(each as Fiber);
+  for (let each = fiber.appearance?.author as Fiber | undefined; each; each = each.appearance?.author as Fiber | undefined)
+    if (each.scope?.queued) queued.push(each.scope.queued);
 
-  return authors;
+  return queued;
 }
-
-const queued = ({ scope }: Fiber) => !!scope?.queued;
-const passive = ({ scope }: Fiber) => scope?.queued == 'passive';
 
 function settable(element: Element, key: string) {
   let target: object = element;

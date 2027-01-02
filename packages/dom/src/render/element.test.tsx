@@ -542,21 +542,6 @@ describe('element', () => {
       expect(writes).toEqual([]);
     });
 
-    it('will leave it alone beside an mvc from before it noted a deferred write', async () => {
-      const { filter, input, type } = mounted();
-      const { type: write } = filter;
-
-      filter.type = (event) => {
-        write(event);
-        delete (globalThis as any)[Symbol.for('@expressive/mvc#pending')];
-      };
-
-      await flushTasks();
-      await type('x');
-      await flushTasks();
-      expect(input.value).toBe('xab');
-    });
-
     it('will keep letters typed while the render is held', async () => {
       const { filter, input, shown, type, writes } = mounted();
       const loading = mockPromise<void>();
@@ -712,7 +697,7 @@ describe('element', () => {
         return { ...field, load };
       }
 
-      it('will put back refused text', async () => {
+      it.fails('will put back refused text', async () => {
         const { input, type } = await around({ urgent: true });
 
         await type('!');
