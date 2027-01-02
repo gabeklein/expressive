@@ -1,90 +1,125 @@
 ---
-title: The expressive Command
-description: One command, made of the packages you install
+title: Getting Started
+description: A command as a class, whose fields are its arguments and options
 ---
 
-Every package with something to run adds it to `expressive`. Install one and its part is there, with nothing to register:
-
 ```bash
-npm install @expressive/web @expressive/mvc
-npx expressive
+npm install @expressive/cli @expressive/mvc
 ```
 
-```
-Usage: expressive [options] <command>
+```ts
+// greet.ts
+import { arg, flag, main, opt } from "@expressive/cli";
+import { Model } from "@expressive/mvc";
 
-Commands:
-  dev  Run the app - Vite with HMR. Use `dev build` for production.
-  env  Set up env.d.ts, then check, list and edit .env files without printing secrets.
+export class Greet extends Model {
+  static help = "Say hello.";
 
-Options:
-  -h, --help  show this help
+  name = arg({ required: true, help: "who to greet" });
+  times = opt({ short: "n", default: 1, help: "how often" });
+  loud = flag({ help: "in capitals" });
 
-Run "expressive help <command>" for a command's inputs.
-```
+  run() {
+    const line = `Hello, ${this.name}!`;
 
-Add `@expressive/sql` and the list has `sql` as well.
-
-| Command | From | For |
-| --- | --- | --- |
-| `dev`, `dev build` | `@expressive/web` | [Run the app](/web/getting-started), and [build it](/web/deploy) |
-| `env` | `@expressive/env`, which web includes | Type, check and edit the keys in `.env` |
-| `sql check`, `sql sync` | `@expressive/sql`, for Postgres too | [Compare a database](/orm/schema) with your classes, and update it |
-
-## Run an app
-
-One page is an app:
-
-```tsx
-// app/index.tsx
-export default () => <h1>Hello</h1>;
-```
-
-```bash
-npx expressive dev            # with hot reload, and the inspector
-npx expressive dev build      # dist/client and dist/server
-```
-
-It needs no config file, only the [`tsconfig.json`](/web/getting-started#set-up) any TypeScript project has. An `index.ts` at the root takes settings once you have some, and a `vite.config.ts` is read if there is one.
-
-## Keep the keys
-
-```sh
-# .env
-DATABASE_URL=postgres://localhost/app
-```
-
-```bash
-npx expressive env            # write env.d.ts, which types env.DATABASE_URL
-npx expressive env list       # DATABASE_URL  24 chars  .env:1
-npx expressive env check      # fail if a key in .env.example is not set
-```
-
-`list` gives lengths and never values. To set a secret without showing it, pipe it in: `openssl rand -hex 32 | npx expressive env write SESSION_KEY`.
-
-## Check the database
-
-```bash
-npx expressive sql check src/db.ts   # list changes, and make none
-npx expressive sql sync src/db.ts    # make them
-```
-
-`src/db.ts` is the file that makes the connection.
-
-## In scripts
-
-`check` exits with 1 when something is off, so both work as a step before a deploy:
-
-```json
-{
-  "scripts": {
-    "dev": "expressive dev",
-    "build": "expressive dev build",
-    "check": "expressive env check && expressive sql check src/db.ts"
+    for (let i = 0; i < this.times; i++)
+      console.log(this.loud ? line.toUpperCase() : line);
   }
 }
+
+export default main(import.meta, Greet);
 ```
 
-A command typed wrong exits with 2. `expressive help sql sync` lists what one takes, and works for any of them.
+```bash
+node greet.ts Ann -n 2 --loud
+```
 
-The command is made with `@expressive/cli`, which you can use for [one of your own](/cli/commands).
+```
+HELLO, ANN!
+HELLO, ANN!
+```
+
+`main` runs the class only when its file is the one started, so importing it elsewhere is safe. Node runs TypeScript from 22.18 on.
+
+## Fields
+
+| Field | On the command line |
+| --- | --- |
+| `arg()` | The next plain value |
+| `args()` | The plain values left over, as a list |
+| `flag()` | `--loud`, or `--no-loud` |
+| `opt()` | `--times 2`, `--times=2` or `-n 2` |
+| `list()` | The same option several times. `split: ","` also takes `--tag a,b` |
+
+A field's settings give its type. `name` is a `string` since it is required, and `times` a `number` like its default. A field in `camelCase` is an option in `kebab-case`.
+
+## Read and check values
+
+```ts
+import { arg, list, main, opt } from "@expressive/cli";
+import { Model } from "@expressive/mvc";
+
+class Resize extends Model {
+  source = arg({ type: "file", exists: true, ext: [".png", ".jpg"], required: true });
+  width = opt({ type: "number", default: 800, valid: (n) => n > 0 });
+  since = opt({ parse: (text) => new Date(text) });
+  tags = list({ short: "t", split: "," });
+
+  run() {
+    console.log(this.source, this.width, this.since?.getFullYear(), this.tags);
+  }
+}
+
+export default main(import.meta, Resize);
+```
+
+- `type` is `string`, `number`, `file`, `dir` or `path`. The last three become full paths.
+- `parse` turns the text into anything, and may throw to refuse it.
+- `valid` returns whether a value will do.
+
+Neither may use `this`: other fields aren't filled yet.
+
+## Help and mistakes
+
+`--help` is made from the fields and their `help`. A value that is missing or won't do is explained, and `run` is not called:
+
+```
+$ node greet.ts
+Missing <name>.
+Usage: greet [options] <name>
+```
+
+| Exit code | When |
+| --- | --- |
+| 0 | `run` finished, or help was asked for |
+| 1 | `run` returned `false` or threw |
+| 2 | The command was typed wrong |
+
+A number returned from `run` is the code itself.
+
+## Test one
+
+`command` gives a function in place of a process:
+
+```ts
+import { command } from "@expressive/cli";
+import { expect, it } from "vitest";
+import { Greet } from "./greet.ts";
+
+it("will refuse to greet nobody", async () => {
+  const errors: string[] = [];
+  const code = await command(Greet)([], {
+    log: () => {},
+    error: (line) => errors.push(line)
+  });
+
+  expect(code).toBe(2);
+  expect(errors[0]).toContain("<name>");
+});
+```
+
+The second argument takes what the command line itself prints, such as help. What `run` logs goes to `console`.
+
+## What isn't here
+
+It reads a command line, runs the command and explains mistakes. It has no prompts, colors or screens that redraw. [Ink](https://github.com/vadimdemedes/ink) is for those.
