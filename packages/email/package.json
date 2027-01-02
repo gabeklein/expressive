@@ -44,7 +44,7 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "peerDependencies": {
-    "@expressive/dom": "^0.15.1",
+    "@expressive/dom": "^0.15.2",
     "@expressive/mvc": "^0.102.1"
   },
   "devDependencies": {

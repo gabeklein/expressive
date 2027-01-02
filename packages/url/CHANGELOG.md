@@ -1,5 +1,11 @@
 # @expressive/url
 
+## 0.15.3
+
+### Patch Changes
+
+- [#1203](https://github.com/gabeklein/expressive/pull/1203) [`ce36f83`](https://github.com/gabeklein/expressive/commit/ce36f83ddb9411b75505b49314f4389133c5d088) A link or `go` to only a query keeps the route's path as it is. `?tab=b` at `/posts/1` went to `/posts/1/?tab=b`. At `/posts/1/` it now drops the trailing slash, as a hash does, and the `href` is canonical: `?a=1&a=2` renders as `?a=2`.
+
 ## 0.15.2
 
 ### Patch Changes

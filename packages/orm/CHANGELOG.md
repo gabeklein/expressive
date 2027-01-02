@@ -119,6 +119,12 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 # @expressive/orm
 
+## 0.34.2
+
+### Patch Changes
+
+- [#1202](https://github.com/gabeklein/expressive/pull/1202) [`f4ec442`](https://github.com/gabeklein/expressive/commit/f4ec4421076523b1d97f21960c5e59b0e0cdaeef) A `date` column refuses a day the calendar doesn't have in the looser numeric forms too - `2027-2-30`, `2027/02/30`, or with a space in front - which were stored as March 2. `date({ datatype: "date" })` keeps a year below 100, such as `0050-01-02`, which was stored as 1950, and takes `2027-02` or `2027` as its first day, which west of UTC was stored as the day before.
+
 ## 0.34.1
 
 ### Patch Changes
