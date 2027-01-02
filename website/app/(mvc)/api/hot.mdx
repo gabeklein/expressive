@@ -1,0 +1,33 @@
+---
+title: Hot Reload
+description: What an edit to a class keeps, and the accept and replaced functions build integrations use
+---
+
+`@expressive/mvc/hot` is class hot reload, normally used through a dev-server plugin (`@expressive/react/vite`, `@expressive/dom/vite`). An edited class is patched onto the one already loaded, so context, imports and `instanceof` keep working and live instances keep their values.
+
+- **Patched:** methods, getters, `render`, subcomponents, statics and `new()`. `new()` does not run again for instances which already ran it.
+- **Replaced, and the module reloads:** a changed field, constructor or parent class, a member switching between method and getter, or any class declaring `#private` members.
+
+```ts
+function accept<T extends Record<string, unknown>>(
+  id: string,
+  classes: T,
+  replace?: readonly string[]
+): T;
+
+function replaced(
+  listener: (event: Replaced) => void
+): () => void;
+
+interface Replaced {
+  id: string;
+  name: string;
+  prev: Model.Extends;
+  next: Model.Extends;
+}
+```
+
+- `accept` runs at the end of each module run. `id` is stable per module (the Vite plugins use the root-relative path), `classes` maps each top-level class by its local declaration name. It returns the class to use for each - the one first loaded, now patched, or the new one - and the module reassigns its bindings. `replace` names classes to replace even where a patch would fit.
+- `replaced` reports each class `accept` replaced, synchronously while the module re-runs, so a server can retire instances of `prev` first. Returns an unsubscribe.
+
+It works wherever edited modules re-run while mvc stays loaded - the browser, and Vite's server module runner.

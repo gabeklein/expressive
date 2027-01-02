@@ -26,6 +26,14 @@
 /docs/comparisons/ /react/comparisons 301
 /mvc/comparisons /react/comparisons 301
 /mvc/comparisons/ /react/comparisons 301
+/docs/guides/server /react/server 301
+/docs/guides/server/ /react/server 301
+/mvc/guides/server /react/server 301
+/mvc/guides/server/ /react/server 301
+/docs/guides/concurrent /react/concurrent 301
+/docs/guides/concurrent/ /react/concurrent 301
+/mvc/guides/concurrent /react/concurrent 301
+/mvc/guides/concurrent/ /react/concurrent 301
 /docs/* /mvc/:splat 301
 /examples /examples/essentials/counter 302
 /examples/ /examples/essentials/counter 302

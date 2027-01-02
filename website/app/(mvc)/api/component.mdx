@@ -3,7 +3,7 @@ title: Component
 description: The Component class - every method, prop, and lifecycle hook
 ---
 
-`Component` is a [`Model`](/mvc/api/state) which renders. Fields and getters hold its state, and `render()` turns that into elements. It works as a JSX tag under any host - `@expressive/react` or `@expressive/dom`.
+`Component` is a [`Model`](/mvc/api/state) which renders. It works as a JSX tag under any host - `@expressive/react` or `@expressive/dom`. The [Components guide](/mvc/guides/components) shows how to use it.
 
 ```tsx
 import { Component } from '@expressive/mvc';
@@ -12,7 +12,11 @@ class Counter extends Component {
   count = 0;
 
   render() {
-    return <button onClick={() => this.count++}>{this.count}</button>;
+    return (
+      <button onClick={() => this.count++}>
+        {this.count}
+      </button>
+    );
   }
 }
 
@@ -25,13 +29,13 @@ class Counter extends Component {
 
 Readonly. Every prop passed to the JSX element: fields, those `render()` declares, and the special ones below. For an instance made with `.new()`, it is the values given there.
 
-`props` is itself observable: `this.set('props', callback)` fires whenever the parent renders the element again, even with equal props, and effects reading `this.props` re-run with it.
+`this.set('props', callback)` fires whenever the parent renders the element again, even with equal props, and effects reading `this.props` re-run with it.
 
 ### `this.fallback`
 
-`Component.Node`. Content displayed while the component or its children are suspended, and during error recovery. Can be set as a class field, updated inside `catch()`, or overridden by the JSX `fallback` prop.
+`Component.Node`. Shown while the component or its children are suspended, and during error recovery. Set it as a class field, inside `catch()`, or with the JSX `fallback` prop.
 
-Defaults to `null` - nothing renders while suspended. Set `false` to have no boundary of its own; suspension then goes to the nearest one above.
+Defaults to `null` - nothing renders while suspended. Set `false` to have no boundary of its own; suspension then goes to the nearest one above, with [one danger](/mvc/guides/components#suspense).
 
 ### `this.key`
 
@@ -41,9 +45,9 @@ Readonly `string`. Identity used when the instance is [rendered directly](#rende
 
 ### `render(props?)`
 
-Override to define output. Properties accessed via `this` in the render body are reactive - changes trigger a re-render.
+Override to define output. What it reads from `this` is tracked. Without it, children pass through, and the instance still provides context, runs its effects and places its boundaries.
 
-Accept an optional parameter to declare extra props beyond state fields:
+A parameter declares props beside the fields:
 
 ```tsx
 class Card extends Component {
@@ -55,13 +59,11 @@ class Card extends Component {
 }
 ```
 
-- The `= {} as T` default makes `render` assignable to the base signature. Props are always passed, so it is never used.
-- Non-optional parameter fields become required JSX attributes.
-- Without `render()`, children pass through - the instance still provides context, runs its effects at commit, and places its boundaries.
+The `= {} as T` default makes `render` assignable to the base signature. Props are always passed, so it is never used. Non-optional members become required JSX attributes.
 
-A subclass `render()` replaces the base's like any method override - call `super.render(props)` to wrap it. To keep base chrome around subclass content, render a [subcomponent](#subcomponents) the subclass overrides.
+A subclass `render()` replaces the base's - call `super.render(props)` to wrap it. To keep base chrome around subclass content, render a [subcomponent](#subcomponents) the subclass overrides.
 
-### `catch(error, instance)` <small>optional</small>
+### `catch(error, instance)`
 
 ```tsx
 class SafeView extends Component {
@@ -76,172 +78,92 @@ class SafeView extends Component {
 }
 ```
 
-Error boundary handler. Called with the thrown error and the instance when its own `render()` or anything below throws. While `catch()` is pending, `this.fallback` is displayed; when it resolves, `render()` is retried.
+Declaring it makes the component an error boundary: called when its own `render()` or anything below throws. Without it, errors propagate.
 
-- Setting `this.fallback` inside `catch()` gives error-specific UI (reverted after recovery).
-- Rejecting from `catch()` passes its error to the next boundary above.
-- If the retry throws again, that error goes to the boundary above. After a successful retry, a later error is caught again.
+- While `catch()` is pending, `this.fallback` is displayed. When it resolves, `render()` is retried; one which returns nothing retries at once.
+- `this.fallback` set here reverts after recovery.
+- If `catch()` rejects, or the retry throws again, that error goes to the next boundary above. After a successful retry, a later error is caught again.
 - A field whose async factory failed throws the same error on every read. Assign it before `catch()` returns, or the retry fails.
-- Without `catch()` (method or attribute), the component has no error boundary - errors propagate.
-- A `catch()` which returns nothing retries at once.
 
-Only render errors arrive here. Lifecycle and effect failures of the instance go to [`Model.on({ catch })`](/mvc/api/state#error-handling).
+Only render errors arrive here. Lifecycle and effect failures of the instance go to [`Model.on({ catch })`](/mvc/api/statics#error-handling).
 
-## Lifecycle hooks
+### Lifecycle
 
-Component inherits the full Model lifecycle. See [Model](/mvc/api/state) for details.
+`new()`, effects and destruction are [Model's](/mvc/api/state#lifecycle-hooks). Under a host:
 
-- `new()` - one-shot setup on activation (runs on the server too), return cleanup.
-- An effect declared in `new()` first runs once the component commits, client-only; its cleanup runs on destroy. Never runs during server render, nor is it held for an instance placed as `{component}` - a placement does not own what it renders.
-- `catch(error, instance)` - error boundary, above.
-- Destruction runs on unmount or `this.set(null)`.
-
-> For an instance outside the tree, use `MyComponent.new()`.
+- An effect declared in `new()` first runs once the component commits. Never during server render.
+- Unmounting destroys the instance, unless it was [placed as `{instance}`](#rendering-an-instance).
 
 ## JSX props
 
 Fields become optional JSX props, assigned to the instance each time the parent renders it. Computeds and `readonly` fields are left out. A method can be replaced by a prop too, and `this` inside it is the instance.
 
-```tsx
-<Counter count={5} />
-```
+A field passed on one render and omitted on the next is reset to `undefined`, not to its initial value.
 
-A field passed on one render and omitted on the next is cleared - reset to `undefined`, not left at its previous value. To start a field at a value the user then edits, return it from `is`, which runs once:
+Every `Component` also accepts:
 
-```tsx
-<ContactForm is={() => ({ email: user.email })} />
-```
+- `is`: `(instance: T) => Model.Assign<T> | void` - called once with the created instance, after props apply and **before** `new()`. A plain object it returns is assigned
+- `ref`: the host's ref type - the instance after mount, `null` on unmount
+- `fallback`: `Component.Node | false` - overrides `this.fallback`
+- `catch`: `(error, instance) => void | Promise<void>` - handles this element's errors in place of the `catch()` method
+- `children`: `Component.Node` - passed through when no `render()` is declared; otherwise read from the render parameter or `this.props`
 
-### Special props
-
-Every `Component` also accepts these, regardless of state fields:
-
-| Prop       | Type                     | Description                                                          |
-| ---------- | ------------------------ | -------------------------------------------------------------------- |
-| `is`       | `(instance: T) => Model.Assign<T> \| void` | Called once with the created instance; a returned object is assigned |
-| `ref`      | the host's ref type      | The instance after mount, `null` on unmount                          |
-| `fallback` | `Component.Node \| false` | Overrides `this.fallback`; `false` defers to an ancestor boundary    |
-| `catch`    | `(error, instance) => void \| Promise<void>` | Handles this element's errors in place of the `catch()` method |
-| `children` | `Component.Node`         | Passed through when no `render()` is declared; otherwise read from the render parameter or `this.props` |
-
-`is` runs after props apply but **before** the `new()` lifecycle hook - so it may configure state that `new()` then observes. A plain object it returns is assigned, once - `is={() => ({ count: start })}`. To capture the instance, discard the result with `void` or braces: `is={(c) => void (counter = c)}`. Use `ref` for access after mount.
+Use `is` to start a field at a value the user then edits, `is={() => ({ email: user.email })}`, or to capture the instance, `is={(c) => void (counter = c)}`.
 
 ## Subcomponents
 
-Any method whose name starts with a capital letter is a component scoped to `this`:
+Any method whose name starts with a capital letter is a component scoped to `this`, placed as `<this.Sidebar label="Items" />`. It takes props as its first argument, and each usage subscribes independently to the instance.
 
-```tsx
-class Dashboard extends Component {
-  items: string[] = [];
+- A component below can place one: `const { Sidebar } = Dashboard.get()`, then `<Sidebar />`.
+- A subclass swaps one out by defining the method again.
+- Keep them as methods. An arrow function in a field (`Sidebar = () => …`) doesn't subscribe to what it reads, and a further subclass can't override it with a method.
 
-  Sidebar(props: { label: string }) {
-    return (
-      <aside>
-        <h2>{props.label}</h2>
-        <ul>
-          {this.items.map((i) => (
-            <li key={i}>{i}</li>
-          ))}
-        </ul>
-      </aside>
-    );
-  }
-
-  render() {
-    return <this.Sidebar label="Items" />;
-  }
-}
-```
-
-- Each usage subscribes independently to the parent instance.
-- It takes props as its first argument.
-- A component below can place one: `const { Sidebar } = Dashboard.get()`, then `<Sidebar label="Items" />`.
-
-### Overriding a subcomponent
-
-A subclass swaps one out by defining the method again:
-
-```tsx
-class MyDashboard extends Dashboard {
-  Sidebar() {
-    return <aside>{this.items.length} items</aside>;
-  }
-}
-```
-
-Keep subcomponents as methods. An arrow function in a field (`Sidebar = () => …`) doesn't subscribe to what it reads, and a further subclass can't override it with a method.
+See [the guide](/mvc/guides/components#subcomponents) for when to use one.
 
 ## Rendering an instance
 
 An activated Component instance is itself a renderable element - place it as `{instance}`, alone or in an array:
 
 ```tsx
-const items = [Item.new({ label: 'First' }), Item.new({ label: 'Second' })];
+const items = [
+  Item.new({ label: 'First' }),
+  Item.new({ label: 'Second' })
+];
 
 <ul>{items}</ul>;
 ```
 
 - Each is keyed by [`key`](#thiskey).
-- Placing subscribes, provides context and installs the instance's boundaries, but doesn't own it: its effects are not held for the placement, and unmounting only detaches. Whoever created it destroys it with `instance.set(null)`.
-- The same instance may be placed beneath separate parents.
+- Placing subscribes, provides context and installs the instance's boundaries, but doesn't own it. Its effects started when it was created, and unmounting only detaches. Whoever created it destroys it with `instance.set(null)`.
+- The same instance may appear in several places.
 
 ## Providing an instance: `<Component for>`
 
-The bare `Component` class - not a subclass - with a `for` attribute provides one instance to its children.
+The bare `Component` class - not a subclass - with a `for` attribute provides one instance to its children. [Context](/mvc/guides/context#providing-with-component-for) shows it in use.
 
 ```tsx
-<Component for={Session} name="Ada" is={(session) => void session.load()}>
+<Component
+  for={Session}
+  name="Ada"
+  is={(session) => void session.load()}>
   <App />
 </Component>
 ```
 
-| Attribute  | Description                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| `for`      | A Model class - constructed, owned, destroyed with the element - or an instance |
-| `is`       | Called with each instance the element constructs; a returned object is assigned. Class only |
-| `fallback` | Wraps children in a Suspense boundary; without it, `<Component for>` adds none              |
-| `catch`    | Error boundary for children. Its second argument is the element's own `Component`, not the provided instance |
-| `[field]`  | Typed from the provided instance; assigned to it on every render. One omitted later keeps its last value, unlike on a subclass |
+- `is` - Called with each instance the element constructs, before its `new()`; a returned object is assigned. Class only
+- `fallback` - Wraps children in a Suspense boundary; without it, there is none
+- `catch` - Error boundary for children. Its second argument is the element's own `Component`, not the provided instance
+- `[field]` - Typed from the provided instance; assigned to it on every render. One omitted later keeps its last value, unlike on a subclass
 
-Children are required and render as-is - the element never renders the provided instance, even a Component. Render an instance as `{instance}`.
+What you give `for` decides who owns it:
 
-- A class given to `for`: its effects wait for the element's commit, and it is destroyed with the element.
-- An instance already active: only provided. Its effects are not held, and it outlives the element.
-- An instance not yet active, `new Session()`: activated by the element, and destroyed with it.
-- `undefined`: provides nothing, so a value which may be missing can be passed as it is.
+- A class - constructs an instance, holds its effects until commit, and destroys it on unmount.
+- An active instance - only provides it. Its effects are not held, and it outlives the element.
+- An instance not yet active, `new Session()` - activates it, and destroys it on unmount.
+- `undefined` - provides nothing.
 
-Changing `for` releases the previous item and provides the next. One instance per element - make several fields of one parent instance. See [Context](/mvc/guides/context#providing-with-component-for).
+Changing `for` releases the previous item and provides the next. Children are required and render as-is - the element never renders the provided instance, even a Component.
 
-A component below reads the instance with [`Model.get()`](/mvc/api/state#modelget):
+## Types
 
-```tsx
-const Themed = () => {
-  const { color } = Theme.get();
-  return <p style={{ color }}>Themed</p>;
-};
-```
-
-## TypeScript shape
-
-```ts
-declare class Component<P = unknown> extends Model {
-  constructor(...args: Model.Args);
-
-  readonly props: Component.Props<this>;
-  readonly key: string;
-  fallback: Component.Node;
-
-  render(props?: {}): Component.Node;
-  catch?(error: Error, instance: this): Promise<void> | void;
-}
-```
-
-Props are inferred from fields plus any `render(props)` declaration. `P` types the element form: `Component<Session>` is what `<Component for={Session}>` infers.
-
-`Component.Node` is the host's element type - `ReactNode` once `@expressive/react` is loaded. With no host loaded it is `any`. Annotate returns as `Component.Node` in a library meant for more than one host.
-
-## See also
-
-- [Components guide](/mvc/guides/components) - patterns, subclass composition, children, context.
-- [Model](/mvc/api/state) - the base class.
-- [`Model.get()`](/mvc/api/state#modelget) - reading a provided instance.
+`Component.Node` is the host's element type - `ReactNode` once `@expressive/react` is loaded, `any` with no host. Annotate returns with it in a library meant for more than one host. `Component<Session>` is what `<Component for={Session}>` infers. For the prop types, see [Types](/mvc/api/types#component).

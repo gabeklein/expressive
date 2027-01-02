@@ -1,0 +1,95 @@
+---
+title: Observable Protocol
+description: watch, listener, event, touch and observer, for tooling and for classes of your own
+---
+
+The layer beneath `Model`, for tooling and for classes of your own.
+
+```ts
+import {
+  event,
+  listener,
+  observer,
+  touch,
+  watch
+} from '@expressive/mvc/observable';
+```
+
+## `watch(target, callback, recursive?, transition?)`
+
+[`state.get(effect)`](/mvc/guides/reactivity#effects) as a free function, for any observable. The callback takes and returns the same. If the target is not active yet, the effect waits for that.
+
+```ts
+const stop = watch(state, (current, changed) => {
+  console.log('count:', current.count);
+});
+```
+
+- Pass `true` as the third argument to require values - reading an `undefined` property then throws `Error: X.key is required in this context.`
+- `transition` is for hosts: it wraps a re-run queued by [`pending(work)`](/mvc/api/utilities#pendingwork), and must call its argument synchronously. The React host passes `startTransition`.
+
+## `listener(target, callback, select?)`
+
+The raw event stream. The callback receives every [signal](/mvc/guides/reactivity#events) the target emits: a key, `true` for ready, `false` when a batch settles, `null` when it is destroyed.
+
+```ts
+const stop = listener(state, (key) => {
+  if (key === false) console.log('update settled');
+});
+```
+
+- If the target is already active and no `select` is given, the callback runs at once with `true`.
+- It may return `null` to unsubscribe, or a function to run once when the batch settles - once also if returned for several events.
+- `select` - one signal or a `Set` - filters which signals reach it.
+- `stop()` reports `true` if a listener was removed.
+
+## `event(target, key?, silent?)`
+
+Dispatch a signal.
+
+```ts
+// same as state.set('my-event')
+event(state, 'my-event');
+
+// ready - activates an instance made with `new`
+event(state);
+
+// same as state.set(null)
+event(state, null);
+```
+
+`event(target, key, true)` records a key without telling listeners. They still get `false` when the batch settles.
+
+## `touch(target, key, value?)`
+
+Report a read to whichever effect is watching, and return `value`. An observable `value` comes back as a tracking proxy, so its reads are tracked too. Under `watch(…, true)`, an `undefined` value throws. Outside any watcher it only returns the value.
+
+With `event` to report writes, any class can take part:
+
+```ts
+class Counter {
+  private value = 0;
+
+  get count() {
+    return touch(this, 'count', this.value);
+  }
+
+  set count(value: number) {
+    this.value = value;
+    event(this, 'count');
+  }
+}
+
+const counter = new Counter();
+// ready - a watcher runs nothing before this
+event(counter);
+
+watch(counter, ({ count }) => console.log(count)); // 0
+counter.count = 1; // 1
+```
+
+Held in a field of a Model, it is tracked through that Model, which is how a component reads one.
+
+## `observer(target, create?)`
+
+The dispatch record behind an observable, kept under the `Observer` symbol. `undefined` if the object was never observable, `null` if it has been destroyed. `observer(obj, true)` makes a plain object observable, and throws if it was already destroyed. It does not mark it ready - `event(obj)` does.

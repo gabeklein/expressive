@@ -1,0 +1,99 @@
+---
+title: Comparisons
+description: What differs from Zustand, Redux Toolkit and MobX, and when to use something else
+---
+
+How Expressive relates to other state libraries. For hooks alone, see [Why Classes?](/mvc/why-classes)
+
+The same code in each library, side by side:
+
+- <a id="one-feature-two-views" />[One feature, two views](/react/comparisons/one-feature) - a store for each component, with hooks, Zustand, Jotai, Redux and MobX
+- <a id="shared-state" />[Shared state](/react/comparisons/shared-state) - one value for a whole subtree, with React Context, Zustand and Jotai
+
+## vs Zustand
+
+Zustand is a small store that you read with selectors.
+
+- **A selector for each read.** Expressive subscribes to what you destructure. In Zustand, reading the whole store re-renders for any change, and picking several values takes `useShallow`.
+- **One store per app is the default.** For one per component, Zustand's guide has you put a `createStore` in a React context. A `Component` or `<Component for>` is that already.
+- **Lifecycle.** An instance has setup, teardown and effects. A Zustand store has `subscribe`, and lives until nothing refers to it.
+- **What Zustand has:** ready-made middleware for persistence, Immer and the Redux DevTools, a much smaller size, and no classes.
+
+## vs Redux Toolkit
+
+In Redux an event is dispatched, a reducer computes the next state, and a selector reads it. In Expressive a method assigns a field:
+
+```tsx
+class Counter extends Model {
+  count = 0;
+
+  increment() {
+    this.count++;
+  }
+}
+```
+
+- **Async.** An async method, where Redux Toolkit has thunks, listeners and RTK Query.
+- **Fetching.** RTK Query caches, dedupes and refetches. Expressive has nothing like it: an async field loads once. Keep a query library.
+- **History.** Redux keeps a log of every action, and its DevTools can go back to any of them. [`@expressive/inspect`](https://github.com/gabeklein/expressive/tree/main/packages/inspect#readme) shows the live instances, who owns them and what changed, and cannot replay.
+
+## vs MobX
+
+MobX is the closest relative: both track what is read, and both let you assign to fields.
+
+- **No `observer()`.** A MobX component that reads an observable without it does not update, and MobX's own docs call forgetting it the most common mistake. In Expressive, `render()` and `.get()` do the tracking. The [React Compiler](/react/getting-started#react-compiler) can still break `.get()`, just as quietly.
+- **No `makeAutoObservable()`.** Extending `Model` does it, and methods come bound.
+- **Arrays and objects.** MobX tracks changes inside them, so `items.push()` updates. Expressive tracks the field, so assign a new array, or declare the list with `has()`.
+- **Context, lifecycle and Suspense** are part of Expressive. MobX leaves them to React and to you.
+
+Expressive decides where things go; you decide what they do and how they look. MobX leaves both to you.
+
+## When not to use Expressive
+
+- Your team does not write classes.
+- Your app is mostly server-rendered, or built on server components, with little state in the browser.
+- Your function components depend on the React Compiler. Those that call `.get()` would have to opt out.
+- What you need is a cache for server data. That is a query library.
+- What you have works.
+- You rely on time travel in the Redux DevTools.
+
+export const faq = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: [
+    {
+      '@type': 'Question',
+      name: 'How is Expressive MVC different from MobX?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'MobX is the closest relative - both use tracked reactivity with direct mutation. In Expressive, finding instances through context, lifecycle with cleanup, async values that suspend, and components that track without an observer() wrapper are built in. MobX tracks changes inside arrays and objects by default, and Expressive tracks the field.',
+      },
+    },
+    {
+      '@type': 'Question',
+      name: 'When should I use Zustand or Jotai instead of Expressive MVC?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'Use Zustand when state is a modest shared store and the team wants minimal API surface with no classes. Use Jotai when state decomposes into small independent values with sparse dependencies. Use Expressive when state comes with behavior, derived values and a lifecycle that belong together.',
+      },
+    },
+    {
+      '@type': 'Question',
+      name: 'When should I not use Expressive MVC?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'When your team does not write classes, your app is mostly server-rendered with little client state, your function components depend on the React Compiler, what you need is a cache for server data, or you rely on time travel in the Redux DevTools.',
+      },
+    },
+    {
+      '@type': 'Question',
+      name: 'Is Expressive MVC actively maintained?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'Yes. The first commit is from 2019 and the first npm release from 2021. It has not reached 1.0, so a minor version can contain a breaking change. Continuous integration requires tests to cover every statement, branch, function and line of every package.',
+      },
+    },
+  ],
+};
+
+<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faq) }} />

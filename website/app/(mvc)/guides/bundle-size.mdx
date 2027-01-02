@@ -3,11 +3,9 @@ title: Bundle Size
 description: What Expressive adds to a bundle, measured per import
 ---
 
-The figures on this page come from the build: a script bundles the packages the way an app would, minifies, gzips, and fills in the number.
-
 ## What it costs
 
-React is a peer dependency and is not counted. `@expressive/jsx`, which the adapters and the router depend on, is.
+Each build bundles the packages the way an app would, minifies, gzips, and fills in these figures. React is a peer dependency and is not counted. `@expressive/jsx`, which the adapters and the router depend on, is.
 
 | What you import | gzip |
 | --- | --- |
@@ -31,16 +29,12 @@ Each row is a total that includes the core, so rows do not add up. A typical Rea
 
 ## What drops out
 
-**The core.** Import only `Model` and the rest stays out: <Size of="mvc: Model only" /> against <Size of="mvc: everything" />. It ships one module per source file and declares `sideEffects: false`.
+**What you don't import from the core** stays out: `has` and `map`, for instance. It ships one module per source file and declares `sideEffects: false`. The same goes for the style helpers of `@expressive/dom`.
 
-**`has` and `map`.** An app that imports neither ships neither.
-
-**Styling in dom.** Without the style helpers the renderer is <Size of="dom: renderer" />, with them <Size of="dom: styling" />.
-
-**Not the React adapter.** Importing it costs <Size of="react: Model only" />, whatever you use. It works by changing the core's `Component` as it loads: React has to see a class component, an instance has to be valid JSX, and the class has to join React's context. A bundler cannot remove part of that.
+**Not the React adapter.** Importing it costs <Size of="react: Model only" />, whatever you use. It changes the core's `Component` as it loads, so that React sees a class component, and a bundler cannot remove part of that.
 
 So Expressive is a poor choice for one small widget in a page that has no other use for it. The cost is paid once, and each class after that adds only its own code.
 
 ## How growth is caught
 
-Every pull request measures each row against its base branch. A row that grows more than 5% in one change fails the check, which is usually a sign that something stopped dropping out. Intended growth is explained in the pull request and merged.
+Every pull request measures each row against its base branch. A row that grows more than 5% in one change fails the check, and is merged only if the growth is intended.

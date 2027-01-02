@@ -22,66 +22,39 @@ class Counter extends Model {
 Create instances with `Model.new()`, not `new Model()`:
 
 ```ts
-const counter = Counter.new();
-```
-
-`new Counter()` builds the object but does not **activate** it: assignments go unseen and `new()` has not run. `Counter.new()` does both.
-
-Plain `new` is right where something else activates the instance: a [field of another Model](#child-instances), a [collection](/mvc/guides/collections), or a [context](/mvc/guides/context#placing-instances). Rendering `<Counter />` or `<Component for={Counter}>` does both steps too.
-
-### Initial values and callbacks
-
-`.new()` accepts objects (initial values), functions (lifecycle callbacks), and arrays of either:
-
-```ts
 const counter = Counter.new({ count: 10 }, (self) => {
   console.log('starting at', self.count); // 10
   return () => console.log('destroyed');
 });
 ```
 
-They apply in order, before `new()`. See [constructor arguments](#constructor-arguments).
+Objects are initial values, and functions run once as it starts. They apply in order, before [`new()`](#the-new-hook) - see [what else `.new()` takes](/mvc/api/statics#modelnewargs).
+
+`new Counter()` builds the object but does not **activate** it: assignments go unseen and `new()` has not run. Use it where something else activates the instance: a [field of another Model](#child-instances), a [collection](/mvc/guides/collections), or a [context](/mvc/guides/context#placing-instances). Rendering `<Counter />` or `<Component for={Counter}>` does both steps too.
 
 ## Properties
 
-Every class field is reactive. Assign to it, and whatever read it updates:
+Every class field is reactive. Assign to it, and whatever read it updates.
 
-```ts
-class App extends Model {
-  name = 'World';
-  count = 0;
-}
-
-const app = App.new();
-app.name = 'Alice';
-app.count += 1; // one update for both
-```
-
-Writes in the same tick are one update. Writing a value `===` to the current one does nothing. An array or object is compared the same way, so replace it rather than mutate it - see [Arrays & Collections](/mvc/guides/collections).
-
-A field needs an initial value to exist. `name?: string;` alone may not, depending on compiler settings; write `name?: string = undefined`.
+- Writes in the same tick are one update. Writing a value `===` to the current one does nothing.
+- An array or object is compared the same way, so replace it rather than mutate it - see [Arrays & Collections](/mvc/guides/collections).
+- A field needs an initial value to exist. `name?: string;` alone may not, depending on compiler settings; write `name?: string = undefined`. A key which first appears later, assigned in `new()` for example, is a plain property.
+- TypeScript's `private` is compile-time only: a `private count = 0` field is still managed.
 
 ### Unmanaged properties
 
 A timer handle or a cache belongs on the instance, but writing to it should not cause a render. Two ways to keep a field out:
 
-**A `_` prefix** on a class field marks it as unmanaged. Read and write it like any other property - from methods, effects, computeds or `render()`, the write always lands on the instance. It never notifies anyone, it's hidden from `get()`, iteration and `Object.keys()`, and writing to it after the instance is destroyed isn't reported. Constructor arguments, `set({ ... })` and Component props can still assign it, so it suits configuration a parent passes in. It cannot hold an [instruction](/mvc/api/instructions). Like any prop, a `_` prop the parent stops passing resets to `undefined`.
+| | Reactive | Visible to computeds | Set by props / args |
+|---|---|---|---|
+| `name = ''` | yes | yes | yes |
+| `_name = ''` | no | yes, untracked | yes |
+| `get _name()` | no | yes, runs on the instance | with a setter; otherwise ignored |
+| `#name = ''` | no | only through a method or `_` accessor | no |
 
-```ts
-class Job extends Model {
-  progress = 0;                          // reactive - the UI shows it
-  _unwatch: (() => void) | null = null;  // unmanaged - just a handle
+**A `_` prefix** marks a field as unmanaged. It can be read and written anywhere, but never notifies, never reports a write after destruction, and is left out of `get()`, iteration, `ref(this)` and `Object.keys()`. It cannot hold an [instruction](/mvc/api/instructions). Since a parent can still pass it, it suits configuration too.
 
-  new() {
-    this._unwatch = api.subscribe((p) => { this.progress = p; });
-    return () => this._unwatch?.();
-  }
-}
-```
-
-**`#private` fields** are for logic that only the class itself touches. JavaScript enforces the privacy, and the reactive system never sees them. One catch: computed getters and effects run against a tracking proxy instead of the real instance, and a proxy can't read `#private` fields - `this.#secret` inside a computed throws.
-
-Methods don't have this problem, because they're bound to the instance. Neither do `_` members: a `_method()`, `get _thing()` or `set _thing()` always runs against the real instance, even when a computed or effect calls it. So a `_` getter is how reactive code gets at a private field:
+**`#private` fields** are for logic that only the class itself touches. One catch: computed getters and effects run against a tracking proxy, and a proxy can't read `#private` fields - `this.#secret` inside a computed throws. Methods don't have this problem, and neither do `_` methods, getters and setters, which always run against the real instance. So a `_` getter is how reactive code gets at a private field:
 
 ```ts
 class Session extends Model {
@@ -95,7 +68,9 @@ class Session extends Model {
   get greeting() {
     const { user, _authorized } = this;
 
-    return _authorized ? `Welcome back, ${user}` : 'Please sign in';
+    return _authorized
+      ? `Welcome back, ${user}`
+      : 'Please sign in';
   }
 
   signIn(user: string, token: string) {
@@ -105,67 +80,38 @@ class Session extends Model {
 }
 ```
 
-A `_` accessor never subscribes, even for managed fields it reads. Above, `greeting` refreshes because it reads `user`, which `signIn` changes, and reads it on every run, signed in or not. Had it read `user` only once authorized, it would have had nothing to follow and stayed at `Please sign in`. For a value which should follow other fields, use a regular getter.
-
-In short:
-
-| | Reactive | Visible to computeds | Set by props / args |
-|---|---|---|---|
-| `name = ''` | yes | yes | yes |
-| `_name = ''` | no | yes, untracked | yes |
-| `get _name()` | no | yes, runs on the instance | with a setter; otherwise ignored |
-| `#name = ''` | no | only through a method or `_` accessor | no |
+A `_` accessor never subscribes, even for managed fields it reads. `greeting` refreshes because it reads `user` on every run, signed in or not. Had it read `user` only once authorized, it would have stayed at `Please sign in`.
 
 See these in action in [essentials/unmanaged](/examples/essentials/unmanaged) and [essentials/private](/examples/essentials/private).
 
-TypeScript's `private` keyword is compile-time only - a `private count = 0` field is still managed.
-
-Only declared fields are managed. A key which first appears later, assigned in `new()` for example, is a plain property.
-
-To hold a DOM element, or a mutable value whose changes other code should hear about, use [`ref`](/mvc/guides/forms-and-refs).
+To hold a DOM element, or a mutable value whose changes other code should hear about, use [`ref`](/mvc/guides/forms-and-refs#refs).
 
 ## Methods
 
-Methods are auto-bound on first access. Destructure them freely - except `_` methods, which stay unbound like plain class methods:
+Methods are bound on first access, one function per instance. Destructure them freely, and pass them as event handlers - except `_` methods, which stay unbound like plain class methods:
 
 ```ts
 const { increment } = Counter.new();
 increment(); // `this` is correct
 ```
 
-- Each instance has one bound function per method, so it can be passed as an event handler and stays the same between renders.
-- `super` calls work.
 - Replace a method on one instance with `counter.set({ increment() { ... } })`, which binds the new one. A plain `=` after the method was first read stores the function unbound.
-
-A method called from an effect does not subscribe it to what the method reads. Read those properties in the effect itself.
+- A method called from an effect does not subscribe it to what the method reads. Read those properties in the effect itself.
 
 ## The `is` property
 
-Every instance has an `is` property which is the instance itself.
-
-### Write access after destructuring
+Every instance has an `is` property which is the instance itself. It does two things:
 
 ```tsx
 const { is: counter, count } = Counter.get();
-counter.count = 5; // works
+
+counter.count = 5; // writes after destructuring
+counter.step; // reads without subscribing
 ```
 
-A destructured `count` is a local copy; assigning to it changes nothing else. `is` is the live instance. By convention it comes first, named for what it is - `counter`, `form`, `dashboard`.
-
-### Silent reads
-
-In an effect, a computed or a render, reading a property subscribes to it. Reading it through `is` does not:
-
-```ts
-state.get((current) => {
-  console.log(current.value); // subscribes
-  console.log(current.is.other); // does not
-});
-```
+A destructured `count` is a local copy; assigning to it changes nothing else. By convention `is` comes first, named for what it is - `counter`, `form`, `dashboard`.
 
 ## Lifecycle
-
-An instance has four phases:
 
 | Phase        | Trigger             | What happens                                                        |
 | ------------ | ------------------- | ------------------------------------------------------------------- |
@@ -174,7 +120,7 @@ An instance has four phases:
 | Operation    | Property assignment | Updates batch, effects re-run                                       |
 | Destruction  | `state.set(null)`   | Cleanup runs, children are destroyed, updates stop                  |
 
-The full order is under [`Model.on`](/mvc/api/state#modelonhandler).
+The full order is under [`Model.on`](/mvc/api/statics#modelonhandler).
 
 ### The `new()` hook
 
@@ -193,13 +139,9 @@ class Cart extends Model {
 }
 ```
 
-`new()` runs once, wherever the instance is created, server render included. Arguments have applied and child instances have started. A field with `set(factory, true)` has not: its factory runs after `new()`.
+It runs once, wherever the instance is created, server render included. Arguments have applied and child instances have started. The constructor body runs *before* arguments apply, so read an argument, or a prop, in `new()`.
 
 `new()` may be `async`. The instance is usable at once, but its effects, and `await state.set()`, wait for it. If it rejects, the instance is destroyed.
-
-Under [hot reload](/mvc/getting-started#hot-reload-vite) an edit to `new()` applies to instances created after it. Live ones keep their state and do not run it again.
-
-> The constructor body runs *before* arguments apply, so it sees only defaults. Read an argument, or a prop, in `new()`.
 
 A subclass which defines its own `new()` replaces yours unless it calls `super.new()`. For setup in a base class which must always run, pass a callback to `super` instead. It runs after the arguments, just before `new()`:
 
@@ -236,12 +178,11 @@ A server render never commits, so the effect does not run there. An instance mad
 
 ### Class-level setup with `Model.on()`
 
-To run setup for *every* instance of a class (and its subclasses), register a handler with `Model.on()`:
+To run setup for *every* instance of a class and its subclasses, register a handler:
 
 ```ts
 const stop = Timer.on({
   setup() {
-    // runs for each Timer on init
     return () => {
       /* cleanup on destroy */
     };
@@ -249,18 +190,7 @@ const stop = Timer.on({
 });
 ```
 
-`setup` runs per instance, before arguments apply; `ready` runs after `new()`, and `type` once per class - see [API: Model](/mvc/api/state#modelonhandler).
-
-A `catch` handler hears errors which had no caller to reach: a rejected `async new()`, an effect or a computed which threw during an update, a write after destruction. Return nothing to handle the error, or return it to pass it on. [Error handling](/mvc/api/state#error-handling) lists every kind, and what happens to one nobody handles.
-
-```ts
-Model.on({
-  catch(error, kind, key) {
-    if (kind == 'unused') return error;
-    report(error, { state: String(this), kind, key });
-  }
-});
-```
+Other stages are `ready`, after `new()`; `type`, once per class; and `catch`, which hears errors that had no caller to reach: a rejected `async new()`, an effect or a computed which threw during an update, a write after destruction. [`Model.on`](/mvc/api/statics#modelonhandler) has each in full, and [Error handling](/mvc/api/statics#error-handling) what happens to an error nobody handles.
 
 ### Destruction
 
@@ -278,7 +208,7 @@ An owner destroys what it owns, and a component destroys its instance on unmount
 
 The instance already counts as destroyed while cleanups run, so a write in one reaches nobody.
 
-A write which lands afterwards, from a late request or a timer nobody cleared, is stored without an update, and reported to `catch` handlers as `dead`. With no handler it is silent. Subscribing to a destroyed instance throws.
+A write which lands afterwards, from a late request or a timer nobody cleared, is stored without an update, so code after an `await` runs to its end. It is reported to `catch` handlers as `dead`; with no handler it is silent. Subscribing to a destroyed instance throws.
 
 ## Child instances
 
@@ -296,64 +226,23 @@ class User extends Model {
 }
 ```
 
-- A child made with `new` is **owned**: it activates and is destroyed with its parent. This holds for one assigned later too.
-- Replacing an owned child, or setting the field to `null`, destroys it.
+- A child made with `new` is **owned**: it activates and is destroyed with its parent. This holds for one assigned later too. Replacing it, or setting the field to `null`, destroys it.
 - An instance which was already active, `Address.new()`, is only held. Replacing it does not destroy it.
 - `child.get(Model)` is the owner.
-
-Reads through a child are tracked like any other:
-
-```tsx
-function UserStreet() {
-  const {
-    address: { street }
-  } = User.get();
-
-  return <p>{street}</p>; // updates when street changes, or address is replaced
-}
-```
-
-## Constructor arguments
-
-`.new()` takes any number of values and callbacks, arrays of them, and a [`Context`](/mvc/guides/context#placing-instances) to place the instance in. They apply in order, so a later value wins:
-
-```ts
-const t = Test.new(
-  { foo: 1 },
-  (self) => {
-    // foo is 1, bar is still its default
-    return () => {
-      /* cleanup */
-    };
-  },
-  { bar: 2 }
-);
-```
-
-A callback may return a cleanup, a plain object to assign, more arguments, or a promise, which holds effects as an `async new()` does. A constructor which passes its arguments on takes `...args: Model.Args`.
+- Reads through a child are tracked like any other: `const { address: { street } } = User.get()` updates when `street` changes, or `address` is replaced.
 
 ## Inheritance
 
-Models inherit like any class:
+Models inherit like any class, `abstract` and `super` included:
 
 ```ts
 abstract class Query<T> extends Model {
   abstract url: string;
   data: T | null = null;
-  loading = false;
-  error: Error | null = null;
 
   async fetch() {
-    this.loading = true;
-    this.error = null;
-    try {
-      const res = await fetch(this.url);
-      this.data = await res.json();
-    } catch (e) {
-      this.error = e as Error;
-    } finally {
-      this.loading = false;
-    }
+    const res = await fetch(this.url);
+    this.data = await res.json();
   }
 }
 
@@ -363,19 +252,3 @@ class UserQuery extends Query<User> {
 ```
 
 Redeclaring a field which holds an instruction replaces the instruction, unless the base class says otherwise - see [Base Classes](/mvc/guides/base-classes).
-
-## Iteration
-
-A Model yields a `[key, value]` pair for each managed property:
-
-```ts
-for (const [key, value] of state) {
-  console.log(key, value);
-}
-```
-
-## Next
-
-- [Reactivity](/mvc/guides/reactivity) - tracking, computed values, effects, and batching.
-- [Components](/mvc/guides/components) - the `Component` class, a Model which renders.
-- [API: Model](/mvc/api/state) - every method and static on the base class.

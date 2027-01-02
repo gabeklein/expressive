@@ -1,0 +1,42 @@
+---
+title: def
+description: Write an instruction of your own, and decide what happens when a subclass redeclares its field
+---
+
+What every other instruction is built on. Use it to write your own.
+
+```ts
+custom = def<number>((key, subject, state) => ({
+  value: 0,
+  set: (next, prev) => Math.max(0, next),
+  destroy: () => {
+    /* cleanup */
+  }
+}));
+```
+
+The factory runs during activation, before constructor arguments apply, and the property does not exist until it returns. `key` is the field's name, `subject` the instance, `state` its stored values. It returns a config, a cleanup for destruction, or nothing; without a config, no property is defined.
+
+- `value`: `T` - Initial value. Without it or a `get`, reads suspend until the field is assigned.
+- `enumerable`: `boolean` - Appear in `Object.keys()` (default `true`).
+- `get`: `((source: Model, read: () => T) => T) | boolean` - `source` is who reads, a proxy in an effect; `read()` reads the stored value, suspending until there is one. `true` suspends while the value is `undefined`; `false` never suspends.
+- `set`: `((next: T, prev: T) => T | void) | boolean` - Runs on write. What it returns is stored instead, and it may throw `false` or `true` as a [`set()` callback](/mvc/api/instructions/set#setvalue-callback---default-with-a-write-guard) does. `false` makes the field read-only.
+- `init`: `() => void | Promise<void>` - Runs after `new()`; a promise holds `ready`.
+- `destroy`: `() => void` - Cleanup on destruction.
+
+## `def(this)` - keep instructions a subclass redeclares
+
+A subclass field replaces a base class's instruction of the same name. Call `def(this)` in the constructor of the class which declares them, and they stay in charge. A plain value becomes the instruction's starting value, which its factory finds in `state[key]`; another instruction defines the field, and the original's `set` is called with each value it holds. [Base Classes](/mvc/guides/base-classes) shows how.
+
+## `def(factory, options)`
+
+`options` holds one function, `overridden(key, next)`, which decides what happens instead. It runs when a claimed field was redeclared, with the plain value or a symbol standing for an instruction.
+
+| Return       | Outcome                                       |
+| ------------ | --------------------------------------------- |
+| nothing      | the default described above                    |
+| `true`       | the override is discarded, with a warning     |
+| `false`      | the override wins, this instruction never runs |
+| throws       | activation fails                              |
+
+Where several classes claim the same field, the most derived is asked first and the base class last, so its answer stands.

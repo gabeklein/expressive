@@ -23,7 +23,9 @@ export class Sidebar extends Component {
     const { open, items } = this;
 
     return (
-      <aside data-open={open} onClick={() => (this.open = !open)}>
+      <aside
+        data-open={open}
+        onClick={() => (this.open = !open)}>
         {items.join()}
       </aside>
     );
@@ -81,7 +83,9 @@ To fetch once, fetch in the framework, in a server component or a loader, and pa
 
 ```tsx
 let app!: App;
-const html = renderToString(<App is={(a) => void (app = a)} />);
+const html = renderToString(
+  <App is={(a) => void (app = a)} />
+);
 
 Context.get(app)!.pop();
 ```
@@ -99,8 +103,3 @@ Each render's `Router` is its own, so paths do not leak between requests. Give i
 ```
 
 `BrowserRouter` has no location to read on a server, and renders `/`. In a Next.js app the framework owns the URL.
-
-## Next
-
-- [Concurrent React](/mvc/guides/concurrent) - consistency and priority on React 18 and newer.
-- [Context](/mvc/guides/context) - providing, scoping and resolution.

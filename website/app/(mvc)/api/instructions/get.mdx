@@ -1,0 +1,61 @@
+---
+title: get
+description: Find other instances by class - every form of the get instruction, and how it resolves
+---
+
+Finds another instance by its class: the owner, its other children, then [context](/mvc/guides/context).
+
+```ts
+import { get } from '@expressive/mvc';
+```
+
+## Forms
+
+- `get(Type)` - nearest upstream instance. Throws `Required {Type} not found in context for {subject}.` if missing
+- `get(Type, false)` - the same, or `undefined`
+- `get(Type, callback)` - as `get(Type)`, and calls back with each instance found
+- `get(Type, true)` - `Type[]` - every instance below in context, those this one owns included
+- `get(Type, true, callback)` - the same, and calls back with each arrival
+- `get(Type, true, true)` - one instance below. Reading it suspends until one arrives
+- `get(Type, true, false)` - one instance below, or `undefined`
+- `get(Type, key, ...)` - `Type.get(key, ...)`, for a class which [overrides static `get`](/mvc/api/statics#overriding-get). Resolved once; not reactive
+
+## Callbacks
+
+```ts
+parent = get(Parent, (parent, self) => {
+  return () => console.log('detached');
+});
+
+items = get(Item, true, (item, self) => {
+  return () => console.log('removed');
+});
+```
+
+An upstream callback runs when an instance is found, and again when a different one takes its place, but not when that instance's own values change. Its cleanup runs when the instance is replaced or removed, and when this one is destroyed.
+
+A downstream callback may return `false` to leave the instance out. Its cleanup runs once, when the instance is removed or the collector is destroyed.
+
+## `get(Model)` - owner
+
+```ts
+// the Model which owns this one - throws if none
+owner = get(Model);
+
+// undefined at the root
+maybe = get(Model, false);
+
+// every Model this one owns
+owned = get(Model, true);
+```
+
+`Model` reads ownership instead of context - see [`state.get(Model)`](/mvc/api/state#getmodel---owner).
+
+## How it resolves
+
+- **Upstream**, owners are walked first: each owner, then that owner's other children, then the next owner up. The nearest match wins, and an owner beats a sibling at its own level. Context is next. A context layer between the instance and its owner comes before the owner.
+- Siblings resolve each other regardless of field order - a required lookup waits for the parent to finish activating before throwing. Among several matching siblings the last one wins; `Context.get()` calls that [ambiguous](/mvc/api/context#ambiguity).
+- A match from context is followed: the field takes a nearer provider added later, and when its provider leaves, a required field suspends and an optional one becomes `undefined`. An owner is fixed.
+- **Downstream**, subclasses match; superclasses do not. Each arrival or removal assigns a new array, so treat it as read-only. A single holds the latest to arrive.
+- An instance never resolves itself, and counts once in a collection.
+- Not enumerable. A snapshot includes it, and one holding the instance's owner is circular.

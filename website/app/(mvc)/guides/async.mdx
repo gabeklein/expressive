@@ -30,23 +30,21 @@ class Profile extends Component {
 
 A `Component` shows its own `fallback` while something `render()` read is loading. The instance is kept while it waits, so the request is made once.
 
-The factory is **lazy**: it runs the first time something reads the field. Pass `true` to run it at activation:
+The factory is **lazy**: it runs the first time something reads the field. A second argument changes that:
 
 ```tsx
+// runs at activation
 data = set(async () => fetchData(), true);
+
+// undefined while loading, no suspense
+avatar = set(async () => fetchAvatar(), false);
 ```
 
-Effects, and `await state.set()`, then wait for the result. Its failure is reported even if nothing reads the field - see [below](#error-handling).
+With `true`, effects and `await state.set()` wait for the result, and a failure is reported even if nothing reads the field - see [below](#error-handling).
 
-Pass `false` to read `undefined` while loading, instead of suspending:
+For data several components read, the same field goes in a `Model`, placed with `<Component for={UserProfile} fallback={<Spinner />}>`, and read below with `UserProfile.get()` - see [essentials/async](/examples/essentials/async).
 
-```tsx
-avatar = set(async () => fetchAvatar(), false); // Avatar | undefined
-```
-
-> For data several components read, the same field goes in a `Model`, placed with `<Component for={UserProfile} fallback={<Spinner />}>`, and read below with `UserProfile.get()` - see [essentials/async](/examples/essentials/async). Details on boundaries in [Components](/mvc/guides/components#suspense).
->
-> The instance must be created **above** the boundary which shows the fallback. Under React, one created below it is built again on every retry, and requests again, without end. A `Component` with `fallback={false}` under a `<Suspense>` does this.
+> The instance must be created **above** the boundary which shows the fallback. Under React, one created below it is built again on every retry, and requests again, without end - see [Suspense](/mvc/guides/components#suspense).
 
 ## Required placeholders
 
@@ -65,21 +63,31 @@ class Session extends Model {
 
 Reading `user` before `userId` is set waits for both. When `userId` arrives the factory starts over, so read what it needs first, before doing any work.
 
-It does not run again when `userId` changes later: a factory is not a computed. See [Refreshing](#refreshing-async-data).
+It does not run again when `userId` changes later: a factory is not a computed.
 
 If the instance is destroyed while a value is pending, its promise rejects with `Session-K3Q9ZB is destroyed.`
 
-## Avoid direct promises
+## Refreshing async data
 
-Pass a factory, not a raw Promise:
+The factory runs once. Assign a new value to refresh:
 
 ```tsx
-class Config extends Model {
-  data = set(() => fetchConfig());
+class Feed extends Model {
+  posts = set(async () => {
+    const res = await fetch('/api/posts');
+    return res.json();
+  });
+
+  async refresh() {
+    const res = await fetch('/api/posts');
+    this.posts = await res.json();
+  }
 }
 ```
 
-A promise made in the field itself would start work for an instance which may never be used. `set()` throws a `TypeError` for one: `Direct promises and thenables are not supported in set(…). Use a factory - its result is awaited.`
+Readers keep the old value until the new one arrives, without falling back. If the first load is still pending, the assignment wins and its result is dropped. Two calls to `refresh()` at once are not ordered: the last to finish wins.
+
+This is per instance. There is no shared cache, no deduplication between instances and no retry built in. To reuse the pattern, put it in a base class whose subclasses say what to load, `data = set(() => this.load())` - there is one, with request state and reset, at [essentials/fetch](/examples/essentials/fetch).
 
 ## Async methods
 
@@ -108,37 +116,11 @@ class LoginForm extends Model {
 
 Each assignment updates the view, before and after the `await`. If the instance is destroyed meanwhile, the later writes are stored and update nothing.
 
-## Refreshing async data
-
-The factory runs once. Assign a new value to refresh:
-
-```tsx
-class Feed extends Model {
-  posts = set(async () => fetch('/api/posts').then((r) => r.json()));
-
-  async refresh() {
-    this.posts = await fetch('/api/posts').then((r) => r.json());
-  }
-}
-```
-
-Readers keep the old value until the new one arrives, without falling back. If the first load is still pending, the assignment wins and its result is dropped. Two calls to `refresh()` at once are not ordered: the last to finish wins.
+To run a request as the user types, and cancel the last one, see [Debouncing](/mvc/guides/forms-and-refs#debouncing).
 
 ## Error handling
 
-An error in an async factory is thrown to whoever reads the field - in a component, to the nearest `catch()`:
-
-```tsx
-class UserProfile extends Model {
-  data = set(async () => {
-    const res = await fetch('/api/user');
-    if (!res.ok) throw new Error('Failed to load user');
-    return res.json();
-  });
-}
-```
-
-A `Component` handles it with its own `catch()`:
+An error in an async factory is thrown to whoever reads the field - in a component, to the nearest `catch()`. A `Component` can handle its own:
 
 ```tsx
 class Profile extends Component {
@@ -158,90 +140,9 @@ class Profile extends Component {
 }
 ```
 
-A rejected factory does not run again; the field throws the same error until it is assigned. Without that assignment the retry fails, and the error goes to the next boundary above. If the second `loadUser()` rejects, it goes there too.
+A rejected factory does not run again; the field throws the same error until it is assigned. Without that assignment the retry fails, and the error goes to the next boundary above. If the second `loadUser()` rejects, it goes there too. See [Error boundaries](/mvc/guides/components#error-boundaries).
 
-See [Components](/mvc/guides/components#error-boundaries) for `catch()` and `fallback` in full.
-
-An error with no reader goes to [`catch` handlers](/mvc/api/state#error-handling) registered with `Model.on`, with kind `setup`, and is thrown uncaught if there are none:
+An error with no reader goes to [`catch` handlers](/mvc/api/statics#error-handling) registered with `Model.on`, with kind `setup`, and is thrown uncaught if there are none:
 
 - An `async new()` or a constructor callback which rejects. The instance is destroyed.
 - A factory with `true` which rejects. The instance stays, its effects start, and reading the field throws the error.
-
-## Reusable async patterns
-
-A base class can hold the pattern, and subclasses say what to load:
-
-```tsx
-abstract class Query<T> extends Model {
-  abstract load(): Promise<T>;
-
-  data = set(() => this.load());
-
-  async refresh() {
-    this.data = await this.load();
-  }
-}
-
-class UserQuery extends Query<User> {
-  userId = set<string>();
-
-  load(): Promise<User> {
-    const { userId } = this;
-
-    return fetch(`/api/users/${userId}`).then((r) => r.json());
-  }
-}
-```
-
-This is per instance. There is no shared cache, no deduplication between instances and no retry built in. A fuller version, with request state and reset, is at [essentials/fetch](/examples/essentials/fetch).
-
-## Suspense in effects
-
-An effect which reads a pending value pauses, and runs again when it arrives:
-
-```ts
-state.get((current) => {
-  const { user } = current;
-
-  console.log('got user:', user);
-});
-```
-
-While paused it ignores changes to anything else it read.
-
-## Debounce and cancel
-
-A [`set` callback](/mvc/api/instructions#setvalue-callback---default-with-a-write-guard) runs on every write. An effect started in it is stopped by the next write, and when the instance is destroyed:
-
-```ts
-class Search extends Model {
-  results: string[] = [];
-  query = set('', (query) => {
-    this.get(() => {
-      const abort = new AbortController();
-      const timer = setTimeout(() => this.run(query, abort.signal), 300);
-
-      return () => {
-        clearTimeout(timer);
-        abort.abort();
-      };
-    });
-  });
-
-  async run(query: string, signal: AbortSignal) {
-    try {
-      const res = await fetch(`/api/search?q=${query}`, { signal });
-      this.results = await res.json();
-    } catch (error) {
-      if (!signal.aborted) throw error;
-    }
-  }
-}
-```
-
-The callback can also return the cleanup itself, without an effect. That runs after the callback for the next accepted write, and on destruction.
-
-## Next
-
-- [Forms and Refs](/mvc/guides/forms-and-refs) - validating what is typed, and holding elements.
-- [API: Instructions](/mvc/api/instructions) - every `set` overload in detail.

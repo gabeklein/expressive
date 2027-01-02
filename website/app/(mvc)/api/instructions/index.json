@@ -1,0 +1,4 @@
+{
+  "label": "Instructions",
+  "pages": ["set", "get", "ref", "has-and-map", "def"]
+}
