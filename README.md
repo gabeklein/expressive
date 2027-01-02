@@ -111,7 +111,7 @@ What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconf
 
 Someone still has to read the change. Expressive keeps it in fewer files, and each rule in one place.
 
-- **Fewer files to open.** An agent made the same three changes to [a Jira clone](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/RESULTS.md) on its original stack (React, Express, TypeORM) and on a port to Expressive. Leaving tests out, one took 5 or 6 files against 14 to 16, and one 3 or 4 against 8 or 9. The third was about even. The diffs themselves were about as long, apart from the first. These are two runs of each setup, and files were counted after the fact, so read it as a sign, not a proof. Every diff is there to read.
+- **Fewer files to open.** An agent made the same three changes to [a Jira clone](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/RESULTS.md) on its original stack (React, Express, TypeORM) and on a port to Expressive. Leaving tests out, one took 5 or 6 files against 14 to 16, and one 3 or 4 against 8 or 9. The third was about even. The diffs themselves were about as long, except the first of these, a quarter shorter. These are two runs of each setup, and files were counted after the fact, so read it as a sign, not a proof. Every diff is there to read.
 - **One place for a rule.** Which rows a page may read or write is on the row's class, and a page can't widen it. A server function the app exports answers for itself.
 - **Checked while it runs.** The agent, or the reviewer, can [use the open page](#let-an-agent-use-the-running-app) by class and field name. Those runs didn't.
 
@@ -119,11 +119,11 @@ Someone still has to read the change. Expressive keeps it in fewer files, and ea
 
 Models know React from years of examples. Expressive makes up for that with what it installs: every package carries a guide written for agents.
 
-- **One page to begin.** [A complete app](packages/web/skills/expressive-web/app.md) and its rules, in about 5,000 tokens. Told to start there, an agent built three small apps, twice each, and [every one passed its hidden checks](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md).
+- **One page to begin.** [A complete app](packages/web/skills/expressive-web/app.md) and its rules, in about 5,000 tokens, naming which guide to open for the rest. Told to start there, an agent built three small apps, twice each, opening other guides as it went, and [every one passed its hidden checks](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md).
 - **Always the right version.** A guide is installed with its package, so upgrading one upgrades both. What a model learned in training stays at the version it saw.
-- **Set up once.** Agents don't look inside `node_modules` unprompted. `npx skills add gabeklein/expressive`, or [one line in `AGENTS.md`](https://expressive.dev/mvc/getting-started/#agent-skills), points them to every Expressive package, those added later too. There is no skill to find for each library.
+- **Set up once.** Agents don't look inside `node_modules` unprompted. `npx skills add gabeklein/expressive`, or [one line in `AGENTS.md`](https://expressive.dev/mvc/getting-started/#agent-skills), points them to every Expressive package, those added later too. One step covers them all.
 
-Reading takes tokens, so a task costs more today than on a stack the model already knows. The [benchmarks](https://github.com/gabeklein/expressive-benchmarks) have the figures and every run.
+A task costs more today than on a stack the model already knows, and reading is part of why. The [benchmarks](https://github.com/gabeklein/expressive-benchmarks) have the figures and every run.
 
 ## In a React app
 
