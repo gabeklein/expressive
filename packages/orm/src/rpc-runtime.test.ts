@@ -807,6 +807,26 @@ describe("entity", () => {
       expect((await read).map((row: Any) => row.id)).toEqual([2]);
     });
 
+    it("will read again for a class whose server names no table", async () => {
+      const waiting: ((data: unknown) => void)[] = [];
+      const type: Any = Thin["client"]({ address: "/api/bare", name: "Bare" }, async (body: Any) => ({
+        data: body.op == "schema" ? { name: "Bare", key: ["id"], fields: { id: {} }, related: {} } : await new Promise(done => waiting.push(done))
+      }));
+
+      const read = type.load();
+
+      await turn();
+      type.delete(1);
+      await turn();
+      waiting[1](undefined);
+      await turn();
+      waiting[0]([{ id: 1 }]);
+      await turn();
+      waiting[2]([]);
+
+      expect(await read).toEqual([]);
+    });
+
     it("will give the next row for one deleted since", async () => {
       const { answer, type } = await held();
       const read = type.one({ status: "open" });
