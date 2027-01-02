@@ -22,7 +22,7 @@
 
 **Build a web app whose code says what the app does, and little else.**
 
-Saving one row usually passes through a hook, a fetch, a route, a validator, a schema, a migration and a cache key. In Expressive, one class takes the place of all of them: it is the table, the access rule, the server call and the state on screen.
+Showing and saving one row usually takes a hook, a fetch, a route, a validator, a schema, a migration and a cache key. In Expressive, one class is the table, the access rule, the server call and the state on screen.
 
 ```ts
 // api/loans.ts - the server
@@ -52,7 +52,7 @@ export default class Loans extends Component {
 }
 ```
 
-The page imports `Loan` from the server file. The button saves the row, and what shows it updates. The server checks the rules on every request, and a table without rules is not served at all. Left out here are the imports, the line that opens the database, and signing in, which is yours to bring.
+The page imports `Loan` from the server file. The button saves the row, and what shows it updates. The server checks the rules on every request, and a table without rules is not served at all. Left out here are the imports, a loading message, the line that opens the database, and signing in: `User` and `Session` are the app's own.
 
 ## What a change looks like
 
@@ -69,9 +69,9 @@ The page imports `Loan` from the server file. The button saves the row, and what
 +        <button onClick={() => loan.set({ due: new Date(Date.now() + WEEK) })}>Extend</button>
 ```
 
-The column is added when the app next starts. On Hono, Zod, Drizzle and SWR, the same change is 13 lines added and 5 removed over three files, and a migration. [Both versions](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/due-date)
+Every added line is about loans, and that is all there is to review, whoever wrote it. The column is added when the app next starts; renaming one or changing its type still takes a migration.
 
-Reviewing it takes JavaScript and JSX. That matters most when an agent wrote it.
+The same change [written by hand](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/due-date) on Hono, Zod, Drizzle and SWR is 13 lines added and 5 removed over three files, and a migration. Ten of those lines only let a button that sent one field send any. It is an illustration: when an agent made [three changes to a larger app](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md), the diff was about a quarter smaller on one, and about even on two.
 
 ## A whole app
 
@@ -80,13 +80,13 @@ npm install @expressive/web @expressive/sql @expressive/mvc
 npx expressive dev
 ```
 
-`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. [One page shows all of it](packages/web/skills/expressive-web/app.md), for a person or an agent, and [another](https://expressive.dev/llm/stack.md) says where each layer stops.
+`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. Start with the two files above and the `tsconfig.json` on [the page that shows all of it](packages/web/skills/expressive-web/app.md), for a person or an agent. [Another](https://expressive.dev/llm/stack.md) says where each layer stops.
 
 ## With a coding agent
 
-- **It works from one prompt.** Three small apps, built twice each from the page above, passed every hidden check, as they did on the stack the agent chose for itself. The app code was about a fifth smaller. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
-- **It costs more today.** Models know React from training, and have to read about Expressive in every task. [What that comes to, and what is left without it](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost)
-- **Nobody has tried the other case:** a model that already knows a framework made to be read. The apps, tests and runs are public, so anyone can. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
+- **It works from one prompt.** One model built three small apps, twice each, starting from the page above. Every run passed its hidden checks, as on the stacks the agent chose for itself. The app code was about a fifth smaller in tokens, and about the same in lines. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
+- **It costs more today:** 1.5 to 2.8 times for those apps, and 43% more for the changes to the larger one. Models know React from training, and have to read about Expressive in every task. [What is left without the reading](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost)
+- **Nobody has tried the other case:** a model that already knows Expressive. Its author wrote these prompts and checks, and every run is public, so anyone can try, or write harder ones. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
 
 Each package ships its guide for agents at the installed version. `npx skills add gabeklein/expressive` points an agent to them.
 
