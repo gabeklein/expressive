@@ -45,7 +45,7 @@ Before working with an `@expressive/*` package, read its skill at
 For an app on `@expressive/web`, read `app.md` in `expressive-web` alone instead.
 ```
 
-`expressive dev` offers to add these lines where nothing points to the guides yet. It asks first, and a no is kept for that project until its `node_modules` or Vite cache is cleared. With no terminal it changes no file, and prints which guide to read.
+`expressive dev` offers to add these lines where nothing points to the guides yet. It asks at each start until the answer is yes or no. With no terminal, or no answer, it changes no file and prints which guide to read. A no stops both the question and that line, until the project's `node_modules` or Vite cache is cleared.
 
 Or install the same instruction as a skill with the [`skills`](https://github.com/vercel-labs/skills) CLI - `npx skills add gabeklein/expressive`. Either way the docs your agent reads always match the installed version, with nothing to re-run after an upgrade. Before the packages are installed, the skill reads them from expressive.dev instead.
 

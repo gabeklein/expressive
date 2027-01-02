@@ -92,7 +92,7 @@ expressive dev build           dist/server/index.js
 node dist/server/index.js      run it - on the variable PORT, else index.ts's port, else 3000
 ```
 
-Where no AGENTS.md, CLAUDE.md or installed `expressive` skill points to the guides in `node_modules`, `expressive dev` asks a person at the terminal once whether to add a note to AGENTS.md. With no terminal it prints the guide to read and changes nothing; in CI, neither.
+Where no AGENTS.md, CLAUDE.md or installed `expressive` skill points to the guides in `node_modules`, `expressive dev` asks at the terminal, each start until answered, whether to add a note to AGENTS.md. With no terminal or answer it prints the guide to read and changes nothing. A no stops both, as does CI.
 
 ### Server edits in dev
 

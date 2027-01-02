@@ -254,5 +254,3 @@ expressive env                  write env.d.ts, warn of unset keys - expressive-
 expressive help [command]       commands, or one command's inputs
 node dist/server/index.js       run the built service (default entry: PORT, else port from index.ts, else 3000; a server.ts: whatever it starts)
 ```
-
-Where no AGENTS.md, CLAUDE.md or installed `expressive` skill points to the guides in `node_modules`, `expressive dev` asks a person at the terminal once whether to add a note to AGENTS.md. With no terminal it prints the guide to read and changes nothing; in CI, neither.
