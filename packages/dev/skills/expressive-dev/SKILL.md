@@ -162,7 +162,7 @@ Read from the code, as written for its own sake:
 - Errors: each `HttpError` the handler, the functions it calls, and the gates above it throw, with a literal message as description. `json()` adds 400 and 413.
 - Text: the first JSDoc paragraph is the summary, the rest the description. Types and their properties keep theirs. Title and version are `package.json`'s.
 
-`json(Schema.parse)` with a library which has Standard JSON Schema - Zod 4.2+, ArkType 2.1.28+, Valibot through `toStandardJsonSchema` - gives its own schema, formats and limits included. Keep the schema in a top-level `const`: its module runs at generation. Any other check gives its type's shape.
+`json(Schema.parse)` with a library which has Standard JSON Schema - Zod 4.2+, ArkType 2.1.28+, Valibot through `toStandardJsonSchema` - gives its own schema, formats and limits included. Keep the schema in a top-level `const`, in a file which does nothing else as it loads: generation runs it. Any other check gives its type's shape.
 
 JSDoc on a handler or a gate states the rest, a gate's for all below it:
 
@@ -170,7 +170,7 @@ JSDoc on a handler or a gate states the rest, a gate's for all below it:
 - `@throws {Conflict} The name is taken.` - an error thrown in a package.
 - `@internal` leaves the route out, on a gate all below. `@deprecated` marks it.
 
-Left open, never guessed: a reply typed `any` or `unknown`, or a `Response` made elsewhere; streams and files, which have no schema; a status computed as it runs. A `default` route is a path without operations. A `[...rest]` param is stated as one segment, all OpenAPI has. Not included: headers read, what `handle` does, and a web app's calls.
+Left open, never guessed: a reply typed `any` or `unknown`, or a `Response` made elsewhere; streams and files, which have no schema; a status computed as it runs; whether a body is required. A `default` route is a path without operations. A `[...rest]` param is stated as one segment, all OpenAPI has. Not included: headers read, what `handle` does, and a web app's calls.
 
 ## Another platform
 
