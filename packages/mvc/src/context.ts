@@ -7,7 +7,7 @@ const HOME = new WeakMap<Model, Context>();
 const HELD = new WeakMap<Model, Map<Model, [Set<() => void>, boolean?]>>();
 const HOST = new WeakMap<Context, Model>();
 const CLEANUP = new WeakMap<Context, Set<() => void>>();
-const PLACED = new WeakMap<Model, Map<Context, number>>();
+const PLACED = new WeakMap<Model, Map<object, number>>();
 const DONE = new WeakMap<[Model, boolean], Set<() => void>>();
 let ROOT: Context;
 
@@ -286,7 +286,7 @@ class Context {
 
     DONE.set(entry, onDone);
 
-    if (explicit) onDone.add(place(I, this));
+    if (explicit) onDone.add(place(I, this.provide));
 
     for (const T of TT) {
       onDone.add(this.register(T, entry));
@@ -437,13 +437,13 @@ function within<R>(origin: Model, fn: () => R): R {
   }
 }
 
-function place(state: Model, context: Context) {
-  const placed = PLACED.get(state) || new Map<Context, number>();
+function place(state: Model, provide: object) {
+  const placed = PLACED.get(state) || new Map<object, number>();
   const count = (by: number) => {
-    const total = (placed.get(context) || 0) + by;
+    const total = (placed.get(provide) || 0) + by;
 
-    if (total) placed.set(context, total);
-    else placed.delete(context);
+    if (total) placed.set(provide, total);
+    else placed.delete(provide);
   };
 
   PLACED.set(state, placed);
@@ -464,7 +464,7 @@ function join(state: Model, value: Model, explicit?: boolean): () => void {
     const placed = PLACED.get(value);
 
     for (let at = placed && ctx; at; at = at.parent)
-      if (placed!.has(at)) return none;
+      if (placed!.has(at.provide)) return none;
 
     return ctx.add(value, explicit);
   }

@@ -168,11 +168,9 @@ class Inbox extends Component {
 
 // on the row
 get selected() {
-  return this.inbox.selected.has(this.is);
+  return this.inbox.selected.has(this);
 }
 ```
-
-A getter's `this` is a tracking proxy, never a member - `has(this)` is always `false`.
 
 **Anti-pattern:** `void selected;` in an FC to force tracking of member fields. Consume the value in JSX, or move paint into the row's `render()`.
 
