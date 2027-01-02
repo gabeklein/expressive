@@ -22,7 +22,7 @@
 
 **Build a web app whose code says what the app does, and little else.**
 
-Showing and saving one row usually takes a hook, a fetch, a route, a validator, a schema, a migration and a cache key. In Expressive, one class is the table, the access rule, the server call and the state on screen.
+On a page rendered in the browser, showing and saving one row often takes a hook, a fetch, a route, a validator, a schema, a migration and a cache key. In Expressive, one class is the table, the access rule, the server call and the state on screen.
 
 ```ts
 // api/loans.ts - the server
@@ -71,8 +71,6 @@ The page imports `Loan` from the server file. The button saves the row, and what
 
 Every added line is about loans, and that is all there is to review, whoever wrote it. The column is added when the app next starts; renaming one or changing its type still takes a migration.
 
-The same change [written by hand](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/due-date) on Hono, Zod, Drizzle and SWR is 13 lines added and 5 removed over three files, and a migration. Ten of those lines only let a button that sent one field send any. It is one small change chosen to show the shape, not a measurement.
-
 ## Let an agent use the running app
 
 `expressive dev` lets an agent, or a person with a terminal, read and change the state of the open page, by class and field name. This is the app above:
@@ -101,7 +99,7 @@ node dist/server/index.js
 
 **The database comes with it.** The first run creates the file and its tables, and a later run adds new columns that are optional or have a default. On Node 24 or Bun there is no database to install, schema file or migration command before the first row. Moving to Postgres, embedded Postgres (PGlite) or memory for tests changes one import and one line, plus the driver's package where it needs one. Two related tables and a query across them are [one file and no command](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/first-database), against three files and one command with Drizzle, or three and two with Prisma, each in its documented setup.
 
-**Features stack.** With UI components, forms, server calls, Postgres, email, typed environment and a command line, an app installs [56 packages](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/features-stacking), against 261 for one common Next.js stack. Each pick is listed there, and `@expressive/ui` covers less than Radix today.
+**Features stack.** With UI components, forms, server calls, Postgres, email, typed environment and a command line, an app installs [56 packages](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/features-stacking). `@expressive/ui` covers less than Radix today.
 
 What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconfig.json` adds type checking.
 
@@ -119,7 +117,7 @@ Someone still has to read the change, so what it can touch is kept in few places
 
 Models know React from years of examples. Expressive makes up for that with what it installs: every package carries a guide written for agents.
 
-- **One page to begin.** [A complete app](packages/web/skills/expressive-web/app.md) and its rules, in about 5,000 tokens, naming which guide to open for the rest. Told to start there, an agent built three small apps, twice each, opening other guides as it went, and [every one passed its hidden checks](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md).
+- **One page to begin.** [A complete app](packages/web/skills/expressive-web/app.md) and its rules, in about 5,000 tokens, naming which guide to open for the rest.
 - **Always the right version.** A guide is installed with its package, so upgrading one upgrades both. What a model learned in training stays at the version it saw.
 - **Set up once.** Agents don't look inside `node_modules` unprompted. `npx skills add gabeklein/expressive`, or [one line in `AGENTS.md`](https://expressive.dev/mvc/getting-started/#agent-skills), points them to every Expressive package, those added later too. One step covers them all.
 
@@ -178,7 +176,7 @@ Continue with [Getting Started](https://expressive.dev/mvc/getting-started/), ex
 | Package | Description |
 | --- | --- |
 | [`@expressive/mvc`](packages/mvc) | The core: `Model`, `Component`, instructions, context. Every other package builds on it. |
-| [`@expressive/react`](packages/react) | React 16.14-19, Preact, React Native and Expo. Component styles on React 19. |
+| [`@expressive/react`](packages/react) | React 18 and 19, Preact, React Native and Expo. Installs on 16.14 and 17, which the tests don't cover. Component styles on React 19. |
 | [`@expressive/dom`](packages/dom) | Renders without React - native events, scoped styles, server rendering and hydration. |
 | [`@expressive/url`](packages/url) | The URL as state: a router for both renderers. |
 

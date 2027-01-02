@@ -82,7 +82,7 @@ export default function Home() {
               all the baggage.
             </>
           }
-          about="Expressive is a framework for whole apps. Pages, routes, data and jobs are all one kind of class, so there is less to install, less to wire together, and less code in every feature."
+          about="Expressive is a framework for whole apps. Pages, routes, data and jobs are all one kind of class, so there is less to install and less to wire together."
           install={INSTALL}
           label="Start an app"
           links={<Start start={START} docs="/web" />}
