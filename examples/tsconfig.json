@@ -21,6 +21,6 @@
       "@expressive/*": ["../packages/*/src"]
     }
   },
-  "include": ["**/*.ts", "**/*.tsx", "../packages/url/examples"],
+  "include": ["**/*.ts", "**/*.tsx", "../packages/mvc/examples", "../packages/url/examples"],
   "exclude": ["node_modules", "dist"]
 }

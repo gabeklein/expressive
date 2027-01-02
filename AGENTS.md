@@ -28,7 +28,7 @@ packages/email  - Email components and rendering on dom (@expressive/email)
 packages/orm    - Entities on Model, driver contract, Query, memory driver (@expressive/orm)
 packages/sql    - SQL generator, datatypes, SQLite; re-exports orm (@expressive/sql)
 packages/postgres - Postgres and PGlite; re-exports sql (@expressive/postgres)
-examples/       - Playground of crawlable example pages (see examples/AGENTS.md); url's are in packages/url/examples
+examples/       - Playground of crawlable example pages (see examples/AGENTS.md); mvc's and url's are in their packages' examples/
 website/        - Docs site
 ```
 

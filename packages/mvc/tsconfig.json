@@ -11,5 +11,5 @@
     "types": [],
     "lib": ["ES2023", "dom"]
   },
-  "exclude": ["node_modules", "dist", "vitest.config.ts"]
+  "exclude": ["examples", "node_modules", "dist", "vitest.config.ts"]
 }
