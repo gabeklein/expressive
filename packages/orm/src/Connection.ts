@@ -918,7 +918,7 @@ abstract class Connection extends Model {
    * A statement begun in it after it ends throws - await everything inside `fn`, or start that work outside. So does one in a stream, or a `Response` with a stream as its body, that `fn` resolves to.
    * A transaction belongs to the client it opened on - inside it, a nested `session` with another client runs on that client, outside the transaction.
    * Rollback restores entities changed inside and destroys those created; entities deleted inside are destroyed on commit.
-   * Other statements on the connection wait until it ends, unless the driver pools.
+   * Other statements on the connection wait until it ends, unless the driver pools. `fn` waiting for one of those, as by a `fetch` of the app itself, hangs them all.
    * Around a request `@expressive/rpc` or `/dev` answers, a throw in its gate, route or call rolls back too, save a `Redirect`. Any later statement inside throws; otherwise this still resolves to what `fn` did - the error reply. An error status returned commits.
    * Throws when the driver has no `transact`, or the runtime no `AsyncLocalStorage`.
    *
