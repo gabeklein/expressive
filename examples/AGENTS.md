@@ -14,17 +14,25 @@ Each crawlable page exists to serve the source being demonstrated: prerendered o
 
 ## Page conventions (`App.tsx`)
 
-Declaration order:
+`App.tsx` holds only the demo. Copy lives in `Page.tsx` beside it, which renders it above `<App />`. The frame and the CodeSandbox export show `Page.tsx`, the site's file tabs leave it out, and its text is prerendered into the crawlable page. Featured apps have none - they read as real apps, with a title of their own.
+
+`Page.tsx` is `import App from './App';`, then a default export of `<div className="container">` holding an `<h1>`, one or two short `<p>` and `<App />`:
+
+- What it teaches first, what to try or notice second. The demo stays in view.
+- No other imports, state or logic - the site renders it without the demo.
+- Say anything a comment would explain here instead. This is stricter than the repo-wide no-comments rule. Keep a comment only when copy genuinely cannot carry it (cryptic math, why a line is shaped a certain way).
+
+Declaration order in `App.tsx`:
 
 1. Imports, then module sentinels (constants).
-2. `export default` - a *frame* component: `<div className="container">` holding the `<h1>`, the descriptive `<p>`, the demo as an element (`<Dashboard />`), and any trailing `<small>` note. The export comes first because it is what the reader looks for; exceptions: a module sentinel calling `.new()` at eval time, whose class must sit above it, and a short class the export wraps - a long one moves to its own file.
+2. The class being taught - usually the `export default`. Otherwise export the demo where it reads best: a class, or a function when it takes several elements.
 3. Supporting components and classes.
 4. Helper functions last.
 
 Style:
 
-- All descriptive copy lives in the frame. Demo components hold only live content: readouts, `fallback`s, error messages, control labels. A trailing note belongs below the demo element in the export, not inside the demo.
-- Copy over comments: anything a comment would explain to the reader belongs in the page's visible copy instead. This is stricter than the repo-wide no-comments rule - an example has a place to put the explanation, so it must use it. Keep a comment only when copy genuinely cannot carry it (cryptic math, why a line is shaped a certain way).
+- `export default` renders no `container`, `h1` or description. Its top elements are laid out by the `.container` of `Page.tsx`.
+- Demo components hold only live content: readouts, `fallback`s, error messages, control labels.
 - Arrow functions for function components, consistently. Plain helpers may stay declarations when their position requires hoisting.
 - `new Child()` for nested instances, never `Child.new()` - bare construction makes the instance one the parent owns (built there, activated into that context, destroyed with it); `.new()` creates a private context-less instance.
 - Owned collections use `has()`, never a plain array reassigned by spread - `push` to append, `clear` to reset, `.map((v, i) => ...)` directly in render (it tracks). Spread-and-replace is the React reflex, and an example is where reflexes get copied.
