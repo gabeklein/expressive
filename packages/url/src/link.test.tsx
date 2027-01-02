@@ -256,6 +256,11 @@ describe('Link.match / Link.active', () => {
     ['will match the root with .', '/', '/', '.', 'true'],
     ['will match a target ending in a slash', '/about', '*', '/about/', 'true'],
     ['will match at a path ending in a slash', '/about/', '*', '/about', 'true'],
+    ['will match by path where the target has a query', '/posts', '*', '/posts?page=2', 'true'],
+    ['will match by prefix where the target has a query and hash', '/posts/foo', '*', '/posts/?page=2#top', 'false'],
+    ['will match where the target is only a query', '/posts', '/posts', '?page=2', 'true'],
+    ['will match where the target is only a hash', '/posts?page=2', '/posts', '#top', 'true'],
+    ['will match the root where the target has a query', '/', '*', '/?page=2', 'true'],
     ['will not match another route', '/posts/foo', '/posts/:id', '../bar/', 'undefined']
   ])('%s', (_, at, route, to, match) => {
     location(at);

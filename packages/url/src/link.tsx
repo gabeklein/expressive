@@ -47,11 +47,11 @@ export class Link extends Component {
 
   /** How the current path relates to this link's target:
    * `true` exact match, `false` prefix match, `undefined` no match.
-   * A trailing slash on either is ignored.
+   * A trailing slash on either is ignored, as are the target's query and hash.
    * Reading this (or `active`) in render subscribes to navigation;
    * a Link that reads neither stays inert across navigation. */
   get match(): boolean | undefined {
-    const target = this.href.replace(/\/$/, '');
+    const target = this.href.replace(/\/?([?#].*)?$/, '');
     const path = this.route.router.path.replace(/\/$/, '');
 
     if (path === target) return true;
