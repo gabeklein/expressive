@@ -79,16 +79,16 @@
   },
   "dependencies": {
     "@expressive/cli": "^0.5.2",
-    "@expressive/dev": "^0.13.1",
-    "@expressive/dom": "^0.15.2",
+    "@expressive/dev": "^0.13.2",
+    "@expressive/dom": "^0.15.3",
     "@expressive/env": "^0.4.0",
-    "@expressive/url": "^0.15.3",
+    "@expressive/url": "^0.15.4",
     "image-size": "^2.0.2",
     "vite": "^8.3.0"
   },
   "peerDependencies": {
     "@expressive/mdx": "*",
-    "@expressive/mvc": "^0.102.1",
+    "@expressive/mvc": "^0.102.2",
     "sharp": ">=0.35.5"
   },
   "peerDependenciesMeta": {

@@ -119,6 +119,17 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 # @expressive/orm
 
+## 0.34.3
+
+### Patch Changes
+
+- [#1215](https://github.com/gabeklein/expressive/pull/1215) [`ab9d05c`](https://github.com/gabeklein/expressive/commit/ab9d05c53761fc919a2baba95886cef7a53c088e) On a page, a read sent before a row was deleted and answered after no longer brings the row back. `load`, `one` and lists ask again, so a limit is still filled.
+
+  An entity's `set` answered after the page deleted it resolves no keys rather than reject. A `set` or `delete` begun after rejects with `User 1 was deleted.`, as on the server.
+
+- Updated dependencies [[`32d7cb8`](https://github.com/gabeklein/expressive/commit/32d7cb8b9800c9c4b9b04efac87560ef530ee1ca), [`74ca4b6`](https://github.com/gabeklein/expressive/commit/74ca4b6e266308baee089008223330d775058a3d), [`8a5d812`](https://github.com/gabeklein/expressive/commit/8a5d812892dad7eae1aba133ece144d7c3698d2d), [`9d93c49`](https://github.com/gabeklein/expressive/commit/9d93c4984af3d69f6d50c28cd4fc5a46c6dfe80c)]:
+  - @expressive/mvc@0.102.2
+
 ## 0.34.2
 
 ### Patch Changes

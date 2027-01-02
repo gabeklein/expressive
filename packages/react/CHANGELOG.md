@@ -1,5 +1,13 @@
 # @expressive/react
 
+## 0.97.2
+
+### Patch Changes
+
+- [#1217](https://github.com/gabeklein/expressive/pull/1217) [`080d5c0`](https://github.com/gabeklein/expressive/commit/080d5c0ded9a709bfa854f52f28b692548410dc1) Show new content after an error whose `catch()` is still pending. New children or props, a change to a field `render()` read, and a Route's navigation each render again rather than keeping the error on screen. Content which fails again there keeps what `catch()` showed, without calling it again until a Route navigates.
+- Updated dependencies [[`32d7cb8`](https://github.com/gabeklein/expressive/commit/32d7cb8b9800c9c4b9b04efac87560ef530ee1ca), [`74ca4b6`](https://github.com/gabeklein/expressive/commit/74ca4b6e266308baee089008223330d775058a3d), [`8a5d812`](https://github.com/gabeklein/expressive/commit/8a5d812892dad7eae1aba133ece144d7c3698d2d), [`9d93c49`](https://github.com/gabeklein/expressive/commit/9d93c4984af3d69f6d50c28cd4fc5a46c6dfe80c)]:
+  - @expressive/mvc@0.102.2
+
 ## 0.97.1
 
 ### Patch Changes

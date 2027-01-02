@@ -62,7 +62,7 @@
     "@expressive/cli": "^0.5.1"
   },
   "peerDependencies": {
-    "@expressive/mvc": "^0.102.1",
+    "@expressive/mvc": "^0.102.2",
     "vite": "^8.0.0"
   },
   "peerDependenciesMeta": {

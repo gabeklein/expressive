@@ -1,5 +1,17 @@
 # @expressive/mvc
 
+## 0.102.2
+
+### Patch Changes
+
+- [#1220](https://github.com/gabeklein/expressive/pull/1220) [`32d7cb8`](https://github.com/gabeklein/expressive/commit/32d7cb8b9800c9c4b9b04efac87560ef530ee1ca) Adding a Model to a context no longer visits its child contexts when none of them waits for that type. Appending to a list whose rows are mounted took time quadratic in its length.
+
+- [#1214](https://github.com/gabeklein/expressive/pull/1214) [`74ca4b6`](https://github.com/gabeklein/expressive/commit/74ca4b6e266308baee089008223330d775058a3d) Adding a Model to a `has` pool or a `map` no longer checks every member already there, which made filling one take time quadratic in its size.
+
+- [#1216](https://github.com/gabeklein/expressive/pull/1216) [`8a5d812`](https://github.com/gabeklein/expressive/commit/8a5d812892dad7eae1aba133ece144d7c3698d2d) A `has` pool and a `map` take a Model read through a tracking proxy as the instance behind it. In a getter, `this.table.selected.has(this)` was always false, and `add(this)` stored the proxy, so `has(row)` was false after it.
+
+- [#1221](https://github.com/gabeklein/expressive/pull/1221) [`9d93c49`](https://github.com/gabeklein/expressive/commit/9d93c4984af3d69f6d50c28cd4fc5a46c6dfe80c) A mounted Component takes less memory - about 7% less on dom for a table row of four cells. Collections an instance or element may never use are made when first needed, and an element without inline styles no longer has its `style` read.
+
 ## 0.102.1
 
 ### Patch Changes
