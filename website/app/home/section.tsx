@@ -24,6 +24,7 @@ export function Section({
 style(Section, ($) => ({
   padding: [0, 24],
   $lg: { padding: [0, 50] },
+  $xl: { paddingInlineStart: 'calc(50px + var(--side, 0px))' },
   _shaded: { background: fade($.ink, 2) },
   _inner: {
     maxWidth: 1080,

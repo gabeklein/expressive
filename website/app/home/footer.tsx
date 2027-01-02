@@ -33,7 +33,10 @@ export function Footer({
 }
 
 style(Footer, ($) => ({
-  _footer: { edge: 'Top' },
+  _footer: {
+    edge: 'Top',
+    $xl: { paddingInlineStart: 'var(--side, 0px)' }
+  },
   _inner: {
     display: 'grid',
     justifyItems: 'center',

@@ -77,7 +77,8 @@ style(Hero, ($) => ({
       row: true,
       minHeight: 'calc(100vh - 56px)',
       padding: [0, 50]
-    }
+    },
+    $xl: { paddingInlineStart: 'calc(50px + var(--side, 0px))' }
   },
   _grid: {
     position: 'relative',
@@ -271,7 +272,7 @@ style(Aurora, ($) => ({
   },
   _first: {
     top: -192,
-    left: -160,
+    left: 'calc(var(--side, 0px) - 160px)',
     width: 576 + REACH * 2,
     height: 576 + REACH * 2,
     background: light(20)

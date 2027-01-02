@@ -1,16 +1,29 @@
 import { Docs } from '@expressive/mdx';
-import { Component } from '@expressive/mvc';
+import { Component, ref } from '@expressive/mvc';
 
 import { Compare } from './compare';
 import { Playground } from './playground';
 import { framing } from './sections';
-import { style } from './style';
+import { fade, style } from './style';
 import './vertical.css';
 
 /** A section of the site: its `Index` is a home page of its own, and the rest are its docs, below the site's header. */
 export class Vertical extends Docs {
   label = 'Overview';
   edit = 'https://github.com/gabeklein/expressive/edit/main/website';
+
+  /** Comes in as the pages do, unless it is where the visit starts. */
+  protected landing = ref<HTMLElement>((element) => {
+    if (
+      element &&
+      this.router.navigating &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      element.animate(
+        { opacity: [0, 1], transform: ['translateX(-8px)', 'none'] },
+        { duration: 200, easing: 'cubic-bezier(0, 0, 0.2, 1)' }
+      );
+  });
 
   /** The page last settled on is the home page. */
   protected home = false;
@@ -75,7 +88,7 @@ export class Vertical extends Docs {
   }
 
   render(): Component.Node {
-    const { Frame, Index, Nav, children, home, router } = this;
+    const { Frame, Index, Nav, children, home, landing, router } = this;
     const docs = !!framing(router.path);
     /** Still there until the page it leads to has loaded. */
     const leaving = docs && home && router.navigating;
@@ -89,7 +102,7 @@ export class Vertical extends Docs {
                 <Nav />
               </nav>
             </aside>
-            <div _landing>
+            <div _landing ref={landing}>
               <Index />
             </div>
           </div>
@@ -106,7 +119,7 @@ export class Vertical extends Docs {
   }
 }
 
-/** A home page beside the pages, each where the docs have it. */
+/** A home page, and the pages over its near side where the docs have them. */
 style(Vertical, ($) => ({
   _home: {
     $xl: {
@@ -117,6 +130,10 @@ style(Vertical, ($) => ({
   _aside: {
     display: 'none',
     $xl: {
+      gridArea: '1 / 1',
+      zIndex: 1,
+      /** Clearer toward the page, so what is behind runs on into it. */
+      background: `linear-gradient(to right, ${fade($.paper, 60)}, ${fade($.paper, 0)})`,
       display: 'flex',
       justifyContent: 'end',
       position: 'sticky',
@@ -129,5 +146,12 @@ style(Vertical, ($) => ({
     }
   },
   _nav: { width: 268, padding: [42, 16, 48] },
-  _landing: { minWidth: 0, $xl: { gridColumn: '2 / span 2' } }
+  _landing: {
+    minWidth: 0,
+    $xl: {
+      gridArea: '1 / 1 / auto / -1',
+      /** What of it the pages cover. */
+      '--side': 'max(268px, (100% - 1016px) / 2)'
+    }
+  }
 }));
