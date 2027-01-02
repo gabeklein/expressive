@@ -1625,11 +1625,13 @@ describe("session", () => {
 
     let forgotten!: Promise<unknown>;
     let release!: () => void;
+    let proceed!: () => void;
 
     const released = new Promise<void>(resolve => (release = resolve));
+    const responded = new Promise<void>(resolve => (proceed = resolve));
     const ok = respond(async later => {
       later(Promise.reject(new Error("failed task")));
-      later(wait(5).then(async () => {
+      later(responded.then(async () => {
         await User.insert({ name: "log" });
         log.push("log");
         later(wait(5).then(() => User.insert({ name: "nested" })).then(() => log.push("nested")));
@@ -1641,6 +1643,7 @@ describe("session", () => {
 
     await expect(ok.response).resolves.toBe("ok");
     log.push("response");
+    proceed();
     await ok.ended;
 
     expect(log).toEqual(["response", "log", "nested", "end"]);

@@ -10,6 +10,7 @@ import { runInNewContext } from "node:vm";
 import { createLogger, createServer } from "vite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { saveOnWait } from "../../test.setup";
 import { hotRunner, serverHot, type HotRunner, resaved } from "./hot";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
@@ -112,16 +113,17 @@ describe("reload", () => {
 
   it("will wait for a file emptied by a save, and keep what it held", async () => {
     const notes = `${MVC}export class Notes extends Model { list = ["a"]; } export const notes = Notes.new();`;
-    const { load, emit, write, logs } = await app({ "notes.ts": notes, "route.ts": `import { notes } from "./notes"; export const GET = () => notes.list;` });
+    const { root, load, emit, write, logs } = await app({ "notes.ts": notes, "route.ts": `import { notes } from "./notes"; export const GET = () => notes.list;` });
 
     await load("route.ts");
     (await load("notes.ts")).notes.list = ["a", "b"];
 
     write("notes.ts", "");
     emit("notes.ts");
-    setTimeout(() => write("notes.ts", `${notes} // saved`), 30);
+    const saved = saveOnWait(10, join(root, "notes.ts"), () => write("notes.ts", `${notes} // saved`));
 
     expect((await load("route.ts")).GET()).toEqual(["a", "b"]);
+    expect(saved).toHaveBeenCalled();
     await vi.waitFor(() => expect(logs).toEqual([expect.stringMatching(/^ran again notes.ts with 1 importing it in \d+ms$/)]));
   });
 
@@ -408,6 +410,8 @@ it("will tell of a file saved again right after, which the watcher leaves out", 
   const watcher = new EventEmitter();
   const told = vi.fn();
 
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  done.push(() => vi.useRealTimers());
   resaved({ watcher } as any);
   watcher.on("change", told);
 
@@ -416,21 +420,21 @@ it("will tell of a file saved again right after, which the watcher leaves out", 
     watcher.emit("change", file);
   }
 
-  await new Promise(resolve => setTimeout(resolve, 20));
-  writeFileSync(again, "2");
+  vi.advanceTimersByTime(20);
+  writeFileSync(again, "22");
   rmSync(gone);
-  await new Promise(resolve => setTimeout(resolve, 400));
+  vi.advanceTimersByTime(400);
   expect(told.mock.calls.flat()).toEqual([again, once, gone, again]);
 
   told.mockClear();
 
   for (let i = 0; i < 8; i++) {
-    writeFileSync(once, `${i}`);
+    writeFileSync(once, "1".repeat(i + 2));
     watcher.emit("change", once);
-    await new Promise(resolve => setTimeout(resolve, 20));
+    vi.advanceTimersByTime(20);
   }
 
-  await new Promise(resolve => setTimeout(resolve, 400));
+  vi.advanceTimersByTime(400);
   expect(told).toHaveBeenCalledTimes(8);
   rmSync(root, { recursive: true });
 });
