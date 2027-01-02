@@ -56,7 +56,7 @@ Events are native `addEventListener` listeners (`onClick`, `onKeyDown`, `onClick
 
 `value` and `checked` follow state, applied after children and other props and compared with the live element on every render - `<select value>` and range bounds included:
 
-- As in React, a controlled one is restored after the event its handler listens to (`onInput` → `input`, `onChange` → `change`; with no handler, `change` for checkboxes, radios and selects, `input` otherwise), once any resulting render has landed. A handler that rejects input - or no handler at all - keeps the field on state; accepted input is left untouched, caret included.
+- As in React, a controlled one is restored after the event its handler listens to (`onInput` → `input`, `onChange` → `change`; with no handler, `change` for checkboxes, radios and selects, `input` otherwise), once any resulting render has landed, a navigation's included. A handler that rejects input - or no handler at all - keeps the field on state; accepted input is left untouched, caret included.
 - Both are properties only: no attribute and no textarea text, so `form.reset()` clears bound fields rather than restoring the last render, and `[value=…]` selectors do not match.
 
 `className`, `style`, `dangerouslySetInnerHTML`, callback/object refs, DOM properties, `data-*`, and `aria-*` are supported. `class` is not accepted, and is ignored through untyped spreads. `data-*`, `aria-*`, `draggable`, `spellcheck` and `contenteditable` write booleans as `"true"`/`"false"` - pass `undefined` to omit one for presence selectors. `autofocus` (or `autoFocus`) focuses the element when it is inserted into the document (browsers honor the attribute only at page load).

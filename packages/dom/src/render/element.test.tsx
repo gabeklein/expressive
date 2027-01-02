@@ -480,6 +480,103 @@ describe('element', () => {
     expect(writes).toBe(0);
   });
 
+  describe('with a deferred write', () => {
+    const loaded = new WeakSet<Promise<void>>();
+    const flushTasks = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+    class Filter extends Component {
+      text = 'ab';
+      accept = true;
+      ready?: Promise<void> = undefined;
+
+      type = (event: { currentTarget: HTMLInputElement }) => {
+        const { value } = event.currentTarget;
+        if (this.accept) void pending(() => void (this.text = value));
+      };
+
+      render() {
+        return <><input value={this.text} onInput={this.type} /><this.Results /></>;
+      }
+
+      Results() {
+        const { text, ready } = this;
+        if (ready && !loaded.has(ready)) throw ready;
+        return <p>{text}</p>;
+      }
+    }
+
+    function mounted() {
+      const filter = Filter.new();
+      const root = place(filter, attached());
+      const input = root.querySelector('input')!;
+      const { get, set } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!;
+      const writes: string[] = [];
+
+      Object.defineProperty(input, 'value', {
+        configurable: true,
+        get: () => get!.call(input),
+        set: (value) => {
+          writes.push(value);
+          set!.call(input, value);
+        }
+      });
+
+      const type = async (letter: string) => {
+        set!.call(input, letter + input.value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await flushMicrotasks();
+      };
+
+      return { filter, input, type, writes, shown: () => root.querySelector('p')!.textContent };
+    }
+
+    it('will leave what was typed alone until the write renders', async () => {
+      const { input, shown, type, writes } = mounted();
+
+      await type('x');
+      expect(shown()).toBe('ab');
+      expect(input.value).toBe('xab');
+
+      await flushTasks();
+      expect(shown()).toBe('xab');
+      expect(writes).toEqual([]);
+    });
+
+    it('will keep letters typed while the render is held', async () => {
+      const { filter, input, shown, type, writes } = mounted();
+      const loading = mockPromise<void>();
+
+      for (const letter of 'zyx') {
+        void pending(() => void (filter.ready = loading));
+        await type(letter);
+        await flushTasks();
+      }
+
+      filter.accept = false;
+      await type('!');
+      expect(shown()).toBe('ab');
+      expect(input.value).toBe('!xyzab');
+
+      loaded.add(loading);
+      loading.resolve();
+      await flushTasks();
+
+      expect(shown()).toBe('xyzab');
+      expect(writes).toEqual(['xyzab']);
+    });
+
+    it('will restore a write refused after one', async () => {
+      const { filter, input, type } = mounted();
+
+      await type('x');
+      await flushTasks();
+      filter.accept = false;
+      await type('!');
+
+      expect(input.value).toBe('xab');
+    });
+  });
+
   it('will restore after the event a controlled handler listens to', async () => {
     class Form extends Component {
       agreed = false;

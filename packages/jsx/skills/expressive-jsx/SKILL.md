@@ -89,7 +89,7 @@ Read `start` (the node), `props`, `claimed`, `root`, `children`, `dead`, and `po
 
 ### Helpers
 
-- `inserted(fiber, run)` - once the fiber is on the page; `afterPass(run)` - once the render pass ends; `afterFlush(run)` - after the urgent update flush.
+- `inserted(fiber, run)` - once the fiber is on the page; `afterPass(run)` - once the render pass ends; `afterFlush(run)` - after the urgent update flush and any passive updates queued by then.
 - `hostOf(parent)` - the live parent when content mounts into a suspended boundary's stash.
 - `text`, `marker`, `activeRoot` - read the active root; outside a render pass wrap calls in `within(root, run)`.
 - `vnode`, `isVNode`, `PORTAL`, `LEAD` - build or recognize elements and portals.

@@ -10,6 +10,7 @@ const CONTENT = ['dangerouslySetInnerHTML', 'innerHTML', 'innerText', 'textConte
 const controlled = new WeakMap<Element, Fiber>();
 const attached = new WeakMap<Fiber, unknown>();
 const restoring = new WeakSet<Document | ShadowRoot>();
+const unsettled = new WeakSet<Fiber>();
 const mounting = new WeakMap<Fiber, boolean>();
 
 function mountElement(fiber: Fiber, value: VNode, parent: globalThis.Node, before: globalThis.Node | null) {
@@ -189,8 +190,13 @@ function restoreTarget(event: Event) {
   const element = event.target as HTMLInputElement;
   const fiber = controlled.get(element);
 
-  if (fiber && event.type == settles(fiber.props!, element))
-    queueMicrotask(() => afterFlush(() => restore(fiber)));
+  if (!fiber || unsettled.has(fiber) || event.type != settles(fiber.props!, element)) return;
+
+  unsettled.add(fiber);
+  queueMicrotask(() => afterFlush(() => {
+    unsettled.delete(fiber);
+    restore(fiber);
+  }));
 }
 
 function settles(props: Record<string, any>, element: HTMLInputElement) {
