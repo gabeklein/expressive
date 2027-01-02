@@ -83,10 +83,10 @@
   },
   "dependencies": {
     "@expressive/cli": "^0.5.2",
-    "@expressive/dev": "^0.13.0",
-    "@expressive/dom": "^0.15.1",
+    "@expressive/dev": "^0.13.1",
+    "@expressive/dom": "^0.15.2",
     "@expressive/env": "^0.4.0",
-    "@expressive/url": "^0.15.2",
+    "@expressive/url": "^0.15.3",
     "image-size": "^2.0.2",
     "vite": "^8.3.0"
   },

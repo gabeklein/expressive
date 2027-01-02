@@ -179,7 +179,8 @@ function applyClaim(element: Element, before: Claim | undefined, after: Claim) {
     else element.removeAttribute('class');
   }
 
-  applyDeclarations((element as HTMLElement).style, after.declarations, previous.declarations);
+  if (Object.keys({ ...previous.declarations, ...after.declarations }).length)
+    applyDeclarations((element as HTMLElement).style, after.declarations, previous.declarations);
 }
 
 export { applyClaim, applyDeclarations, kebab, serialize, stylesOf };

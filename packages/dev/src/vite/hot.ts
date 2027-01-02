@@ -51,19 +51,19 @@ type Update = Pick<HotUpdateOptions, "type" | "file" | "modules">;
 
 export interface HotRunner {
   import(url: string): Promise<any>;
-  /** Runs what `update` changed again, with every module importing it. */
-  reload(update: Update): void;
+  /** Runs what `update` changed again, with every module importing it - where `renewed`, only those which haven't since. */
+  reload(update: Update, renewed?: boolean): void;
   /** Has modules run again when next imported, with those importing them. */
   renew(ids: string[]): Promise<unknown>;
   /** Destroys every Model its modules hold, removes their listeners and runs what they dispose of. */
   close(): Promise<void>;
 }
 
-/** Tells one version of a file from the next. */
+/** Tells one version of a file or folder from the next - by its change time and inode too, as a copy may keep its size and time of writing. */
 export function stampOf(file: string) {
   const stat = statSync(file, { throwIfNoEntry: false });
 
-  return stat && `${stat.mtimeMs} ${stat.size}`;
+  return stat && `${stat.mtimeMs} ${stat.size} ${stat.ctimeMs} ${stat.ino}`;
 }
 
 /** Waits until `files` have gone unwritten for 100ms, as one still being saved may be gone, or lack its gate. */
@@ -614,7 +614,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     }
   };
 
-  const reload = async ({ type, file, modules }: Update) => {
+  const reload = async ({ type, file, modules }: Update, renewed?: boolean) => {
     const start = performance.now();
     const at = relative(root, file);
 
@@ -624,9 +624,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       for (const each of [...modules, ...importing]) environment.moduleGraph.invalidateModule(each);
     }
 
-    const count = await queued(() => drop([...modules.map(({ id }) => id!), ...broken]));
+    const count = await queued(() => drop([...(renewed ? [] : modules.map(({ id }) => id!)), ...broken]));
 
-    if (!count) return;
+    if (!count && !renewed) return;
 
     const turn = ++turns;
 
@@ -663,9 +663,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       await settled();
       return module;
     },
-    reload(update) {
+    reload(update, renewed) {
       reloads++;
-      void reload(update).finally(() => {
+      void reload(update, renewed).finally(() => {
         if (--reloads) return;
         if (failure && (failure.turn === turns || broken.size)) logger.error(failure.line, { timestamp: true });
 

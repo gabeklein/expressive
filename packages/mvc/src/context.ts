@@ -7,6 +7,7 @@ const HOME = new WeakMap<Model, Context>();
 const HELD = new WeakMap<Model, Map<Model, [Set<() => void>, boolean?]>>();
 const HOST = new WeakMap<Context, Model>();
 const CLEANUP = new WeakMap<Context, Set<() => void>>();
+const PLACED = new WeakMap<Model, Map<object, number>>();
 const DONE = new WeakMap<[Model, boolean], Set<() => void>>();
 let ROOT: Context;
 
@@ -285,6 +286,8 @@ class Context {
 
     DONE.set(entry, onDone);
 
+    if (explicit) onDone.add(place(I, this.provide));
+
     for (const T of TT) {
       onDone.add(this.register(T, entry));
       onDone.add(() => emit(this, T));
@@ -307,9 +310,10 @@ class Context {
       return found;
     }
 
-    queue(this, true, true);
+    const wanted = queue(this, true, true);
+
     for (let ctx = this.parent; ctx; ctx = ctx.parent) queue(ctx, true);
-    this.traverse((ctx) => queue(ctx, false));
+    if (wanted) this.traverse((ctx) => queue(ctx, false));
 
     const owner = parent(I);
     const placed = explicit && !(owner && home(owner));
@@ -434,6 +438,21 @@ function within<R>(origin: Model, fn: () => R): R {
   }
 }
 
+function place(state: Model, provide: object) {
+  const placed = PLACED.get(state) || new Map<object, number>();
+  const count = (by: number) => {
+    const total = (placed.get(provide) || 0) + by;
+
+    if (total) placed.set(provide, total);
+    else placed.delete(provide);
+  };
+
+  PLACED.set(state, placed);
+  count(1);
+
+  return () => count(-1);
+}
+
 /**
  * Add `value` to the lookup origin of `state`. A context-less `state` holds
  * it instead - every context adding `state` later adds its held children too.
@@ -443,9 +462,10 @@ function join(state: Model, value: Model, explicit?: boolean): () => void {
   const none = () => {};
 
   if (ctx) {
-    for (let at: Context | undefined = ctx; at; at = at.parent)
-      for (const [x, is] of at.provide.get(value.constructor as Model.Extends) || [])
-        if (x === value && is) return none;
+    const placed = PLACED.get(value);
+
+    for (let at = placed && ctx; at; at = at.parent)
+      if (placed!.has(at.provide)) return none;
 
     return ctx.add(value, explicit);
   }

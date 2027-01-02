@@ -306,7 +306,14 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   const ownsApi = (file: string) => !!apiRoute(file);
 
   const scans = new Map<string, { read: Map<string, string | undefined>; scan: Promise<RouteScan> }>();
-  const bases = new Set<string>();
+
+  /** What the tables of routes and gates are read from, each by its stamp then - the first kept, so a table read before a change is seen to be stale. */
+  const bases = new Map<string, string | undefined>();
+  const basedOn = (file: string) => {
+    const key = normalizePath(file);
+
+    if (!bases.has(key)) bases.set(key, stampOf(file));
+  };
 
   const cached = (file: string, sources: Sources, scan: (source: string, sources: Sources) => Promise<RouteScan>) => {
     let known = scans.get(file);
@@ -315,7 +322,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const read = new Map([[file, stampOf(file)]]);
       const watch = (file: string) => {
         read.set(file, stampOf(file));
-        bases.add(normalizePath(file));
+        basedOn(file);
       };
 
       scans.set(file, (known = { read, scan: scan(readFileSync(file, "utf8"), { ...sources, watch }) }));
@@ -634,6 +641,12 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     return modules.filter((_, i) => altered[i]);
   };
   const isPrivate = (file: string) => !!privateOf(file) || inApi(file);
+
+  /** The stamp each of the app's modules on the dev server last loaded at, by id. */
+  const loaded = new Map<string, string | undefined>();
+  /** The files a request had run again before the watcher told of it, each by its stamp then. */
+  const renewed = new Map<string, string | undefined>();
+  const isRenewed = (file: string) => renewed.has(file) && renewed.get(file) === stampOf(file);
   const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
   const SERVER_CODE = "`_` modules and api/ hold server code; the client gets none of it.";
   let scripts: Map<string, string> | undefined;
@@ -884,7 +897,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
         if (!hotter) return;
 
-        hotter.reload(update);
+        hotter.reload(update, isRenewed(update.file));
         return [];
       },
     },
@@ -1152,6 +1165,43 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       }
 
       runner = host;
+
+      const { moduleGraph, pluginContainer } = ssr;
+      const load = pluginContainer.load.bind(pluginContainer);
+      const changed = moduleGraph.onFileChange.bind(moduleGraph);
+      const resolveId = pluginContainer.resolveId.bind(pluginContainer);
+      /** What each import resolved to, by the id of the module importing it. */
+      const imported = new Map<string, Map<string, { at: Promise<string | undefined>; again: () => Promise<string | undefined> }>>();
+
+      moduleGraph.onFileChange = file => void (isRenewed(file) || changed(file));
+
+      /** The folders of those modules and the ones above, each by its stamp as an import was last resolved - a file added or gone changes it. */
+      const folders = new Map<string, string | undefined>();
+
+      pluginContainer.resolveId = (spec, importer, options) => {
+        const found = resolveId(spec, importer, options);
+        const from = importer ?? "";
+        const known = imported.get(from) ?? new Map();
+        const idOf = (found: ReturnType<typeof resolveId>) => found.then(at => at?.id, () => undefined);
+
+        imported.set(from, known.set(spec, { at: idOf(found), again: () => idOf(resolveId(spec, importer, options)) }));
+
+        return found;
+      };
+
+      pluginContainer.load = id => {
+        const file = fileOf(id);
+
+        imported.delete(id);
+
+        if (!/^\0|\/node_modules\//.test(id)) {
+          loaded.set(id, stampOf(file));
+          for (const dir of [dirname(file), dirname(dirname(file))]) if (!folders.has(dir)) folders.set(dir, stampOf(dir));
+        }
+
+        return load(id);
+      };
+
       const generator = server.environments[ROUTES_ENV];
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 
@@ -1229,7 +1279,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       let table: Promise<ApiRoute[]> | undefined;
 
-      const sources: Sources = { ...serverSources(server), watch: file => bases.add(normalizePath(file)) };
+      const sources: Sources = { ...serverSources(server), watch: basedOn };
 
       const scan = async (route: ApiFile, into: Exposure) => {
         try {
@@ -1240,6 +1290,101 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         } catch (error) {
           server.config.logger.error(`${route.name}: ${error}`);
         }
+      };
+
+      /** Has the tables read again where a folder, a file that may hold a gate or one it is read with isn't as it was, before the watcher tells of it. */
+      const refresh = () => {
+        const changed = [...bases].filter(([file, at]) => stampOf(file) !== at);
+
+        if (!changed.length) return;
+
+        for (const [file] of changed) bases.delete(file);
+        table = apiScan = serverTable = serverListing = undefined;
+      };
+
+      /** Counts a tree's folders, and its files that may hold a gate, among what the tables are read from. */
+      const watchGates = (dir: string, holds: (file: string) => boolean, above: string[] = []) => {
+        const chain = descend(dir, above);
+
+        if (!chain) return;
+
+        basedOn(dir);
+        for (const { full, isDir } of entriesOf(dir))
+          if (isDir) watchGates(full, holds, chain);
+          else if (holds(full)) basedOn(full);
+      };
+
+      let added = 0;
+      let heard = 0;
+
+      /** Has modules run again whose imports resolve to another file since one was added or gone - Vite keeps what each resolved to. */
+      const readdress = async () => {
+        const shifted = [...folders].map(([dir, was]) => ({ dir, was, at: stampOf(dir) })).filter(({ was, at }) => was !== at);
+
+        const count = added;
+
+        if (count === heard && !shifted.length) return;
+
+        const moved = new Set<EnvironmentModuleNode>();
+        const answers: (() => void)[] = [];
+
+        await pluginContainer.watchChange(root, { event: "create" });
+
+        for (const [from, specs] of [...imported])
+          for (const [spec, known] of [...specs]) {
+            const was = await known.at;
+            const now = await known.again();
+
+            if (was === now) continue;
+
+            answers.push(() => (known.at = Promise.resolve(now)));
+            (moduleGraph as unknown as { _unresolvedUrlToModuleMap: Map<string, unknown> })._unresolvedUrlToModuleMap.delete(spec);
+            for (const mod of [moduleGraph.getModuleById(from), moduleGraph.getModuleById(was ?? "")]) if (mod) moved.add(mod);
+          }
+
+        if (moved.size) {
+          scans.clear();
+          table = serverTable = undefined;
+          for (const mod of moved) moduleGraph.invalidateModule(mod);
+          await host.renew([...moved].map(({ id }) => id!));
+        }
+
+        heard = count;
+        for (const answer of answers) answer();
+        for (const { dir, at } of shifted) folders.set(dir, at);
+      };
+
+      server.watcher.on("add", () => added++);
+
+      /** Has the app's modules loaded run again where not as last saved, before the watcher tells of it - an old gate, or what one imports, might let in what the new one refuses. */
+      const renew = async () => {
+        await readdress();
+
+        const changed = [...loaded].filter(([id, at]) => stampOf(fileOf(id)) !== at).map(([id]) => ({ id, file: fileOf(id), at: stampOf(fileOf(id)) }));
+
+        if (!changed.length) return;
+
+        for (const { id, file, at } of changed) {
+          stale(file);
+          if (!at && existsSync(file.slice(0, -extname(file).length))) moduleGraph.getModuleById(id)?.importers.forEach(importer => moduleGraph.invalidateModule(importer));
+        }
+
+        await host.renew(changed.map(({ id }) => id));
+
+        for (const { id, file, at } of changed) {
+          loaded.set(id, at);
+          renewed.set(file, at);
+        }
+      };
+
+      let renewing = Promise.resolve();
+
+      /** Takes one step at a time, so no request runs what another is having run again. */
+      const inTurn = (step: () => Promise<void>) => {
+        const done = renewing.then(step);
+
+        renewing = done.catch(() => {});
+        return done;
       };
 
       const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
@@ -1284,6 +1429,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         return unwritten([...new Set([...indexes, ...found()])])
           .then(() => {
             apiScan = undefined;
+            watchGates(apiDir, file => FOLDER.test(file));
             indexes = found();
             return tableOf(apiFiles()!.routes);
           })
@@ -1311,6 +1457,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const serverTableOf = async (last = new Map<string, string[][]>()): Promise<ServerTable> => {
         await unwritten([...new Set([...serverFound, ...(await serverList()).map(({ file }) => file)])]);
         serverListing = undefined;
+        watchGates(project.appDir!, file => !!privateOf(file)?.module);
 
         const checked = await serverChecked(sources);
 
@@ -1533,14 +1680,15 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         try {
           const owned = existsSync(apiDir) && owns(routing, new URL(request.url).pathname);
 
+          const calling = !owned && !!privacy && request.method === "POST";
+
           if (privatePath(request)) return await send(res, new Response("Not found.", { status: 404 }));
+          if (owned || calling) refresh();
 
           let broken: string | undefined;
           const serverRouting = serverRoutingOf();
           const called =
-            !owned &&
-            !!privacy &&
-            request.method === "POST" &&
+            calling &&
             (await serverRouting.table().then(
               table => !(broken = refusal(table, request)) && isCall(serverRouting, request),
               error => ((broken = names([...(lastTable?.paths.values() ?? [])].flat(), request) ? (error as Error).message : undefined), false),
@@ -1548,6 +1696,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
           if (broken) return await send(res, Response.json({ message: stripVTControlCharacters(broken) }, { status: 500 }));
           if (!called && (owned ? stubbed(request) : skipped(request))) return next();
+          if (!owned && !calling) refresh();
+          await inTurn(renew);
           const settings = await api.config();
 
           if (!owned && !called && !settings.handle) return next();
@@ -1787,6 +1937,8 @@ async function buildConfig(project: Project, resolve?: UserConfig["resolve"]): P
 const STUB = ["t", "v", "import"];
 
 const VITE_INLINE_LIMIT = 4096;
+
+const fileOf = (id: string) => id.split("?")[0];
 
 /** A text's hash, read the same with or without a byte order mark or CRLF line ends. */
 const digest = (text: string) => createHash("sha256").update(normal(text)).digest("hex");

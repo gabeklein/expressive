@@ -1,5 +1,13 @@
 # @expressive/dev
 
+## 0.13.1
+
+### Patch Changes
+
+- [#1206](https://github.com/gabeklein/expressive/pull/1206) [`2dc0b2c`](https://github.com/gabeklein/expressive/commit/2dc0b2cb90a175430c71f8974b58eeb3f5e0112a) In dev, a request is judged by the gates on disk, and by `handle` in `index.ts` as saved, without waiting for the file watcher. Before it reported a save, a request could get past a stricter gate, a gate just added, or one whose imported rule had changed.
+- Updated dependencies [[`ce36f83`](https://github.com/gabeklein/expressive/commit/ce36f83ddb9411b75505b49314f4389133c5d088)]:
+  - @expressive/url@0.15.3
+
 ## 0.13.0
 
 ### Minor Changes
