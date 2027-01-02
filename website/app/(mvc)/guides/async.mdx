@@ -142,7 +142,7 @@ class Profile extends Component {
 
 A rejected factory does not run again; the field throws the same error until it is assigned. Without that assignment the retry fails, and the error goes to the next boundary above. If the second `loadUser()` rejects, it goes there too. See [Error boundaries](/mvc/guides/components#error-boundaries).
 
-An error with no reader goes to [`catch` handlers](/mvc/api/state#error-handling) registered with `Model.on`, with kind `setup`, and is thrown uncaught if there are none:
+An error with no reader goes to [`catch` handlers](/mvc/api/statics#error-handling) registered with `Model.on`, with kind `setup`, and is thrown uncaught if there are none:
 
 - An `async new()` or a constructor callback which rejects. The instance is destroyed.
 - A factory with `true` which rejects. The instance stays, its effects start, and reading the field throws the error.

@@ -47,7 +47,7 @@ Anything which read `items` re-runs, a computed included.
 
 ## has()
 
-`has()` declares a collection which tracks its own contents. The field itself is read-only. Every method is in [API: Instructions](/mvc/api/instructions#has).
+`has()` declares a collection which tracks its own contents. The field itself is read-only. Every method is in [API: has and map](/mvc/api/instructions/has-and-map#has).
 
 ### Lists
 
@@ -177,7 +177,7 @@ class Room extends Model {
 }
 ```
 
-Replacing an entry counts as deleting it. `set` for a key which exists builds a new value; check `has(key)` first to keep the old one. A map of Components renders directly too, values in order. [Every method](/mvc/api/instructions#map).
+Replacing an entry counts as deleting it. `set` for a key which exists builds a new value; check `has(key)` first to keep the old one. A map of Components renders directly too, values in order. [Every method](/mvc/api/instructions/has-and-map#map).
 
 ## Snapshots
 

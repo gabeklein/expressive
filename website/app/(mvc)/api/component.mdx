@@ -85,7 +85,7 @@ Declaring it makes the component an error boundary: called when its own `render(
 - If `catch()` rejects, or the retry throws again, that error goes to the next boundary above. After a successful retry, a later error is caught again.
 - A field whose async factory failed throws the same error on every read. Assign it before `catch()` returns, or the retry fails.
 
-Only render errors arrive here. Lifecycle and effect failures of the instance go to [`Model.on({ catch })`](/mvc/api/state#error-handling).
+Only render errors arrive here. Lifecycle and effect failures of the instance go to [`Model.on({ catch })`](/mvc/api/statics#error-handling).
 
 ### Lifecycle
 

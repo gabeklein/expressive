@@ -1,0 +1,131 @@
+---
+title: Context
+description: The Context class - constructor forms, methods, home and root contexts, and ambiguous lookups
+---
+
+What `<Component for>` and the `get` instruction look things up in. Most apps never name it: the [Context guide](/mvc/guides/context) covers that side.
+
+```ts
+import { Context } from '@expressive/mvc';
+
+const ctx = new Context({ AppState, UserState });
+const app = ctx.get(AppState);
+
+const child = ctx.push({ PageControl }, () => {
+  console.log('page closed');
+});
+
+child.pop();
+```
+
+## Constructor forms
+
+```ts
+// empty
+new Context();
+
+// child of parent
+new Context(parentContext);
+
+// create, register and activate a state
+new Context(StateClass);
+
+// register (and activate) an existing instance
+new Context(stateInstance);
+
+// several at once
+new Context({ a: A, b: instance });
+```
+
+Every input is registered before any activates, so siblings resolve each other with `get`. Keys are only used to name a bad input in the error.
+
+## Methods
+
+```ts
+// upstream lookup - throws if missing
+ctx.get(Type);
+
+// optional - undefined if missing
+ctx.get(Type, false);
+
+// watch above and below - returns unsubscribe
+ctx.get(Type, callback);
+
+// watch above only
+ctx.get(Type, callback, false);
+
+// watch below only
+ctx.get(Type, callback, true);
+
+// register one instance, without activating it
+ctx.add(state, explicit?);
+
+// create a child context with inputs registered
+ctx.push(input?, cleanup?);
+
+// tear down this context and descendants
+ctx.pop();
+
+// static - a state's home context
+Context.get(state);
+
+// static - the rendering component's context, else root
+Context.get();
+
+// static - resolve a static get (overrides)
+Context.get(Type, compute);
+
+// process-wide registry
+Context.root;
+```
+
+- A watch calls back with `(found, downstream)` for those present and those which arrive later. What it returns runs when the instance leaves.
+- `add` returns a function to remove the entry. Explicit entries (`true`) win on lookup; the constructor and `push` add explicitly. Two explicit ones in one context throw `Did find {Type} in context, but multiple were defined.`
+- `pop()` pops descendants first, runs the `cleanup` given to `push`, removes every entry, and destroys what the context constructed. Instances passed in survive it.
+- An instance destroyed while still registered in a context it was given to stays there, and `ctx.get(Type)` returns it. Call the function `add` returned, or pop the context.
+
+## Home context
+
+Every instance's own lookups start at its home: the first context to claim it, for good. `Context.root` stands in until one does.
+
+| Activation path                            | Home becomes     |
+| ------------------------------------------ | ---------------- |
+| `Model.new()`                              | `Context.root`, until a context claims it |
+| `Model.new(context)`                       | that context     |
+| a field of another Model                   | its owner's home |
+| `new Context(StateClass)`                  | that context     |
+| `new Model()` then `new Context(instance)` | that context     |
+| `<Component for={StateClass}>`             | its context      |
+
+A child is registered in its owner's home too, so others find it there: `new Context(Parent).get(Child)`. One assigned to the field later is registered in its place.
+
+To prepare an instance before placing it, see [Placing instances](/mvc/guides/context#placing-instances).
+
+## Root context
+
+`Context.root` is a regular `Context`, one per process, above every other. An instance made with a bare `Model.new()` looks things up there, but is not registered, so nothing finds it. Pass root to register it, until it is destroyed:
+
+```ts
+const theme = Theme.new(Context.root);
+Theme.get(); // theme, anywhere
+```
+
+> Entries in root persist across tests, and across requests on a server. Clear it [between tests](/mvc/guides/testing#cleaning-up-the-root-context). App-wide state in an app belongs to a [component at the top](/mvc/guides/context#app-wide-state-and-the-root-context).
+
+## Ambiguity
+
+When two children of one owner match a type, `ctx.get(Type)` returns `null`, even though the lookup is required and typed otherwise:
+
+```ts
+class Parent extends Model {
+  foo: Foo | undefined = new Foo();
+  bar = new Bar(); // Bar extends Foo
+}
+
+const ctx = new Context(Parent);
+ctx.get(Foo); // null - ambiguous
+ctx.get(Parent).foo = undefined;
+ctx.get(Foo); // the Bar instance
+```
+
+`state.get(Foo)` throws in this case, and a `get(Foo)` field takes the last match.

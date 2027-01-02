@@ -28,7 +28,7 @@ const counter = Counter.new({ count: 10 }, (self) => {
 });
 ```
 
-Objects are initial values, and functions run once as it starts. They apply in order, before [`new()`](#the-new-hook) - see [what else `.new()` takes](/mvc/api/state#modelnewargs).
+Objects are initial values, and functions run once as it starts. They apply in order, before [`new()`](#the-new-hook) - see [what else `.new()` takes](/mvc/api/statics#modelnewargs).
 
 `new Counter()` builds the object but does not **activate** it: assignments go unseen and `new()` has not run. Use it where something else activates the instance: a [field of another Model](#child-instances), a [collection](/mvc/guides/collections), or a [context](/mvc/guides/context#placing-instances). Rendering `<Counter />` or `<Component for={Counter}>` does both steps too.
 
@@ -120,7 +120,7 @@ A destructured `count` is a local copy; assigning to it changes nothing else. By
 | Operation    | Property assignment | Updates batch, effects re-run                                       |
 | Destruction  | `state.set(null)`   | Cleanup runs, children are destroyed, updates stop                  |
 
-The full order is under [`Model.on`](/mvc/api/state#modelonhandler).
+The full order is under [`Model.on`](/mvc/api/statics#modelonhandler).
 
 ### The `new()` hook
 
@@ -190,7 +190,7 @@ const stop = Timer.on({
 });
 ```
 
-Other stages are `ready`, after `new()`; `type`, once per class; and `catch`, which hears errors that had no caller to reach: a rejected `async new()`, an effect or a computed which threw during an update, a write after destruction. [`Model.on`](/mvc/api/state#modelonhandler) has each in full, and [Error handling](/mvc/api/state#error-handling) what happens to an error nobody handles.
+Other stages are `ready`, after `new()`; `type`, once per class; and `catch`, which hears errors that had no caller to reach: a rejected `async new()`, an effect or a computed which threw during an update, a write after destruction. [`Model.on`](/mvc/api/statics#modelonhandler) has each in full, and [Error handling](/mvc/api/statics#error-handling) what happens to an error nobody handles.
 
 ### Destruction
 

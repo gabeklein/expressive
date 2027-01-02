@@ -73,7 +73,7 @@ type Assign<T> = Record<string, unknown> & {
 
 ### `Model.Args<T>`
 
-What [`Model.new()`](/mvc/api/state#modelnewargs) accepts, for a constructor which passes its arguments on:
+What [`Model.new()`](/mvc/api/statics#modelnewargs) accepts, for a constructor which passes its arguments on:
 
 ```ts
 type Args<T> = (
@@ -105,7 +105,7 @@ type Init<T> = (
 
 ### `Model.On<T>`
 
-The handler object of [`Model.on()`](/mvc/api/state#modelonhandler):
+The handler object of [`Model.on()`](/mvc/api/statics#modelonhandler):
 
 ```ts
 interface On<T> {
@@ -166,7 +166,7 @@ Awaiting a `Model.Release` gives the value of the latest run of an async effect.
 
 ### `Model.Apply<T>`
 
-The property part of a [`def` config](/mvc/api/instructions#def): `value`, `get`, `set` and `enumerable`. `def.Config<T>` adds `init` and `destroy`.
+The property part of a [`def` config](/mvc/api/instructions/def): `value`, `get`, `set` and `enumerable`. `def.Config<T>` adds `init` and `destroy`.
 
 ### `Model.Setter<T>`
 
@@ -180,7 +180,7 @@ For code which wraps an instruction or passes a collection around.
 - `set.Callback<T, S>` - second argument of `set(value, callback)`
 - `get.Callback<T>` - callback of `get(Type, callback)` and `get(Type, true, callback)`
 - `ref.Callback<T>` - callback of `ref(callback)`
-- `ref.Object<T>` - what a [`ref()`](/mvc/api/instructions#ref) field holds
+- `ref.Object<T>` - what a [`ref()`](/mvc/api/instructions/ref) field holds
 - `ref.Proxy<T>`, `ref.CustomProxy<T, R>` - what `ref(this)` and `ref(this, fn)` hold
 - `Model.Ref<T>` - the least a ref must be: callable to assign, with the value on `current`
 - `def.Factory<T, M>`, `def.Config<T>`, `def.Options<M>` - what `def` takes, and what its factory returns

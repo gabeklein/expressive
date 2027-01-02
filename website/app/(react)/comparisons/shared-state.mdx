@@ -1,0 +1,136 @@
+---
+title: Shared State
+description: One theme read by a class and by a component, with Expressive, React Context, Zustand and Jotai
+---
+
+In Expressive a class is its own context key. Another class asks for `Theme` with `get(Theme)`, and a function component with `Theme.get()`. The other libraries reach a component this way, but have no counterpart for `Panel` below, a class that finds the theme above it by itself.
+
+> Run on 2026-12-30 with React 19.3, Zustand 5.1, Jotai 3.1 and TypeScript.
+
+<Compare labels={['Expressive', 'React Context', 'Zustand', 'Jotai']}>
+
+```tsx
+import { Model, get } from '@expressive/mvc';
+
+class Theme extends Model {
+  mode = 'light';
+
+  toggle() {
+    this.mode = this.mode === 'light' ? 'dark' : 'light';
+  }
+}
+
+class Panel extends Model {
+  theme = get(Theme);
+
+  get dark() {
+    return this.theme.mode === 'dark';
+  }
+}
+
+function ModeBadge() {
+  const { mode, toggle } = Theme.get();
+
+  return <button onClick={toggle}>{mode}</button>;
+}
+
+// provided with <Component for={Theme}>
+```
+
+```tsx
+import { createContext, useContext, useState, type ReactNode } from 'react';
+
+const ThemeContext = createContext<{
+  mode: string;
+  toggle: () => void;
+} | null>(null);
+
+function ThemeProvider({ children }: { children: ReactNode }) {
+  const [mode, setMode] = useState('light');
+
+  const toggle = () =>
+    setMode(m => (m === 'light' ? 'dark' : 'light'));
+
+  return (
+    <ThemeContext.Provider value={{ mode, toggle }}>
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+
+function ModeBadge() {
+  const theme = useContext(ThemeContext);
+
+  if (!theme)
+    throw new Error('ThemeProvider missing');
+
+  return <button onClick={theme.toggle}>{theme.mode}</button>;
+}
+```
+
+```tsx
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createStore, useStore, type StoreApi } from 'zustand';
+
+type ThemeState = { mode: string; toggle(): void };
+
+const ThemeContext = createContext<StoreApi<ThemeState> | null>(null);
+
+const makeTheme = () => createStore<ThemeState>(set => ({
+  mode: 'light',
+  toggle: () => set(s =>
+    ({ mode: s.mode === 'light' ? 'dark' : 'light' })),
+}));
+
+function ThemeProvider({ children }: { children: ReactNode }) {
+  const [store] = useState(makeTheme);
+
+  return (
+    <ThemeContext.Provider value={store}>
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+
+function ModeBadge() {
+  const store = useContext(ThemeContext);
+
+  if (!store)
+    throw new Error('ThemeProvider missing');
+
+  const { mode, toggle } = useStore(store);
+
+  return <button onClick={toggle}>{mode}</button>;
+}
+```
+
+```tsx
+import { atom, createStore, Provider, useAtom } from 'jotai';
+import { useState, type ReactNode } from 'react';
+
+const modeAtom = atom('light');
+
+function ThemeProvider({ children }: { children: ReactNode }) {
+  const [store] = useState(() => createStore());
+
+  return (
+    <Provider store={store}>
+      {children}
+    </Provider>
+  );
+}
+
+function ModeBadge() {
+  const [mode, setMode] = useAtom(modeAtom);
+
+  const toggle = () =>
+    setMode(m => (m === 'light' ? 'dark' : 'light'));
+
+  return <button onClick={toggle}>{mode}</button>;
+}
+
+// note: the Provider scopes every atom in the
+// subtree to this store, not just the theme
+```
+
+</Compare>

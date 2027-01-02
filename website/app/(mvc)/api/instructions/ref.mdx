@@ -1,0 +1,57 @@
+---
+title: ref
+description: Hold a DOM element or another mutable value - every form of the ref instruction
+---
+
+A holder for a DOM element or another mutable value. Assigning it is an event, so an effect which read the field re-runs.
+
+```ts
+element = ref<HTMLDivElement>();
+```
+
+The field is read-only, and holds a `ref.Object<T>`: a function which stores what it is called with, so it can be passed as an element's `ref`.
+
+```ts
+interface ref.Object<T> {
+  (value: T | null): void;
+  current: T; // null until assigned, whatever the type says
+  is: Model; // the instance the field belongs to
+  key: string;
+  get(): T | null;
+  // on each assignment
+  get(callback: (value: T) => void): () => void;
+}
+```
+
+It never suspends. Use `element.get()` where the `null` matters to the type.
+
+## `ref<T>(callback)` - ref with callback
+
+```ts
+node = ref<HTMLElement>((el) => {
+  console.log('attached:', el);
+  return (next) => console.log('replaced with:', next);
+});
+```
+
+Runs when a value is set, but not for `null` - pass `false` as the second argument to include it. The function it returns runs when the value changes, `null` included, with the new value, and with `null` when the instance is destroyed.
+
+## `ref(this)` - ref proxy
+
+```ts
+class Form extends Model {
+  name = '';
+  email = '';
+  refs = ref(this);
+  inputs = ref(this, (key) => createInput(key));
+}
+
+form.refs.name.current; // form.name
+form.refs.name.current = 'new'; // updates form.name
+```
+
+One ref per enumerable field: computeds are included, and read-only; fields holding an instruction are not, apart from `set(self => ...)`. Takes a Model instance, normally `this`.
+
+With a function, each key holds what it returns. It runs once per key, on first use, with the instance as `this` and second argument.
+
+Both are left out of snapshots. For use with inputs, see [Binding inputs](/mvc/guides/forms-and-refs#binding-inputs).

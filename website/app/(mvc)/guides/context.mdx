@@ -119,7 +119,7 @@ A nearer provider overrides lookups beneath it:
 
 - It throws `Could not find Theme in context.` if nothing above provides one. `Theme.get(false)` returns `undefined` instead.
 - It belongs in render. In an event handler it looks in the [root context](#app-wide-state-and-the-root-context) and usually throws; take `is` from the render instead: `const { is: theme } = Theme.get()`.
-- A class may take its own arguments, `User.get(id)`, by [overriding `get`](/mvc/api/state#overriding-get).
+- A class may take its own arguments, `User.get(id)`, by [overriding `get`](/mvc/api/statics#overriding-get).
 
 ### Values that may be unset
 
@@ -170,7 +170,7 @@ class Panel extends Model {
 
 It looks at its owner first, then the owner's other children, then the context around it. The field follows context: if a nearer provider appears later, it takes that one. If the provider leaves, an optional field becomes `undefined`, and reading a required one suspends until another arrives.
 
-A callback in place of `false` runs with each instance found, and may return a cleanup. [Every form, and the order of lookup](/mvc/api/instructions#get).
+A callback in place of `false` runs with each instance found, and may return a cleanup. [Every form, and the order of lookup](/mvc/api/instructions/get).
 
 ### Collecting from below
 
@@ -243,4 +243,4 @@ The first claim wins:
 
 In a field, `session = new Session()` is owned. `session = Session.new(context)` is only held: nothing destroys it with its owner.
 
-Popping a context removes an instance given to it, but does not destroy it; call `set(null)` on it. The `Context` class itself is in [API: Utilities](/mvc/api/utilities#context).
+Popping a context removes an instance given to it, but does not destroy it; call `set(null)` on it. The `Context` class itself is in [API: Context](/mvc/api/context).

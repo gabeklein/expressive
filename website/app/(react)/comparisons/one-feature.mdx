@@ -1,0 +1,286 @@
+---
+title: One Feature, Two Views
+description: The same player built with Expressive, hooks, Zustand, Jotai, Redux and MobX
+---
+
+Any library makes a counter short. The difference shows when a feature splits: one owner, several views, each re-rendering only for what it reads.
+
+A player owns a track and a play state. `Title` shows the track; `Toggle` plays and pauses. Pausing should not re-render `Title`, and does not in any tab but Hooks. The markup is the same in every tab.
+
+> Run on 2026-12-30 with React 19.3, Zustand 5.1, Jotai 3.1, Redux Toolkit 2.17, MobX 7.1 and TypeScript.
+
+<Compare labels={['Expressive', 'Hooks', 'Zustand', 'Jotai', 'Redux', 'MobX']}>
+
+```tsx
+import { Component } from '@expressive/mvc';
+
+class Player extends Component {
+  track = 'Intro';
+  playing = false;
+
+  toggle() {
+    this.playing = !this.playing;
+  }
+
+  render() {
+    return (
+      <>
+        <Title />
+        <Toggle />
+      </>
+    );
+  }
+}
+
+function Title() {
+  const { track } = Player.get();
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const { playing, toggle } = Player.get();
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+```
+
+```tsx
+import { createContext, useContext, useState } from 'react';
+
+const PlayerContext = createContext<{
+  track: string;
+  playing: boolean;
+  toggle: () => void;
+} | null>(null);
+
+function usePlayer() {
+  const player = useContext(PlayerContext);
+
+  if (!player)
+    throw new Error('Player missing');
+
+  return player;
+}
+
+function Player() {
+  const [playing, setPlaying] = useState(false);
+  const toggle = () => setPlaying(p => !p);
+
+  return (
+    <PlayerContext.Provider value={{ track: 'Intro', playing, toggle }}>
+      <Title />
+      <Toggle />
+    </PlayerContext.Provider>
+  );
+}
+
+function Title() {
+  const { track } = usePlayer();
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const { playing, toggle } = usePlayer();
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+
+// every consumer re-renders on any change
+```
+
+```tsx
+import { createContext, useContext, useState } from 'react';
+import { createStore, useStore, type StoreApi } from 'zustand';
+
+type PlayerState = { track: string; playing: boolean; toggle(): void };
+
+const makePlayer = () => createStore<PlayerState>(set => ({
+  track: 'Intro',
+  playing: false,
+  toggle: () => set(s => ({ playing: !s.playing })),
+}));
+
+const PlayerContext = createContext<StoreApi<PlayerState> | null>(null);
+
+function usePlayer<T>(select: (s: PlayerState) => T) {
+  const store = useContext(PlayerContext);
+
+  if (!store)
+    throw new Error('Player missing');
+
+  return useStore(store, select);
+}
+
+function Player() {
+  const [store] = useState(makePlayer);
+
+  return (
+    <PlayerContext.Provider value={store}>
+      <Title />
+      <Toggle />
+    </PlayerContext.Provider>
+  );
+}
+
+function Title() {
+  const track = usePlayer(s => s.track);
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const playing = usePlayer(s => s.playing);
+  const toggle = usePlayer(s => s.toggle);
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+```
+
+```tsx
+import { atom, createStore, Provider, useAtom, useAtomValue } from 'jotai';
+import { useState } from 'react';
+
+const trackAtom = atom('Intro');
+const playingAtom = atom(false);
+
+function Player() {
+  const [store] = useState(() => createStore());
+
+  return (
+    <Provider store={store}>
+      <Title />
+      <Toggle />
+    </Provider>
+  );
+}
+
+function Title() {
+  const track = useAtomValue(trackAtom);
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const [playing, setPlaying] = useAtom(playingAtom);
+  const toggle = () => setPlaying(p => !p);
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+
+// the Provider scopes every atom in the subtree
+// to this store, not just the player's
+```
+
+```tsx
+import { configureStore, createSlice } from '@reduxjs/toolkit';
+import { Provider, useDispatch, useSelector } from 'react-redux';
+import { useState } from 'react';
+
+const player = createSlice({
+  name: 'player',
+  initialState: { track: 'Intro', playing: false },
+  reducers: {
+    toggle: (s) => { s.playing = !s.playing; },
+  },
+});
+
+type State = ReturnType<typeof player.reducer>;
+
+function Player() {
+  const [store] = useState(() =>
+    configureStore({ reducer: player.reducer }));
+
+  return (
+    <Provider store={store}>
+      <Title />
+      <Toggle />
+    </Provider>
+  );
+}
+
+function Title() {
+  const track = useSelector((s: State) => s.track);
+
+  return <h2>{track}</h2>;
+}
+
+function Toggle() {
+  const playing = useSelector((s: State) => s.playing);
+  const dispatch = useDispatch();
+  const toggle = () => dispatch(player.actions.toggle());
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+}
+```
+
+```tsx
+import { makeAutoObservable } from 'mobx';
+import { observer } from 'mobx-react-lite';
+import { createContext, useContext, useState } from 'react';
+
+class PlayerState {
+  track = 'Intro';
+  playing = false;
+
+  constructor() {
+    makeAutoObservable(this, {}, { autoBind: true });
+  }
+
+  toggle() {
+    this.playing = !this.playing;
+  }
+}
+
+const PlayerContext = createContext<PlayerState | null>(null);
+
+function usePlayer() {
+  const player = useContext(PlayerContext);
+
+  if (!player)
+    throw new Error('Player missing');
+
+  return player;
+}
+
+function Player() {
+  const [state] = useState(() => new PlayerState());
+
+  return (
+    <PlayerContext.Provider value={state}>
+      <Title />
+      <Toggle />
+    </PlayerContext.Provider>
+  );
+}
+
+const Title = observer(() => {
+  const { track } = usePlayer();
+
+  return <h2>{track}</h2>;
+});
+
+const Toggle = observer(() => {
+  const { playing, toggle } = usePlayer();
+
+  return <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>;
+});
+```
+
+</Compare>
+
+Each tab needs three things: a store for each player, a way to carry it to the views, and a way for a view to say what it reads.
+
+| | The store | Carried by | What a view reads |
+| --- | --- | --- | --- |
+| Hooks | `useState` | a context you write | everything in the context |
+| Zustand | `createStore` | a context you write | a selector |
+| Jotai | atoms, in a store | its `Provider` | one atom at a time |
+| Redux Toolkit | a slice, in a store | its `Provider` | a selector |
+| MobX | an observable class | a context you write | what it uses, inside `observer()` |
+| Expressive | the `Component` | the `Component` | what it destructures |
+
+A store that exists once per app needs less: Zustand and Jotai then need no context at all, and those tabs would be close to the length of the first.
+
+`Player`'s fields are also its props: `<Player track="Verse" />`.

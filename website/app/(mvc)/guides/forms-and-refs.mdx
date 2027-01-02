@@ -84,7 +84,7 @@ A `set` callback **refuses** a value, so the field never holds it: `throw false`
 
 > **Don't validate user input by rejecting it.** `if (!value.includes('@')) throw false` makes the field impossible to type into - the first keystroke is rejected, so it can never reach a value containing `@`. Reject only what should never be stored at all.
 
-The callback also gets the previous value, and may return a cleanup or `throw true` to skip the update - see [`set`](/mvc/api/instructions#setvalue-callback---default-with-a-write-guard).
+The callback also gets the previous value, and may return a cleanup or `throw true` to skip the update - see [`set`](/mvc/api/instructions/set#setvalue-callback---default-with-a-write-guard).
 
 When you send the form, name what you send. `this.get()` returns every field, but the getters come with it, and on a `Component` so do `props` and `fallback`.
 
@@ -189,7 +189,7 @@ class VideoPlayer extends Component {
 
 > **Read it through `is` in `render()`.** Unlike `useRef`, a ref is a tracked field. A render that reads `this.video`, or destructures it, runs again when the element is set and when it is cleared. `this.is.video` reads it without subscribing.
 
-`ref` takes a callback, which runs when an element is set, and may return a function to run when it is replaced, including by `null` on unmount. What else a ref has is in [API: Instructions](/mvc/api/instructions#ref).
+`ref` takes a callback, which runs when an element is set, and may return a function to run when it is replaced, including by `null` on unmount. What else a ref has is in [API: ref](/mvc/api/instructions/ref).
 
 ### One handle per field
 

@@ -1,6 +1,6 @@
 ---
 title: Model
-description: The base Model class - every method, static, and lifecycle hook
+description: The base Model class - instance methods, properties and lifecycle hooks
 ---
 
 `Model` is the base class you extend to create reactive state. [Model Classes](/mvc/guides/state-classes) shows it in use.
@@ -9,143 +9,13 @@ description: The base Model class - every method, static, and lifecycle hook
 import { Model } from '@expressive/mvc';
 ```
 
-## Static methods
+What the class itself does is under [Model Statics](/mvc/api/statics):
 
-### `Model.new(...args)`
-
-Create and activate an instance.
-
-```ts
-const counter = Counter.new({ count: 10 }, (self) => {
-  // lifecycle callback
-  return () => {
-    /* cleanup on destroy */
-  };
-});
-```
-
-Takes any number of these, applied in order, before `new()`:
-
-- An object of initial values. Later ones win over earlier ones.
-- A function. It may return a cleanup for destruction, a plain object to assign, an array of more arguments, or a promise, which holds `ready` and effects until it resolves. If the promise rejects, the instance is destroyed and [`catch` handlers](#error-handling) hear it as `setup`.
-- An array of either.
-- A [`Context`](/mvc/api/utilities#context), which becomes the instance's home.
-
-`new Counter()` constructs without activating: fields are not managed, and one still inactive after the current tick is reported as `unused`. Use it where [something else activates it](/mvc/guides/state-classes#instantiation).
-
-### `Model.is(maybe)`
-
-Type guard. Returns true if `maybe` is this class or a subclass of it. It compares classes - for an instance, use `instanceof`.
-
-### `Model.on(handler)`
-
-Register lifecycle handlers, keyed by stage, for every instance of this class and its subclasses. Returns a function to remove them. A bare function registers as `setup`.
-
-```ts
-const stop = Counter.on({
-  setup() {
-    return () => {
-      /* per-instance cleanup */
-    };
-  },
-  catch(error, kind, key) {
-    return error;
-  }
-});
-```
-
-- `type(T)` - once per class, when it first bootstraps and before its members are bound, so it can reshape the prototype.
-- `setup(self)` - per instance, before fields are managed and arguments apply, so it reads the class's defaults. May return a cleanup, more constructor arguments, or values to assign.
-- `ready(self)` - per instance, after `new()`, required factories and children settle; not if `new()` rejects or a destroy comes first. May return a cleanup.
-- `method(key, fn, self)` - each time a method is bound to an instance: on first read, by `set({ ... })`, after a hot patch. Meant for tooling. Not `_` methods, nor a replacement assigned with `=` after the first read.
-- `catch(error, kind, key?)` - see [Error handling](#error-handling). May return the error, to pass it on.
-
-`this` is the instance, except in `type`. Handlers run ancestor-first, except `catch`. A function runs once per stage, however often or on however many classes it is registered.
-
-Activation runs in this order:
-
-1. The instance takes its place - its owner, and its home context.
-2. `setup` handlers.
-3. Fields become managed, and instructions resolve.
-4. Constructor arguments apply, in order.
-5. Child instances in fields activate, through to their own `new()`.
-6. `new()`.
-7. Required factories - `set(factory, true)`, `set(factory, callback)` - and `init` of a custom `def`.
-8. `ready` handlers, then effects, once children and any returned promise settle. Children settle first.
-
-So a function argument sees children in place but not started, `new()` sees them started, and a required factory has not run when `new()` reads its field - that read suspends.
-
-### Error handling
-
-When an instance fails where no caller could have caught it, the error goes to the `catch` stage of `Model.on()` along its class chain. Handlers receive the raw thrown value, a `kind`, and the `key` where one applies, with `this` as the instance.
-
-- `dead` - a write to a destroyed instance - stored without dispatch
-- `unused` - an instance constructed with `new` but never activated in that tick
-- `getter` - a computed which has had a value threw while refreshing - its value becomes `undefined`; `key` is the field
-- `setup` - an async constructor callback, `setup` handler or `new()` rejected - the instance is then destroyed. Also a required async factory which rejected: `key` is its field, the instance survives and becomes ready, and reading the field throws the error
-- `effect` - an effect, or a function returned by a `set()` listener, threw during a flush
-
-They behave like nested `catch` blocks: most-derived class first, last registered first, and a handler registered on several classes runs once, at the outermost. Return the error (or another value) to pass it on; return nothing to handle it; throw to let it escape immediately.
-
-Passed off the end, `dead` outputs nothing, `unused` logs a warning, and anything else escapes uncaught - failing a test run, or crashing a Node process.
-
-```ts
-Model.on({
-  catch(error, kind, key) {
-    if (kind == 'unused') return error;
-    report(error, { state: String(this), kind, key });
-  }
-});
-```
-
-Errors thrown while rendering go to [`Component.catch()`](/mvc/api/component#catcherror-instance) instead.
-
-<a id="modelget" />
-
-### `Model.get(...)`
-
-Fetches an instance of this class from context.
-
-```tsx
-// throws if not provided
-const { user } = UserProfile.get();
-
-// Theme | undefined
-const maybe = Theme.get(false);
-```
-
-Called while a component renders, it uses that component's context, subscribes it to the properties it reads, and re-renders it if the provided instance is replaced or arrives later. Anywhere else, an event handler or a timer included, it reads the root context, untracked; no host is needed for that.
-
-Under React it is a hook: call it unconditionally, at the top. See [Consuming from context](/mvc/guides/context#consuming-from-context).
-
-#### Overriding `get`
-
-A subclass may override static `get` with one signature of its own. It handles its own keys and passes the base forms to `super.get(arg)`. For its own key it calls `Context.get(this, compute)` exactly once, synchronously; `compute(context, from?)` returns the result, `from` being the calling instance for `session.get(User, 5)` and the `get` instruction.
-
-```ts
-import { Context, Model } from '@expressive/mvc';
-
-class User extends Model {
-  id = 0;
-
-  static get<T extends User>(
-    this: Model.Extends<T>,
-    id?: T['id'] | false
-  ): T {
-    if (id === false) return super.get(false) as T;
-    if (typeof id != 'number') return super.get() as T;
-
-    return Context.get(
-      this,
-      (context) => context.get(Directory).find(id) as T
-    );
-  }
-}
-```
-
-- `User.get(5)` in a component keeps context and tracking. `session.get(User, 5)` and the instruction `get(User, 5)` use the same override, from that instance's context. The instruction resolves once; a thrown Promise suspends the field until it settles, then retries.
-- `compute` should look up the same types whatever the key, since React follows the lookups a component made on its first render.
-- Type the parameter from the instance (`T['id'] | false`): a plain `key?: string` won't type-check against the base `get`. Give each base form its own `super.get` call, as a `false | undefined` argument matches no single overload.
+- <a id="modelnewargs" />[`Model.new(...args)`](/mvc/api/statics#modelnewargs) - create and activate an instance
+- [`Model.is(maybe)`](/mvc/api/statics#modelismaybe) - compare classes
+- <a id="modelonhandler" />[`Model.on(handler)`](/mvc/api/statics#modelonhandler) - handlers for every instance of a class
+- <a id="error-handling" />[Error handling](/mvc/api/statics#error-handling) - where an error goes when no caller could catch it
+- <a id="modelget" />[`Model.get(...)`](/mvc/api/statics#modelget) - an instance from context, and <a id="overriding-get" />[overriding it](/mvc/api/statics#overriding-get)
 
 ## Instance methods
 
@@ -189,7 +59,7 @@ const maybe = child.get(Parent, false);
 const user = session.get(User, 5);
 ```
 
-To watch instances of a type as they arrive, use the [`get(Type, callback)` instruction](/mvc/api/instructions#get), or `Context.get(state).get(Type, callback)` outside a class.
+To watch instances of a type as they arrive, use the [`get(Type, callback)` instruction](/mvc/api/instructions/get), or `Context.get(state).get(Type, callback)` outside a class.
 
 ### `get(Model)` - owner
 
@@ -261,7 +131,7 @@ state.set((key) => console.log('updated:', key));
 
 Runs synchronously on every assignment which changes the value, and on `set(key)`. It does not run on registration. Without a key it hears every key and custom event, but not destruction.
 
-The callback can return a function, called once when the batch settles - once also if several events return the same one - or `null` to unsubscribe. An error in that function goes to [`catch` handlers](#error-handling) as `effect`. `stop()` returns `true` if the listener was removed, `false` if it was already gone.
+The callback can return a function, called once when the batch settles - once also if several events return the same one - or `null` to unsubscribe. An error in that function goes to [`catch` handlers](/mvc/api/statics#error-handling) as `effect`. `stop()` returns `true` if the listener was removed, `false` if it was already gone.
 
 ### `set(key)` - dispatch an event
 

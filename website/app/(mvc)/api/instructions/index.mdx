@@ -1,0 +1,19 @@
+---
+title: Instructions
+description: Field initializers - what they are, and a page for each of set, get, ref, def, has and map
+---
+
+An instruction is a value given to a class field which decides how that field behaves: where its value comes from, what a write does, who owns it.
+
+```ts
+import { set, get, ref, def, has, map } from '@expressive/mvc';
+```
+
+Each returns a placeholder which becomes the real property when the instance activates, so it works only in a field of a Model and throws anywhere else. A constructor body still sees the placeholder; read the field from `new()` on. A `_` field cannot hold one: activation throws.
+
+- <a id="set" />[`set`](/mvc/api/instructions/set) - a value, factory or computed, with control over reads and writes
+- <a id="get" />[`get`](/mvc/api/instructions/get) - another instance, found by its class
+- <a id="ref" />[`ref`](/mvc/api/instructions/ref) - a holder for a DOM element or another mutable value
+- <a id="has" />[`has`](/mvc/api/instructions/has-and-map#has) - a list, or a pool of instances
+- <a id="map" />[`map`](/mvc/api/instructions/has-and-map#map) - a keyed collection
+- <a id="def" />[`def`](/mvc/api/instructions/def) - what the others are built on, for writing your own

@@ -82,7 +82,7 @@ class Stats extends Model {
 - One which reads itself gets its previous value, `undefined` the first time.
 - Subclasses can override a getter; `super.foo` composes with the parent's, and dependencies from both are picked up.
 
-The instruction form is [`full = set(self => ...)`](/mvc/api/instructions#setcompute---reactive-computed).
+The instruction form is [`full = set(self => ...)`](/mvc/api/instructions/set#setcompute---reactive-computed).
 
 A getter stays a plain accessor, with no tracking or caching, when:
 
@@ -93,7 +93,7 @@ A getter stays a plain accessor, with no tracking or caching, when:
 ### Errors in getters
 
 - **Before it has had a value**, every read throws the error, until a change to what it read lets it compute. The first compute also logs a warning naming the property. A failed load it waited on is thrown here too, so a component's `catch()` handles it.
-- **After that**, the error goes to the class's [`catch` handlers](/mvc/api/state#error-handling) with kind `getter` - unhandled, it escapes uncaught. The value becomes `undefined`; readers don't throw.
+- **After that**, the error goes to the class's [`catch` handlers](/mvc/api/statics#error-handling) with kind `getter` - unhandled, it escapes uncaught. The value becomes `undefined`; readers don't throw.
 
 ## Effects
 
@@ -119,7 +119,7 @@ An effect registered before the instance is ready - in `new()`, say - waits for 
   - `false` - stopped, by the returned function or with the scope it was registered in
   - `null` - instance destroyed
 - **`null`** - cancel the effect after one run.
-- **a promise** - holds the effect until it settles, so runs never overlap. Changes meanwhile cause one re-run after. A rejection goes to [`catch` handlers](/mvc/api/state#error-handling) with kind `effect`, or to whoever awaits `stop`.
+- **a promise** - holds the effect until it settles, so runs never overlap. Changes meanwhile cause one re-run after. A rejection goes to [`catch` handlers](/mvc/api/statics#error-handling) with kind `effect`, or to whoever awaits `stop`.
 - **`void`** - no cleanup.
 
 > An effect which writes to a property it also reads does not re-run for its own write, so it can normalize a value in place. Other readers do see the write. This covers writes made before the effect's first `await`; one made after it does re-run the effect, and can loop.
@@ -178,7 +178,7 @@ Everything above rests on one stream of events:
 | `false`                      | Update flush completed               |
 | `null`                       | Destroyed - terminal                 |
 
-`state.set(callback)` hears the keys; `state.set(null, callback)` hears destruction. [`listener`](/mvc/api/utilities#listenertarget-callback-select) receives all of them raw.
+`state.set(callback)` hears the keys; `state.set(null, callback)` hears destruction. [`listener`](/mvc/api/observable#listenertarget-callback-select) receives all of them raw.
 
 Dispatching a key that isn't a property is a custom event:
 

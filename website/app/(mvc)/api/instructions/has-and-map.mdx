@@ -1,0 +1,37 @@
+---
+title: has and map
+description: Reactive lists, pools and maps - every method, and what each read tracks
+---
+
+```ts
+import { has, map } from '@expressive/mvc';
+```
+
+## `has`
+
+A reactive collection, read-only as a field. [Arrays & Collections](/mvc/guides/collections#has) shows each kind in use, and who owns a member.
+
+- `has<T>()` / `has(values)` gives a `has.List<T>`, an ordered list. Insert with `push`, `put` or `set(index)`.
+- `has(Type)` gives a `has.Create<T>`, a pool. `add(...args)` constructs, `add(instance)` admits.
+- `has(Type, 'id')` gives a `has.From<T, K>`. `add(id)` constructs `new Type({ id })`, `add(instance)` admits.
+- `has(factory)` gives a `has.Pool<T, A>`. `add(...args)` calls the factory; `undefined` or `null` adds nothing.
+
+`null` and `false` make an empty list. A pool of a class admits an instance only when it is the sole argument; with more, it constructs. A factory can admit one itself: `has((item?: Item) => item || new Item())`.
+
+- Lists are positional: `get(index)` (negative counts from the end), `get(start, end)`, `set(index, value)`, `put(index, ...values)`, `push`, `pop(index?, count?)`.
+- Pools address the member: `add`, `has(value)`, `delete(value)`. Adding one it already has does nothing.
+- Both have `size`, iteration, `get(predicate)` for the first match, `map(fn)`, `filter(fn)`, `any(fn)`, `all(fn)`, and `get()`, a shallow array.
+- `get(index)` subscribes to that index, `size` to the length, and iterating to the length and each index visited. Inserting or removing re-runs readers of the length and of every index which shifted.
+
+`has.List` and `has.Pool` are classes; `new has.List(values)` works outside a Model, with no owner.
+
+## `map`
+
+A `Map` whose readers follow single keys, read-only as a field. It extends the native `Map`. [In use](/mvc/guides/collections#map).
+
+- `map<K, V>()` / `map(entries)` gives a `map.Insert<K, V>`. Insert with `set(key, value)`.
+- `map(factory)` gives a `map.Create<A, V>`. `set(key, ...rest)` calls the factory with those arguments and stores the result at `key`, replacing what was there.
+
+- `get(key)` and `has(key)` track that key only. `size`, `keys()` and iteration track which keys there are; iteration, `values()`, `entries()` and `forEach()` also the values visited.
+- `keys(fn)`, `values(fn)` and `entries(fn)` return iterables of transformed results, which read the live map each time they are iterated. `throw false` in the callback skips an entry.
+- `get()` with no key returns a shallow `ReadonlyMap` snapshot.
