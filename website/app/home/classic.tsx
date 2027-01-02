@@ -6,11 +6,12 @@ export function Classic() {
   return (
     <Section id="classes" shaded>
       <div _head>
-        <h2>Yes, class components.</h2>
+        <h2>Classes are due for a comeback.</h2>
         <p _lead>
-          React had the right idea: one place for what a component knows and
-          does. What wore it out was everything around it. Here is that class
-          again, without those parts.
+          Everyone knows their bad rap: <code>setState</code>, binding,
+          lifecycle methods. The class was never the trouble. One place for what
+          a component knows and does is still a good idea, and here it is
+          without the rest.
         </p>
       </div>
       <Points>
