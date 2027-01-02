@@ -1,0 +1,6 @@
+$ greet Ann -n 2
+Hello, Ann!
+Hello, Ann!
+$ greet Ann -n x
+--times: "x" is not a number.
+Usage: greet [options] <name>

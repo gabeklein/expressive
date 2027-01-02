@@ -113,6 +113,44 @@ With the node target, `@expressive/dev` is needed at run time and brings Vite al
 
 The fetch target takes files from a binding named `ASSETS`. Without one, they are 404s.
 
+### Publish it
+
+A fetch build is one module, so it can go to a registry like any other. Point `exports` at it:
+
+```json
+// package.json
+{
+  "name": "notes-service",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": "./dist/server/index.js",
+  "files": ["dist"]
+}
+```
+
+```bash
+npx expressive dev build
+npm publish
+```
+
+Move the packages it was built from to `devDependencies`, as they are already inside. Whoever installs it calls `fetch` with a `Request`, and no port is opened:
+
+```ts
+import notes from "notes-service";
+
+const reply = await notes.fetch(new Request("http://notes/api/notes"));
+```
+
+On Bun, this serves it:
+
+```ts
+import notes from "notes-service";
+
+export default { port: 3000, fetch: notes.fetch };
+```
+
+Paths still begin with `/api`. The module keeps its state in the process that imports it, needs Node, Bun or a host with `node:async_hooks`, and comes without type declarations.
+
 ### What the host passes
 
 A fetch host hands over databases and secrets as `env` with each request. Routes read it from `Current.get().env`, and `handle` gets it as an argument. Declare what you expect:

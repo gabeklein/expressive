@@ -7,6 +7,15 @@ declare module '*?snippet' {
   export default snippet;
 }
 
+declare module '*?play' {
+  const session: {
+    file?: { name: string; html: string };
+    html: string;
+    length: number;
+  };
+  export default session;
+}
+
 declare module '*?intro' {
   const Intro: () => any;
   export default Intro;

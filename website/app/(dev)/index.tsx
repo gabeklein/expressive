@@ -1,9 +1,12 @@
+import { Play } from '../home/play';
 import { Snippet } from '../home/snippet';
-import edit from '../home/snippets/dev/edit.sh?snippet';
+import consume from '../home/snippets/dev/consume.ts?snippet';
+import edit from '../home/snippets/dev/edit.play?play';
 import files from '../home/snippets/dev/files.sh?snippet';
 import gate from '../home/snippets/dev/gate.ts?snippet';
-import show from '../home/snippets/dev/show.ts?snippet';
-import watch from '../home/snippets/dev/watch.ts?snippet';
+import page from '../home/snippets/dev/page.tsx?snippet';
+import publish from '../home/snippets/dev/publish.play?play';
+import serve from '../home/snippets/dev/serve.play?play';
 import { Feature, Landing, Ways } from '../landing';
 import { Vertical } from '../vertical';
 
@@ -23,28 +26,20 @@ export default class Dev extends Vertical {
       <Landing
         name="Dev"
         of="@expressive/dev"
-        kicker="A server on its own"
+        kicker="A server builder"
         title={
           <>
-            Edit the server.
+            Write functions.
             <br />
-            Keep what it knows.
+            Ship a service.
           </>
         }
-        about="An API from a folder of files, with hot reload for the backend. Save, and the next request runs the new code on the state that was already there."
+        about="A folder of files becomes a REST API. Run it as a server, or build it into a module to publish. As you write it, a save changes the running server and keeps its state."
         glow="oklch(0.7 0.15 55)"
         install="npm install @expressive/dev @expressive/mvc"
-        demo={<Snippet of={show} />}>
+        demo={<Play of={serve} />}>
         <Feature
           shaded
-          title="Save. It's still there."
-          about="Models keep their state and take the new methods. Open streams stay, and a timer started in a Model's new() is not doubled. A mistake in one file stops only the routes which use it."
-          to="/dev/hot-reload"
-          more="What a save keeps">
-          <Snippet of={edit} />
-        </Feature>
-        <Feature
-          flip
           title="A file is a route."
           about="Parentheses make a file a route, and brackets make a param. What a function returns is the reply. Any other file is plain code, and is never served."
           to="/dev/routes"
@@ -52,7 +47,26 @@ export default class Dev extends Vertical {
           <Snippet of={files} />
         </Feature>
         <Feature
+          flip
+          title="Publish it as a package."
+          about="One setting builds the service into a single module with its dependencies inside. Install it in another project and call it, with no port to open, or give it to a host that runs fetch handlers."
+          to="/dev/deploying#publish-it"
+          more="How to publish one">
+          <Play of={publish} />
+          <div style={{ marginTop: '12px' }}>
+            <Snippet of={consume} />
+          </div>
+        </Feature>
+        <Feature
           shaded
+          title="Save. It's still counting."
+          about="Hot reload works on the server too. The next request runs the new code, and the count carries on where it was. There is nothing to set up."
+          to="/dev/hot-reload"
+          more="What a save keeps">
+          <Play of={edit} />
+        </Feature>
+        <Feature
+          flip
           title="One gate per folder."
           about="It runs before everything below it, including paths that don't exist. Throw to refuse."
           to="/dev/gates"
@@ -60,15 +74,14 @@ export default class Dev extends Vertical {
           <Snippet of={gate} />
         </Feature>
         <Feature
-          flip
-          title="Clients follow along."
-          about="A stream can watch a Model, and sends each change as it happens. The routes which make the changes don't have to announce them."
-          to="/dev/state#push-changes"
-          more="About shared state">
-          <Snippet of={watch} />
+          shaded
+          title="Want an app on top?"
+          about="Expressive Web is built on this package and takes the same api folder. Its pages import functions from there and call them, types included, with no endpoint to write."
+          to="/web"
+          more="See Expressive Web">
+          <Snippet of={page} />
         </Feature>
         <Ways
-          shaded
           title="Where to go."
           of={[
             {
@@ -89,7 +102,7 @@ export default class Dev extends Vertical {
             {
               to: '/dev/deploying',
               label: 'Deploying',
-              about: 'Node, Bun, or a host that calls fetch'
+              about: 'A server, a package, or a host that calls fetch'
             },
             {
               to: '/orm',

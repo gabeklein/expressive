@@ -1,0 +1,22 @@
+api/(hits).ts
+import { Model } from "@expressive/mvc";
+
+class Hits extends Model {
+  count = 0;
+
+  next() {
+    return `/*<was>*/Visit/*</>*//*<now>*/You are visitor/*</>*/ ${++this.count}`;
+  }
+}
+
+const hits = Hits.new();
+
+export const GET = () => hits.next();
+---
+$ curl localhost:3000/api/hits
+Visit 1
+$ curl localhost:3000/api/hits
+Visit 2
+@edit
+$ curl localhost:3000/api/hits
+You are visitor 3
