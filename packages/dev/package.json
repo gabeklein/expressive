@@ -1,6 +1,6 @@
 {
   "name": "@expressive/dev",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "The base of an Expressive app over Vite: expressive dev and dev build, server calls and server Models, and file routes for a package like @expressive/web to show.",
   "license": "MIT",
   "author": {
@@ -71,7 +71,7 @@
     "@expressive/jsx": "^0.3.2",
     "@expressive/inspect": "^0.7.0",
     "@expressive/rpc": "^0.8.2",
-    "@expressive/url": "^0.15.2",
+    "@expressive/url": "^0.15.3",
     "es-module-lexer": "^1.6.0",
     "vite": "^8.3.0"
   },
