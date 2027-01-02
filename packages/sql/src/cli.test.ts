@@ -82,6 +82,20 @@ describe("entry", () => {
     expect(lines.join("\n")).toContain("create table note");
   });
 
+  it("will leave a CommonJS file as one", async () => {
+    files({
+      "package.json": `{ "type": "commonjs" }`,
+      "db.ts": `const { open } = require("./open.ts"); exports.ready = open();`,
+      "open.ts": "exports.open = () => (globalThis as any).open();"
+    });
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+
+    expect(await sql(["check", loads("db.ts")], out)).toBe(1);
+    expect(open).toHaveBeenCalled();
+    expect(lines.join("\n")).toContain("created no connection");
+  });
+
   it("will name an import that is missing", async () => {
     files({ "db.ts": `import "./gone";` });
 

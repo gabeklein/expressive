@@ -504,12 +504,12 @@ describe("vite host", { timeout: 30_000 }, () => {
 
   it("will find what a page loads before it opens, without a tsconfig", async () => {
     const root = project({
-      "app.tsx": "export default () => null",
-      "package.json": JSON.stringify({ dependencies: { "@acme/data": "1", "@acme/plain": "1", "@acme/gone": "1" } }),
+      "web/app.tsx": "export default () => null",
+      "web/package.json": JSON.stringify({ dependencies: { "@acme/data": "1", "@acme/gone": "1" }, devDependencies: { "@acme/plain": "1" } }),
       "node_modules/@acme/data/package.json": JSON.stringify({ exports: { ".": "./index.js", "./rpc-runtime": "./rpc.js", "./sub/rpc-runtime": "./sub.js" } }),
       "node_modules/@acme/plain/package.json": "{}",
     });
-    const config = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [expressive()] }, "serve");
+    const config = await resolveConfig({ root: join(root, "web"), configFile: false, logLevel: "silent", plugins: [expressive()] }, "serve");
 
     expect(config.optimizeDeps.include?.filter(id => id.startsWith("@acme/"))).toEqual(["@acme/data/rpc-runtime", "@acme/data/sub/rpc-runtime"]);
     expect(config.optimizeDeps.rolldownOptions?.transform?.jsx).toEqual({ runtime: "automatic", importSource: "@expressive/web" });

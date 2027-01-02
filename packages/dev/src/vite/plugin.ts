@@ -83,14 +83,15 @@ const depsOf = (platform: string) => [
 
 /** The runtimes `scanCalls` has a page import, which Vite's own scan of the source can't see. */
 function remoteRuntimes(root: string) {
-  const read = (...path: string[]) => {
-    const file = join(root, ...path, "package.json");
+  const read = (dir: string, ...path: string[]): any => {
+    const file = join(dir, ...path, "package.json");
 
-    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : dir === dirname(dir) || !path.length ? {} : read(dirname(dir), ...path);
   };
+  const { dependencies, devDependencies } = read(root);
 
-  return Object.keys(read().dependencies ?? {}).flatMap(name =>
-    Object.keys(read("node_modules", name).exports ?? {})
+  return Object.keys({ ...devDependencies, ...dependencies }).flatMap(name =>
+    Object.keys(read(root, "node_modules", name).exports ?? {})
       .filter(path => path.endsWith("/rpc-runtime"))
       .map(path => name + path.slice(1)),
   );

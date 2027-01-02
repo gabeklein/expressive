@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import * as modules from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -9,8 +9,8 @@ import type { Connection } from './connection/Connection';
 
 const COLLECT = Symbol.for("@expressive/orm.collect");
 
-const TYPED = /^file:(?!.*\/node_modules\/).*\.tsx?$/;
-const TRIED = [".ts", ".tsx", ".js", ".mjs", "/index.ts", "/index.tsx", "/index.js"];
+const MODULE = /^\s*(import|export)\b(?!\s*\()/m;
+const TRIED = [".ts", ".mts", ".js", ".mjs", "/index.ts", "/index.js"];
 
 function complete(path: string, from: string){
   return path.startsWith(".") && !from.includes("/node_modules/")
@@ -37,7 +37,9 @@ function asBundled(){
 
       const found = resolve();
 
-      return TYPED.test(found.url) ? { ...found, format: "module-typescript" } : found;
+      return found.format == "commonjs-typescript" && MODULE.test(readFileSync(fileURLToPath(found.url), "utf8"))
+        ? { ...found, format: "module-typescript" }
+        : found;
     }
   });
 }
@@ -54,7 +56,7 @@ async function collect(entry: string){
     await import(pathToFileURL(entry).href);
   }
   catch (error) {
-    throw new Error(`Could not import ${entry}: ${(error as Error).message}`);
+    throw new Error(`Could not import ${entry}: ${(error as Error).message}`, { cause: error });
   }
   finally {
     hooks?.deregister();
