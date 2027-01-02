@@ -107,11 +107,15 @@ What can be set, such as the port, goes in one typed file, `index.ts`. A `tsconf
 
 [One page](packages/web/skills/expressive-web/app.md) has a complete app to start from, for a person or an agent. [Another](https://expressive.dev/llm/stack.md) says where each layer stops.
 
-## With a coding agent
+## Reviewing what an agent wrote
 
-- **Less to read in review.** In the runs below, the new apps were about a fifth smaller in tokens, and about the same in lines. Who may see or change a row is in one place.
-- **It can see what it did,** by [using the running app](#let-an-agent-use-the-running-app). No run below used that.
-- **It doesn't know Expressive yet.** Models learned React in training. So every package carries its own guide, matching the installed version:
+Someone still has to read the change. Expressive keeps what they read small and in one place.
+
+- **Fewer files to open.** An agent made the same three changes to [a Jira clone](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/RESULTS.md) on its original React stack and on a port to Expressive. Two of them touched about half the files: 7 against 15, and 4 or 5 against 9. The third was about even. That is two runs of each setup, with every diff there to read.
+- **One place for a rule.** Who may see or change a row is on its class, next to its columns. A page can't widen it.
+- **Checked while it runs.** The agent, or the reviewer, can [use the open page](#let-an-agent-use-the-running-app) by class and field name.
+
+Every package carries its own guide for the agent, matching the installed version:
 
 ```text
 node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md
@@ -119,11 +123,7 @@ node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md
 
 Agents don't look there unprompted. `npx skills add gabeklein/expressive` tells them to, as does [one line in `AGENTS.md`](https://expressive.dev/mvc/getting-started/#agent-skills).
 
-It costs more today, as [measured](https://github.com/gabeklein/expressive-benchmarks):
-
-- **New apps cost 1.5 to 2.8 times as much** as the same model spent on a stack of its own choice, mostly plain Node. It built three small apps, twice each, from [one page](packages/web/skills/expressive-web/app.md), and every run passed its hidden checks. Reading each package's guide instead, 2.8 to 3.9 times. [Runs and code](https://github.com/gabeklein/expressive-benchmarks/blob/main/oneshots/RESULTS.md)
-- **Changes to a larger app cost 43% more** than on its original React stack. Five of six runs passed on each. Without the reading, the estimate is [about even](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost).
-- **Not tried yet:** a model that already knows Expressive. Expressive's author wrote these prompts and checks, and every run is public, so anyone can try, or write harder ones. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
+Models learned React in training and have to read about Expressive, so a task costs more today. The [benchmarks](https://github.com/gabeklein/expressive-benchmarks) have the figures and every run.
 
 ## In a React app
 
