@@ -1,6 +1,6 @@
 {
   "name": "@expressive/postgres",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "Postgres and PGLite connections for Expressive ORM, with live rows over LISTEN/NOTIFY.",
   "keywords": [
     "orm",
@@ -56,8 +56,8 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "dependencies": {
-    "@expressive/orm": "^0.33.0",
-    "@expressive/sql": "^0.23.1",
+    "@expressive/orm": "^0.34.0",
+    "@expressive/sql": "^0.23.2",
     "sql-formatter": "^10.7.2"
   },
   "devDependencies": {
@@ -69,7 +69,7 @@
   },
   "peerDependencies": {
     "@electric-sql/pglite": ">=0.2.16",
-    "@expressive/mvc": "^0.102.0",
+    "@expressive/mvc": "^0.102.1",
     "pg": "^8.0.0"
   },
   "peerDependenciesMeta": {

@@ -74,7 +74,7 @@
     "@expressive/jsx": "^0.3.1"
   },
   "peerDependencies": {
-    "@expressive/mvc": "^0.102.0",
+    "@expressive/mvc": "^0.102.1",
     "vite": ">=5"
   },
   "peerDependenciesMeta": {
