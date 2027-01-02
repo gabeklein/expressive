@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -4212,7 +4212,8 @@ describe("vite host", { timeout: 30_000 }, () => {
           "lib/rule.ts": open,
           ...files,
         }));
-        const server = await serve(root, expressive(), SOURCES, plugins);
+        const deaf: Plugin = { name: "deaf", config: () => ({ server: { watch: { ignored: () => true } } }) };
+        const server = await serve(root, expressive(), SOURCES, [deaf, ...plugins]);
 
         await server.listen(0);
         for (const page of ["index.tsx", "(staff)/index.tsx"]) await server.transformRequest(`/app/${page}`);
@@ -4311,6 +4312,46 @@ describe("vite host", { timeout: 30_000 }, () => {
         mkdirSync(join(root, "lib/rule"));
         save("lib/rule/index.ts", shut.replace("403", "401"));
         expect(await calls()).toEqual([401, 401]);
+      });
+
+      it.each([
+        ["over a folder", "lib/rule/index.ts", `import { status } from "../../lib/rule"; ${answer}`, {}],
+        ["over another extension", "lib/rule.tsx", `import { status } from "../../lib/rule"; ${answer}`, {}],
+        ["over what a file further down imports", "lib/rule/index.ts", `import { status } from "../../lib/gate"; ${answer}`, { "lib/gate.ts": `export * from "./rule";` }],
+        ["where the gate comes from it", "lib/rule/index.ts", `export { default } from "../../lib/rule";`, {}],
+        ["over a computed path's", "lib/rule/index.ts", `export default async () => { const { status } = await import(/* @vite-ignore */ ["..", "..", "lib", "rule"].join("/")); if (status > 200) return new Response(null, { status }); };`, {}],
+        ["without hot reload", "lib/rule/index.ts", `import { status } from "../../lib/rule"; ${answer}`, {}, [{ name: "cold", config: () => ({ server: { hmr: false } }) }]],
+      ] as [string, string, string, Record<string, string>, Plugin[]?][])("will run one added %s", async (_, file, gate, files, plugins) => {
+        const both = (rule: string) => `${rule} ${answer}`;
+        const { root, calls, save } = await gated(gate, { "lib/rule.ts": both(open), ...files }, plugins);
+
+        mkdirSync(join(root, dirname(file)), { recursive: true });
+        rmSync(join(root, "lib/rule.ts"));
+        save(file, both(open));
+        expect(await calls()).toEqual([204, 204]);
+
+        save("lib/rule.ts", both(shut));
+        expect(await calls()).toEqual([403, 403]);
+
+        rmSync(join(root, "lib/rule.ts"));
+        expect(await calls()).toEqual([204, 204]);
+      });
+
+      it("will run one added where no module is loaded from yet, once the watcher tells of it", async () => {
+        const plugin: Plugin = {
+          name: "overrides",
+          resolveId(id) {
+            const over = join(this.environment.config.root, "over/rule.ts");
+
+            return id === "#rule" ? (existsSync(over) ? over : join(this.environment.config.root, "lib/rule.ts")) : undefined;
+          },
+        };
+        const { root, server, calls, save } = await gated(`import { status } from "#rule"; ${answer}`, { "over/note.txt": "" }, [plugin]);
+
+        expect(await calls()).toEqual([204, 204]);
+        save("over/rule.ts", shut);
+        server.watcher.emit("add", join(root, "over/rule.ts"));
+        expect(await calls()).toEqual([403, 403]);
       });
 
       it("will run it once, and what else imports it once the watcher tells of it", async () => {
