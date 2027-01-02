@@ -15,7 +15,7 @@ export function Section({
   children?: Component.Node;
 }) {
   return (
-    <section _shaded={shaded} id={id}>
+    <section _shaded={shaded} data-plain={!shaded || undefined} id={id}>
       <div _inner>{children}</div>
     </section>
   );

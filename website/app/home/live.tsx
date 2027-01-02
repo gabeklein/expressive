@@ -14,8 +14,9 @@ style(Stage, ($) => ({
   justifyItems: 'center',
   gap: 20,
   height: '100%',
-  minHeight: 240,
+  minHeight: 200,
   padding: 24,
+  $md: { minHeight: 240 },
   background: `radial-gradient(closest-side, ${fade($.purple, 9)}, transparent)`
 }));
 

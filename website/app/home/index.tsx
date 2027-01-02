@@ -24,10 +24,11 @@ const CARD = `${ORIGIN}/brand/og.png`;
 const INSTALL = 'npm install @expressive/web @expressive/mvc';
 const START = '/web/getting-started';
 
+/** What a feature brings along - its packages, their hooks, and how it looks. */
 const TOOLS = [
-  'react-router @tanstack/react-query zustand react-hook-form zod @hookform/resolvers swr immer',
-  'next hono express drizzle-orm drizzle-kit prisma @trpc/server @trpc/client superjson dotenv',
-  'tailwindcss styled-components clsx class-variance-authority @radix-ui/react-dialog react-email next-mdx-remote xstate react-error-boundary'
+  'react-router @tanstack/react-query zustand zod @hookform/resolvers drizzle-orm @trpc/server superjson dotenv next-mdx-remote hono prisma class-variance-authority react-email xstate @radix-ui/react-dialog react-error-boundary clsx',
+  'useState useQuery useEffect useForm useMemo useMutation useCallback useStore useContext useOptimistic useRef useActionState useSearchParams useFieldArray useTransition useSWR useReducer useSyncExternalStore',
+  'flex items-center justify-between rounded-lg px-4 py-2 text-sm font-medium shadow-sm hover:bg-gray-50 dark:bg-zinc-900 focus-visible:ring-2 md:grid-cols-2 truncate disabled:opacity-50 data-[state=open]:animate-in sm:max-w-md transition-colors'
 ];
 
 const SCHEMA = {
@@ -100,8 +101,8 @@ export default function Home() {
           <Counter />
         </Hero>
         <Complicated wrap title="Full-stack has gotten complicated" of={TOOLS}>
-          Every feature brings a library, and every library its own idea of
-          state, loading and errors. Much of the work is getting them to agree.
+          Every feature brings another library, more hooks and a longer row of
+          class names. Much of the work is getting them to agree.
         </Complicated>
         <Product
           kicker="What Expressive is"
@@ -109,7 +110,7 @@ export default function Home() {
             <>
               One kind of class,
               <br />
-              from table to screen.
+              front to back.
             </>
           }>
           A page is a class. So is a database row, a route and a job.

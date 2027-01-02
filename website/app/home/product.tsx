@@ -249,13 +249,15 @@ function Gain({
 style(Gain, ($) => ({
   _gain: {
     display: 'flex',
-    flexWrap: 'wrap',
+    flexDirection: 'column',
+    alignItems: 'center',
     gap: [12, 20],
     paddingTop: 16,
-    $lg: { flexWrap: 'nowrap', alignItems: 'center' }
+    textAlign: 'center',
+    $lg: { flexDirection: 'row', textAlign: 'start' }
   },
-  _art: { flex: 'none', height: 56, paddingLeft: 8, color: $.soft },
-  _text: { flex: 1, minWidth: 'min(216px, 100%)', maxWidth: 216 },
+  _art: { flex: 'none', height: 56, color: $.soft, $lg: { paddingLeft: 8 } },
+  _text: { maxWidth: 216, $lg: { flex: 1 } },
   _h3: { marginBottom: 4, fontSize: '1rem', fontWeight: 600 },
   _p: {
     fontSize: '0.875rem',

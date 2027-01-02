@@ -46,7 +46,12 @@ export function Begin({
 }
 
 style(Begin, ($) => ({
-  _center: { maxWidth: 672, margin: [0, 'auto'], textAlign: 'center', _lead: { textWrap: 'balance' } },
+  _center: {
+    maxWidth: 672,
+    margin: [0, 'auto'],
+    textAlign: 'center',
+    _lead: { textWrap: 'balance' }
+  },
   _h2: { fontSize: '1.5rem', marginBottom: 16, $md: { fontSize: '2.25rem' } },
   _links: {
     row: 12,

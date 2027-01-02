@@ -51,7 +51,7 @@ const LAYERS: Record<string, Layer> = {
     to: '/dom/styling'
   },
   Email: {
-    title: 'An email is a component.',
+    title: 'An email is one kind of component.',
     about: 'The same JSX as the app, made safe for an inbox.',
     source: email,
     live: <Inbox />,
@@ -59,7 +59,8 @@ const LAYERS: Record<string, Layer> = {
   },
   Jobs: {
     title: 'A job is a class.',
-    about: 'Each method is a step, and a failure takes back the ones before it.',
+    about:
+      'Each method is a step, and a failure takes back the ones before it.',
     source: job,
     live: <Ordered />,
     to: '/examples/steps/checkout'
@@ -94,7 +95,7 @@ export class Stack extends Component {
 
 style(Stack, {
   _bar: { display: 'flex', justifyContent: 'center', marginBottom: 40 },
-  /** All in one place, so the page below holds still. */
+  /** All in one place where they are side by side, so the page below holds still. */
   _layers: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' },
   _layer: {
     display: 'grid',
@@ -104,7 +105,10 @@ style(Stack, {
     transition: { opacity: 200 },
     $md: { gridTemplateRows: 'auto 1fr auto', alignContent: 'stretch' }
   },
-  _off: { visibility: 'hidden', opacity: 0 }
+  _off: {
+    display: 'none',
+    $md: { display: 'grid', visibility: 'hidden', opacity: 0 }
+  }
 });
 
 function View({ about, live, source, title, to }: Layer) {
