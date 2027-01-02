@@ -88,7 +88,13 @@ npx expressive dev
 - **It costs more today:** 1.5 to 2.8 times for those apps, and 43% more for the changes to the larger one. Models know React from training, and have to read about Expressive in every task. [What is left without the reading](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md#reading-the-cost)
 - **Nobody has tried the other case:** a model that already knows Expressive. Its author wrote these prompts and checks, and every run is public, so anyone can try, or write harder ones. Where an agent fails is worth an [issue](https://github.com/gabeklein/expressive/issues).
 
-Each package ships its guide for agents at the installed version. `npx skills add gabeklein/expressive` points an agent to them.
+Every package therefore carries its own guide for agents, matching the installed version:
+
+```text
+node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md
+```
+
+Agents don't look there unprompted. `npx skills add gabeklein/expressive` tells them to, as does [one line in `AGENTS.md`](https://expressive.dev/mvc/getting-started/#agent-skills).
 
 ## In a React app
 

@@ -16,7 +16,8 @@ install that one instead. For `.mdx` pages, add
 Pages that need nothing at request time are written as HTML by the build. The rest render in the
 browser - there is no per-request server rendering.
 
-Agents: the condensed guide is `skills/expressive-web/SKILL.md` in this package.
+Agents: models know little of Expressive from training. Read `skills/expressive-web/app.md` in this package before
+writing an app; `SKILL.md` beside it covers the rest.
 
 ## Project layout
 
