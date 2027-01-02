@@ -1,0 +1,178 @@
+---
+title: A Whole App
+description: Menu, sections, tabs, breadcrumbs, sign-in and not-found pages from one tree of routes
+---
+
+Most apps need the same dozen things from a router. Here they are together, for a project tracker, and everything around the pages is drawn from the routes:
+
+- a menu of sections, with the current one marked
+- tabs inside a project, which link to that project
+- breadcrumbs and a page title
+- a section only for people who are signed in
+- a not-found page for the app, and another for projects
+
+## The routes
+
+```tsx
+// app.tsx
+import { Component, get } from "@expressive/mvc";
+import { BrowserRouter, Route } from "@expressive/url";
+
+export class App extends Component {
+  session = get(Session);
+
+  guard() {
+    return this.session.user ? "" : "/sign-in";
+  }
+
+  render() {
+    return (
+      <BrowserRouter>
+        <Route as={Frame}>
+          <Route as={Home} label="Home" />
+          <Route to="projects" as={Projects} label="Projects">
+            <Route as={ProjectList} />
+            <Route to=":id" as={Project}>
+              <Route as={Overview} label="Overview" />
+              <Route to="tasks" as={Tasks} label="Tasks" />
+              <Route to="files" as={Files} label="Files" />
+            </Route>
+            <Route none as={NoProject} />
+          </Route>
+          <Route to="settings" label="Settings" redirect={this.guard}>
+            <Route redirect="/settings/profile" />
+            <Route to="profile" as={Profile} label="Profile" />
+            <Route to="team" as={Team} label="Team" meta={{ badge: "New" }} />
+          </Route>
+          <Route to="sign-in" as={SignIn} meta={{ hidden: true }} />
+          <Route none as={NotFound} />
+        </Route>
+      </BrowserRouter>
+    );
+  }
+}
+```
+
+That is the site map, and the only one. Nothing below repeats a path or a label from it.
+
+## The menu
+
+```tsx
+// menu.tsx
+import type { Component } from "@expressive/mvc";
+import { Link, NavLinks } from "@expressive/url";
+
+interface Entry {
+  path: string;
+  active: boolean;
+  label?: string;
+  meta?: { badge?: string; hidden?: boolean };
+  children?: Component.Node;
+}
+
+export class Menu extends NavLinks {
+  Item({ path, active, label, meta, children }: Entry) {
+    if (meta?.hidden) return null;
+
+    return (
+      <li>
+        <Link to={path} className={active ? "here" : undefined}>
+          {label} {meta?.badge && <small>{meta.badge}</small>}
+        </Link>
+        {children}
+      </li>
+    );
+  }
+
+  Group({ label, children }: Entry) {
+    return (
+      <li>
+        <h3>{label}</h3>
+        {children}
+      </li>
+    );
+  }
+}
+```
+
+It lists Home, Projects, and Settings as a heading over its two pages. `:id` isn't in it, since there is no telling which project to link to. Inside a project there is, and that is the next part.
+
+## Tabs for a project
+
+```tsx
+// project.tsx
+function Project({ children }: { children?: Component.Node }) {
+  const { match } = Route.get();
+
+  return (
+    <article>
+      <h1>Project {match?.id}</h1>
+      <nav className="tabs">
+        <NavLinks />
+      </nav>
+      {children}
+    </article>
+  );
+}
+```
+
+The same class, one level down. `NavLinks` lists the routes of the route it is in, so here it makes Overview, Tasks and Files, and at `/projects/42` they link to `/projects/42/tasks` and so on. Go to another project, and the links do too.
+
+## Breadcrumbs and the title
+
+```tsx
+// frame.tsx
+function Frame({ children }: { children?: Component.Node }) {
+  return (
+    <>
+      <aside>
+        <Menu />
+      </aside>
+      <main>
+        <Trail />
+        {children}
+      </main>
+    </>
+  );
+}
+
+function Trail() {
+  const trail: Route[] = [];
+
+  for (let at = Route.get().active; at; at = at.parent)
+    if (at.label) trail.unshift(at);
+
+  return (
+    <>
+      <title>{trail.at(-1)?.label ?? "Tracker"}</title>
+      <ol>
+        {trail.map((route) => (
+          <li key={route.path}>
+            <Link to={route.resolve(".")}>{route.label}</Link>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+```
+
+`active` is the route that is showing, however deep, and `parent` leads back up. At `/projects/42/tasks` the trail is Projects, then Tasks.
+
+## Who may enter
+
+`guard` is on the section, so it covers every page in it, one added next year included. Without a user it goes to `/sign-in`, and it is asked again on the next visit. It can be `async`, and ask a server: [Guards](/url/loading#guards).
+
+The menu still lists Settings to everyone. To leave it out, leave out the route: `{session.user && <Route to="settings">…</Route>}`. An address below it is then not found.
+
+## What it adds up to
+
+Add a page, and it is one line:
+
+```tsx
+<Route to="activity" as={Activity} label="Activity" />
+```
+
+Inside `:id` that is a new tab on every project, with its breadcrumb and title. Beside Profile it is in the menu under Settings, behind the same guard. Delete the line, and it is gone from all of them.
+
+In an app on [`@expressive/web`](/web/pages) the routes come from the files in a folder, and `NavLinks` reads those in the same way.

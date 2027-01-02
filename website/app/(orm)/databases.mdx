@@ -105,12 +105,7 @@ await expect(Author.insert({ name: "Ann" })).rejects.toThrow("UNIQUE");
 await db.close();
 ```
 
-## Several servers
+## Where to next
 
-An object loaded once is reused, so another process's edit isn't seen unless Postgres live rows are on. Where several servers share a database, wrap each request:
-
-```ts
-const response = await db.session(() => handle(request));
-```
-
-Inside, every row is read afresh, once. The [full guide](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#sessions) covers serverless hosts, other SQLite engines and writing a driver.
+- [Servers and hosts](/orm/servers) - several servers on one database, serverless, a SQLite of your own, and data kept in the browser
+- [Schema changes](/orm/schema) - what each of these does when a class changes

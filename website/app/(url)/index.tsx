@@ -2,6 +2,7 @@ import { Routed } from '../home/routed';
 import { Snippet } from '../home/snippet';
 import app from '../home/snippets/url/app.tsx?snippet';
 import menu from '../home/snippets/url/menu.tsx?snippet';
+import tabs from '../home/snippets/url/tabs.tsx?snippet';
 import read from '../home/snippets/url/read.tsx?snippet';
 import { Feature, Landing, Running, Ways } from '../landing';
 import { Panel } from '../results';
@@ -9,7 +10,17 @@ import { Vertical } from '../vertical';
 
 export default class Url extends Vertical {
   site = 'Expressive URL';
-  pages = ['getting-started', 'menus', 'loading', 'testing', 'examples'];
+  pages = [
+    'getting-started',
+    'whole-app',
+    'routes',
+    'location',
+    'menus',
+    'loading',
+    'extending',
+    'testing',
+    'examples'
+  ];
 
   Index() {
     return (
@@ -46,14 +57,22 @@ export default class Url extends Vertical {
         </Feature>
         <Feature
           flip
-          title="The address is state."
-          about="A page reads its params and query as plain values, and setting one navigates."
-          to="/url/getting-started#read-the-route"
-          more="About reading the route">
-          <Snippet of={read} />
+          title="Tabs for whatever is open."
+          about="Put NavLinks inside a page and it lists what is below that page, linked to the project, user or order in the address. Breadcrumbs and titles come from the same routes."
+          to="/url/whole-app"
+          more="See a whole app">
+          <Snippet of={tabs} />
         </Feature>
         <Feature
           shaded
+          title="The address is state."
+          about="A page reads its params and query as plain values, and setting one navigates."
+          to="/url/location"
+          more="About the address">
+          <Snippet of={read} />
+        </Feature>
+        <Feature
+          flip
           title="No blank page between."
           about="The page you are on stays until the next one is ready, and a slow answer to an earlier click is dropped."
           to="/url/loading#while-a-page-loads"
@@ -61,12 +80,18 @@ export default class Url extends Vertical {
           <Running of="router/transitions" />
         </Feature>
         <Ways
+          shaded
           title="Where to go."
           of={[
             {
               to: '/url/getting-started',
               label: 'Getting started',
               about: 'Declare routes, and read where you are'
+            },
+            {
+              to: '/url/whole-app',
+              label: 'A whole app',
+              about: 'Menu, tabs, breadcrumbs and sign-in from one tree'
             },
             {
               to: '/url/menus',

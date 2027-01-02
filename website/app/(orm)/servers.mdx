@@ -1,0 +1,115 @@
+---
+title: Servers and Hosts
+description: Several servers, serverless, a SQLite of your own, and data kept in the browser
+---
+
+One server with a file or a pool needs none of this. Connect as the module loads, and use the classes.
+
+## Several servers
+
+An object loaded once is reused, so another process's edit isn't seen unless [Postgres live rows](/orm/databases#live-rows) are on. Where several servers share a database, wrap each request in a session:
+
+```ts
+const response = await db.session(() => handle(request));
+```
+
+Inside, every row is read afresh, once: two places asking for one id still share one object. Another request has its own, so nothing one user loaded is in the next one's hands.
+
+## Serverless
+
+Where each request needs a connection of its own, give the session one:
+
+```ts
+import { PGConnection } from "@expressive/postgres";
+import pg from "pg";
+
+const db = PGConnection.new({ User }, process.env.DATABASE_URL!, { live: false });
+
+export async function respond(request: Request) {
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+
+  await client.connect();
+
+  try {
+    return await db.session(() => handle(request), client);
+  } finally {
+    await client.end();
+  }
+}
+```
+
+Every statement inside runs on that client, transactions included, with no handle passed along. Your classes and functions don't change.
+
+- Don't await `db` here. Nothing connects until a statement runs outside a session. Create the tables from a deploy step, with [`expressive sql sync`](/orm/schema#look-first).
+- Await everything before the session ends. A statement which starts later throws, since its client may be serving someone else.
+- For work which goes on after the reply, in an app on `@expressive/web`, `settle` keeps the session open until it is done. The [full guide](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#sessions) has that and the version by hand.
+
+## Another SQLite
+
+`SQLiteConnection` opens a file with what Bun or Node has built in. Anything else which speaks SQLite, such as a hosted database or the one on a phone, connects through an object with five methods:
+
+```ts
+import { SQLiteConnection, type Engine } from "@expressive/sql";
+
+const engine: Engine = {
+  all: async (sql, params = []) => client.query(sql, params),
+  get: async (sql, params = []) => (await client.query(sql, params))[0],
+  run: async (sql, params = []) => ({ changes: await client.execute(sql, params) }),
+  exec: async (sql) => void (await client.execute(sql)),
+  close: async () => {}
+};
+
+const db = await SQLiteConnection.new({ User }, { source: engine });
+```
+
+`client` is whatever your host gives you. Two more methods are for hosts that can't hold a transaction open: `batch` runs several statements as one, and `transaction` opens one in the host's own way, or refuses. An engine can go to `db.session` too, for a host that binds its database to each request.
+
+Foreign keys are off in SQLite until something turns them on. For an engine of yours, that is you.
+
+## Kept in the browser
+
+`Memory` takes a name, and keeps what it holds:
+
+```ts
+import { Memory } from "@expressive/orm";
+
+const db = Memory.new({ Note }, "notes");
+```
+
+In a browser that is an IndexedDB database, and on a server a JSON file. The classes, lists and relations are the same, so an app can keep its data on the device with no server at all.
+
+It suits small data and one tab. Every save rewrites each table that changed, and two tabs don't see each other's writes: the last to save wins. As everywhere, `Memory` doesn't enforce `unique` or foreign keys.
+
+To keep it somewhere else, pass an object with `load` and `save` in place of the name.
+
+## A driver of your own
+
+A connection to anything which stores rows needs four methods: `select`, `insert`, `update` and `remove`. Filters, lists, relations, rules and hooks work on those alone:
+
+```ts
+import { Connection, Memory } from "@expressive/orm";
+
+class Logged extends Connection {
+  inner = Memory.new();
+
+  select(...args: Parameters<Connection["select"]>) {
+    console.log("select", args[0]);
+    return this.inner.select(...args);
+  }
+
+  insert(...args: Parameters<Connection["insert"]>) {
+    console.log("insert", args[0]);
+    return this.inner.insert(...args);
+  }
+
+  update(...args: Parameters<Connection["update"]>) {
+    return this.inner.update(...args);
+  }
+
+  remove(...args: Parameters<Connection["remove"]>) {
+    return this.inner.remove(...args);
+  }
+}
+```
+
+`Query`, transactions, live rows and schema changes are each one more method, when your store has them. The [full guide](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#drivers) has the contract.

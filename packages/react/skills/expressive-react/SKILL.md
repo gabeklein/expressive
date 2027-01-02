@@ -7,7 +7,7 @@ description: React host for Expressive MVC (@expressive/react) - Component class
 
 `@expressive/react` is the React host. Ownership decisions, the golden-path summary and the core API are in `expressive-mvc` - read it first. **Read [refactor.md](refactor.md) in full before any hook-migration or refactor task.**
 
-- React 16.14-19, React Native, or Preact through `/compat`. Import the host once, in the entry module.
+- React 18 and 19 (16.14 and 17 install, untested), React Native, or Preact through `/compat`. Import the host once, in the entry module.
 - Built-in styles: `style(Type, map)` and `_rule` attributes, with SSR. Opt in with `jsxImportSource: "@expressive/react"`, React 19, web only - [react.md](react.md#styles).
 - Vite: add `@expressive/react/vite` to patch edited classes in place, state kept - [react.md](react.md#hot-reload-vite).
 

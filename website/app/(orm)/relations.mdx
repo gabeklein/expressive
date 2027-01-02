@@ -52,6 +52,38 @@ A `one` relation loads with its row. Mark it `lazy` - `one(Author, null, lazy)` 
 - Not a row added elsewhere, by another list included. Make a new list to see it.
 - Not its own filter: a row edited so that it no longer matches stays until the list is read again.
 
+## A filtered list
+
+A filter after the class narrows a relation, or orders it. Several lists can come from one table:
+
+```ts
+export class Author extends Type {
+  name = str();
+  posts = many(Post, { title: asc() });
+  drafts = many(Post, { draft: true });
+}
+```
+
+```ts
+await author.drafts.insert({ title: "Later" }); // a draft, by Ann
+await author.posts.where({ title: isLike("Later%") }); // a list within the list
+```
+
+It is [the same list](/orm/filters#lists) `where` gives, with the author filled in.
+
+Where a class points at another twice, as a post does with an author and an editor, each list names the one it follows: `many(Post, "author", { title: asc() })` and `many(Post, "editor")`.
+
+## By id
+
+```ts
+const post = Post.get(1); // at once, without waiting
+await post;
+
+post.columns.author; // the id, and loads nothing
+```
+
+`get` returns the object before its row has arrived. An effect or a component which reads it waits for the row, and every caller asking for one id shares one object and one request. Awaited, it throws if there is no such row.
+
 ## Many to many
 
 Declare the table between them. Its key can be the pair:

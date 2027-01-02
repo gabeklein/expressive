@@ -19,7 +19,7 @@ npm install @expressive/mvc @expressive/react
 
 `@expressive/mvc` is a peer dependency: import `Model`, `Component` and instructions from it, and import `@expressive/react` once from your entry so the host registers. Its own exports are for [styling](#styles).
 
-Supports React 16.14 through 19, server rendering, and [Preact](#preact). React Native and Expo work with the same install: every release is gated on Metro resolution and a Hermes build (Expo SDK 57, React Native 0.86), and a test app runs on an iOS simulator and an Android emulator monthly. Under Jest, add `@expressive` to `transformIgnorePatterns`. Routing links and built-in styles are web-only.
+Supports React 18 and 19 (16.14 and 17 install, untested), server rendering, and [Preact](#preact). React Native and Expo work with the same install: every release is gated on Metro resolution and a Hermes build (Expo SDK 57, React Native 0.86), and a test app runs on an iOS simulator and an Android emulator monthly. Under Jest, add `@expressive` to `transformIgnorePatterns`. Routing links and built-in styles are web-only.
 
 ```tsx
 import { Component } from '@expressive/mvc';
