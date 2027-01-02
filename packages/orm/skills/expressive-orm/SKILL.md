@@ -148,6 +148,7 @@ const serve = Remote.handle(host, { expose: { User: ["name"], Post: ["author", "
 - `expose` names the classes served and the properties each shares - read, filter, write. `id` and key parts are always shared. A hidden field with a default is dropped quietly so the server fills it.
 - `check(request, context)` refuses by throwing, or narrows a select by pushing onto `where`.
 - Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which), `denied`, `referenced` (a delete of a row others refer to through a foreign key) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included). Errors from `check` or a rule pass through as thrown.
+- For a hook's message to reach a remote client, throw `new Remote.Error('invalid', 'Explain the rejected value')`; an ordinary hook error becomes `failed` on the client.
 - Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
 
 ### From a server module
@@ -289,7 +290,7 @@ class AuthorPage extends Model {
 - `await` loads it once and resolves the same list. Read synchronously before then, `length` or an index suspends - fine in an effect or component, a thrown promise elsewhere, so server code awaits.
 - In a Model, hold it with `set(() => Class.where(...))`; the field suspends until loaded. A member's change updates readers of its slot; a deleted member leaves. `map` / `filter` return plain arrays.
 - `list.one()`, `list.count()` and `list.query()` read without loading it; `list.where(more)` is a narrower list.
-- `list.insert(values)` is `Class.new` with the filter's plain values filled (a value, an entity, an id, `equal(x)`; its type makes them optional when the filter is written inline) - a given value that differs rejects; operators, arrays, `null`, orders and a relation matched by an object fill nothing. It adds the entity by the list's order (one order property), else first; `list.insert(entity)` adds an existing one as it is. A failed insert changes nothing.
+- `list.insert(values)` is `Class.new` with the filter's plain values filled (a value, an entity, an id, `equal(x)`; its type makes them optional when the filter is written inline) - a given value that differs rejects; operators, arrays, `null`, orders and a relation matched by an object fill nothing. It adds the entity by every declared order, else first; `list.insert(entity)` adds an existing one as it is. A failed insert changes nothing.
 - Part of a table is a filter given where it is used - a class has none of its own. Keep it as a constant: `User.where(ADMIN)` (its `insert` fills it), `User.one({ id, ...ADMIN }, false)`; in a `Query`, a function `(where: Query.Where)` that adds the table, calls `where(user).match(ADMIN)` and returns it; a hook checks `row.role`. A `read` / `write` rule returning the same filter holds a page's requests to it, see [Rules](#rules).
 - It is not a live query - rows written elsewhere don't join, and filters aren't re-checked when a member changes.
 

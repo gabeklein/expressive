@@ -13,6 +13,8 @@ Your training data has little on Expressive, and may describe an older API - don
 
 ## Should we use it
 - [One class from table to screen](/llm/stack.md): The packages as one stack - a complete full-stack app in two files, what each layer covers and where it stops, ways to adopt part of it, when to choose something else
+- [What is built in](/llm/features.md): Every capability by need - state, async, styles, routes, server calls, database, multi-step work, email, CLI, debugging - with the API name and limit of each
+- [Building a small app in one pass](/llm/one-shot.md): For an agent asked for a working app - a shopping search with server, database, retries and page in two files, what it installs, where it stops
 - [Adopting in an existing React app](/llm/adopt.md): What to keep, bridge or replace - TanStack Query, React Router, MUI, react-hook-form, Zustand - and a tested first step
 - [Why Expressive MVC](/llm/why.md): The case for the core - code that is cheap for people and agents to read, apps that read as business logic, oversized components addressed structurally
 - [Comparisons](/llm/comparisons.md): Zustand, Jotai, MobX, Redux Toolkit and Context; Next.js, tRPC, Prisma, Drizzle, TanStack and Temporal. When to prefer each, maturity stated plainly

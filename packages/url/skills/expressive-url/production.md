@@ -107,6 +107,8 @@ popstate, or external History API call) runs through protected
 or wrapper around routed content - a component that both reads it urgently and
 rebuilds the deferred route content can forfeit the hold.
 
+To scroll a new page to the top, run a browser effect when `navigating` changes from true to false. Watching `path` scrolls the outgoing page while it is held; `navigating` also turns on Back and on query writes, so compare `path` with the last one settled.
+
 ```tsx
 function Status() {
   const { navigating } = BrowserRouter.get();

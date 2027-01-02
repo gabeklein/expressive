@@ -34,6 +34,7 @@ Read one when the task is in it:
 - [server-modules.md](server-modules.md) - before adding or changing a `_index.ts` or `_name.ts` in `app/`.
 - [server.md](server.md) - `index.ts` settings and `handle` middleware, `server.ts`, `index.dev.ts`, bindings on `env`, `.env` loading, Bun or Cloudflare Workers, a `scheduled` job, a Vite config, testing `handle`.
 - [document.md](document.md) - `<html>`, `<head>`, a script before first paint, `<img>` files, what a build prerenders and why a page was left out, static hosting.
+- [patterns.md](patterns.md) - a form with a server call, an app signed in or out, a list filtered by the URL.
 
 ## Layout
 
@@ -153,6 +154,7 @@ export default ({ id }: { id: string }) => <h1>Notes for {id}</h1>;
 - `id = "new"` is the bare path's default, so `[id]` serves `/room` too and can't sit beside an `(room)/index.tsx`. With `id = ""` it can.
 - Values arrive decoded. A prop is typed as the `[name]` module's Route declares the field, else a string.
 - A param change builds the Route again - a new id is a new page.
+- Params and passed props arrive after field initialisers. Build a child that needs one in `new()`, or read it in a `set(() => …, true)` factory.
 - Typechecking can't see a param's folder: renaming `[id]` to `[key]` leaves a stale `id` field to read its default - rename the fields with the folder.
 - `api/` names params the same way, read on `this`: `export function GET(this: { id: string })` in `api/photo/[id].ts` - always strings.
 
