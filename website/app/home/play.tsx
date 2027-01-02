@@ -55,7 +55,7 @@ export class Play extends Component {
     return (
       <figure ref={root} data-play={state}>
         {file && (
-          <div _editor key={`file ${runs}`}>
+          <div key={`file ${runs}`}>
             <small>{file.name}</small>
             <pre tabIndex={0} role="group" aria-label={file.name}>
               <code innerHTML={file.html} />
