@@ -2809,6 +2809,32 @@ describe('router Redirect', () => {
     expect(view).toHaveText('secret');
   });
 
+  it.fails('will not render a page again while its guard decides on new params', async () => {
+    const gate = mockPromise<void>();
+    const router = Router.new();
+    const seen: string[] = [];
+    let update!: (n: number) => void;
+
+    const Body = () => {
+      update = React.useState(0)[1];
+      return <Route as={() => { seen.push(router.path); return null; }} />;
+    };
+
+    router.path = '/user/1';
+    render(
+      <Component for={router}>
+        <Route to="/user/:id" redirect={() => router.path == '/user/2' ? gate : undefined}>
+          <Body />
+        </Route>
+      </Component>
+    );
+    await act(flushMicrotasks);
+    await act(async () => router.go('/user/2'));
+    await act(async () => update(1));
+
+    expect(seen).not.toContain('/user/2');
+  });
+
   it('will navigate under StrictMode', async () => {
     const router = Router.new();
     router.path = '/legacy';
