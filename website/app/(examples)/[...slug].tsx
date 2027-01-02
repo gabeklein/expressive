@@ -11,7 +11,7 @@ import { style } from '../style';
 import Examples from './index';
 
 const SOURCES = import.meta.glob<Record<string, string>>(
-  '@examples/pages/**/App.tsx',
+  ['@examples/pages/**/App.tsx', '../../../packages/*/examples/*/*/App.tsx'],
   { query: '?example', import: 'default' }
 );
 
@@ -35,7 +35,7 @@ export default class Example extends Route {
       throw new Redirect(`/examples/${MOVED[name] ?? LANDING}`);
 
     return Object.entries(SOURCES).find(([path]) =>
-      path.endsWith(`/pages/${name}/App.tsx`)
+      path.endsWith(`/${name}/App.tsx`)
     )![1]();
   }, true);
 

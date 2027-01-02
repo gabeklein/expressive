@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, test } from '@examples/e2e';
 
 test('will add, toggle, filter, edit and clear todos', async ({ page, open }) => {
   await open('featured/todomvc');

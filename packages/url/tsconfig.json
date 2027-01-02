@@ -20,5 +20,5 @@
       "@expressive/*": ["../*/src"]
     }
   },
-  "exclude": ["node_modules", "dist", "vitest.config.ts"]
+  "exclude": ["examples", "node_modules", "dist", "vitest.config.ts"]
 }

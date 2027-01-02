@@ -1,11 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { globSync, readFileSync } from 'node:fs';
+import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { filesOf } from './highlight';
 import { attribute, type Node } from './size';
 
-const PAGES = fileURLToPath(new URL('../../examples/pages', import.meta.url));
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** Gives `<Playground of="group/page" />` the example's source, a highlighted block per file, named in `files`. */
 export function remarkPlayground() {
@@ -14,11 +14,15 @@ export function remarkPlayground() {
       if (node.name != 'Playground') continue;
 
       const page = String(attribute(node, 'of'));
-      const dir = join(PAGES, page);
+      const [app] = globSync(
+        `{examples/pages,packages/*/examples}/${page}/App.tsx`,
+        { cwd: ROOT }
+      );
 
-      if (!existsSync(join(dir, 'App.tsx')))
+      if (!app)
         throw new Error(`No example found for <Playground of="${page}" />.`);
 
+      const dir = join(ROOT, dirname(app));
       const files = filesOf(dir);
 
       node.attributes!.push({

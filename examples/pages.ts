@@ -1,10 +1,11 @@
 import type { Component } from '@expressive/mvc';
 
-import { BASE, home } from './tree';
+import { home, leaves, tree } from './tree';
 
-const apps = import.meta.glob<{ default: () => Component.Node }>(
-  './pages/*/**/App.tsx'
-);
+const apps = import.meta.glob<{ default: () => Component.Node }>([
+  './pages/*/**/App.tsx',
+  '../packages/*/examples/*/*/App.tsx'
+]);
 
 const KEY = 'expressive-examples-page';
 
@@ -14,5 +15,7 @@ export const loadFrame = () => {
 
   if (page) sessionStorage.setItem(KEY, page);
 
-  return apps[`${BASE}${page ?? sessionStorage.getItem(KEY) ?? home}/App.tsx`];
+  const shown = page ?? sessionStorage.getItem(KEY) ?? home;
+
+  return apps[leaves(tree).find(({ path }) => path == shown)!.file!];
 };
