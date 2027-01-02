@@ -1,0 +1,90 @@
+---
+title: The expressive Command
+description: One command, made of the packages you install
+---
+
+Every package with something to run adds it to `expressive`. Install one and its part is there, with nothing to register:
+
+```bash
+npm install @expressive/web @expressive/mvc
+npx expressive
+```
+
+```
+Usage: expressive [options] <command>
+
+Commands:
+  dev  Run the app - Vite with HMR. Use `dev build` for production.
+  env  Set up env.d.ts, then check, list and edit .env files without printing secrets.
+
+Options:
+  -h, --help  show this help
+
+Run "expressive help <command>" for a command's inputs.
+```
+
+Add `@expressive/sql` and the list has `sql` as well.
+
+| Command | From | For |
+| --- | --- | --- |
+| `dev`, `dev build` | `@expressive/web` | [Run the app](/web/getting-started), and [build it](/web/deploy) |
+| `env` | `@expressive/env`, which web includes | Type, check and edit the keys in `.env` |
+| `sql check`, `sql sync` | `@expressive/sql`, for Postgres too | [Compare a database](/orm/schema) with your classes, and update it |
+
+## Run an app
+
+One page is an app:
+
+```tsx
+// app/index.tsx
+export default () => <h1>Hello</h1>;
+```
+
+```bash
+npx expressive dev            # with hot reload, and the inspector
+npx expressive dev build      # dist/client and dist/server
+```
+
+It needs no config file, only the [`tsconfig.json`](/web/getting-started#set-up) any TypeScript project has. An `index.ts` at the root takes settings once you have some, and a `vite.config.ts` is read if there is one.
+
+## Keep the keys
+
+```sh
+# .env
+DATABASE_URL=postgres://localhost/app
+```
+
+```bash
+npx expressive env            # write env.d.ts, which types env.DATABASE_URL
+npx expressive env list       # DATABASE_URL  24 chars  .env:1
+npx expressive env check      # fail if a key in .env.example is not set
+```
+
+`list` gives lengths and never values. To set a secret without showing it, pipe it in: `openssl rand -hex 32 | npx expressive env write SESSION_KEY`.
+
+## Check the database
+
+```bash
+npx expressive sql check src/db.ts   # list changes, and make none
+npx expressive sql sync src/db.ts    # make them
+```
+
+`src/db.ts` is the file that makes the connection.
+
+## In scripts
+
+`check` exits with 1 when something is off, so both work as a step before a deploy:
+
+```json
+{
+  "scripts": {
+    "dev": "expressive dev",
+    "build": "expressive dev build",
+    "check": "expressive env check && expressive sql check src/db.ts"
+  }
+}
+```
+
+A command typed wrong exits with 2. `expressive help sql sync` lists what one takes, and works for any of them.
+
+The command is made with `@expressive/cli`, which you can use for [one of your own](/cli/commands).

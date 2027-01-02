@@ -1,0 +1,48 @@
+---
+title: Share a Command
+description: One name, put together from the packages installed
+---
+
+`expressive` is not one package's command. Each which has something to run ships its own part, and whichever is installed finds the rest. Packages of your own can do the same:
+
+```js
+#!/usr/bin/env node
+// bin.js of @acme/db
+import { cmd, main } from "@expressive/cli";
+import { Model } from "@expressive/mvc";
+
+class Db extends Model {
+  static help = "Migrate and seed.";
+
+  migrate = cmd({ lazy: () => import("./migrate.js") });
+}
+
+export default main(import.meta, Db, { as: "acme", name: "db" });
+```
+
+```json
+{
+  "name": "@acme/db",
+  "type": "module",
+  "bin": { "acme": "bin.js" }
+}
+```
+
+With `@acme/mail` made the same way and both installed, `npx acme` lists the two:
+
+```
+Usage: acme [options] <command>
+
+Commands:
+  db    Migrate and seed.
+  mail  Preview and send.
+```
+
+- `as` is the shared command, and the `bin` entry has the same name. `name` is this package's part of it.
+- Packages of one scope, `@acme/` here, find each other. `filter` takes a pattern for other names.
+- `priority` puts a part higher in the list, which is otherwise alphabetical.
+- Each package uses its own copy of `@expressive/cli`, so their versions may differ.
+
+Every part is loaded to make the list. Import what is heavy inside `run`, or behind `lazy`. One which fails to load prints a warning, and the others work.
+
+It finds packages in `node_modules` as npm, Bun and pnpm lay them out, and not under Yarn's Plug'n'Play.
