@@ -99,6 +99,11 @@ The guard takes no arguments - read state from the declaring class. It may be **
 
 The verdict is cached per concrete path of the route's own pattern: navigation below it reuses the verdict; re-entry or a change to its own params (`/document/1` -> `/document/2` on `document/:id`) re-runs the guard.
 
+Until the guard allows new params, what is under it keeps the old ones: a render, effect or getter reading `match` sees the last allowed, and a page in a route inside isn't rendered with the new. Two reads are live, so the guard can decide:
+
+- `match` read from the guarded Route's own instance in plain code - a guard, a handler, a page Model's `new()`. To cover those too, place the page in a route inside the guarded one: `<Route to=":id" redirect={this.vet}><Route as={Document} /></Route>`.
+- `router.path` and `query`, which are the router's, not the route's.
+
 ```tsx
 class Documents extends Component {
   session = get(Session);

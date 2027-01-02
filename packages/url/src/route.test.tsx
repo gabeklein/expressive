@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { Component, unbind } from '@expressive/mvc';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Component, Model, get, unbind } from '@expressive/mvc';
 import { typeOf } from '@expressive/jsx/jsx-runtime';
 
 import { act, browserRouter, getByText, location, mockPromise, render, renderAct } from '../test.setup';
@@ -792,6 +792,225 @@ describe('Route', () => {
 
           await act(async () => gate.resolve(undefined));
           expect(getByText('secret')).toBeDefined();
+        });
+      });
+
+      describe('new params', () => {
+        let gate: ReturnType<typeof mockPromise<string | void | null>>;
+        let doc!: Route;
+        let tick!: () => void;
+        let seen: unknown[];
+        let asked: unknown[];
+
+        class Data extends Model {
+          route = get(Route);
+
+          protected new() {
+            this.get(({ route }) => void seen.push(`load ${route.match?.id}`));
+          }
+        }
+
+        class Page extends Component {
+          data = new Data();
+          route = get(Route);
+          count = 0;
+
+          protected new() {
+            tick = () => void this.count++;
+          }
+
+          render() {
+            const { count, route: { match } } = this;
+
+            seen.push(`page ${match?.id}`);
+            return <p>{match?.id}/{count}</p>;
+          }
+        }
+
+        class Late extends Model {
+          route = get(Route);
+
+          protected new() {
+            seen.push(`late ${this.route.match?.id}`);
+          }
+        }
+
+        class Opens extends Page {
+          render() {
+            return <>{super.render()}{this.count > 0 && <Opened />}</>;
+          }
+        }
+
+        class Opened extends Component {
+          late = new Late();
+        }
+
+        const direct = (redirect: Route['redirect']) => (
+          <Route to="doc/:id" is={(r) => void (doc = r)} redirect={redirect} fallback={<i>wait</i>} as={Page} />
+        );
+
+        const nested = (redirect: Route['redirect']) => (
+          <Route to="doc/:id" is={(r) => void (doc = r)} redirect={redirect} fallback={<i>wait</i>}>
+            <Route as={Opens} />
+          </Route>
+        );
+
+        beforeEach(() => {
+          gate = mockPromise();
+          seen = [];
+          asked = [];
+        });
+
+        const open = async (place: typeof direct, verdict: () => any = () => gate, path = '/doc/1') => {
+          location(path);
+
+          const view = await renderAct(
+            <Route>
+              <Route to="login" as={() => <h1>login</h1>} />
+              {place(() => {
+                asked.push(doc.match!.id);
+                return doc.match!.id == '2' ? verdict() : undefined;
+              })}
+              <Route none as={() => <h1>none</h1>} />
+            </Route>
+          );
+
+          return () => view.container.textContent;
+        };
+
+        describe.each([['the page itself', direct], ['a route inside', nested]])('on %s', (_, place) => {
+          it('will keep the old page live until its async guard allows', async () => {
+            const text = await open(place);
+
+            await visit('/doc/2');
+            await act(async () => tick());
+
+            expect(text()).toBe('1/1');
+            expect(asked).toEqual(['1', '2']);
+            expect(seen.join()).not.toMatch('2');
+
+            await settled(gate, undefined);
+
+            expect(text()).toBe('2/1');
+            expect(seen).toContain('load 2');
+          });
+
+          it.each([
+            ['redirects', '/login', 'login'],
+            ['declines', null, place == direct ? 'none' : '']
+          ])('will never show params an async guard %s', async (_, verdict, shown) => {
+            const text = await open(place);
+
+            await visit('/doc/2');
+            await act(async () => tick());
+            await settled(gate, verdict);
+
+            expect(text()).toBe(shown);
+            expect(seen.join()).not.toMatch('2');
+          });
+
+          it('will never show params a sync guard redirects', async () => {
+            const text = await open(place, () => '/login');
+
+            await visit('/doc/2');
+
+            expect(text()).toBe('login');
+            expect(seen.join()).not.toMatch('2');
+          });
+
+          it('will return to allowed params while its guard decides on others', async () => {
+            const text = await open(place);
+
+            await visit('/doc/2');
+            await visit('/doc/1');
+            await settled(gate, undefined);
+
+            expect(text()).toBe('1/0');
+            expect(seen.join()).not.toMatch('2');
+          });
+        });
+
+        it('will hold what starts below a guarded route', async () => {
+          const text = await open(nested);
+
+          await visit('/doc/2');
+          await act(async () => tick());
+
+          expect(seen).toContain('late 1');
+          expect(text()).toBe('1/1');
+        });
+
+        it('will give a route inside no params until the first verdict', async () => {
+          class Inner extends Route {
+            protected new() {
+              this.get(({ match }) => void seen.push(match?.part));
+            }
+
+            render() {
+              return <p>{this.match!.part}</p>;
+            }
+          }
+
+          const text = await open((redirect) => (
+            <Route to="doc/:id" is={(r) => void (doc = r)} redirect={redirect} fallback={<i>wait</i>}>
+              <Inner to="part/:part" />
+            </Route>
+          ), () => gate, '/login');
+
+          await visit('/doc/2/part/a');
+          expect(seen).toEqual([undefined]);
+
+          await settled(gate, undefined);
+          expect(seen).toEqual([undefined, 'a']);
+          expect(text()).toBe('a');
+        });
+
+        it('will keep a page being left for one still loading', async () => {
+          const wait = mockPromise<void>();
+          const Slow = () => { throw wait; };
+          const text = await open((redirect) => <>{direct(redirect)}<Route to="slow" as={Slow} /></>);
+
+          await visit('/slow');
+          expect(text()).toBe('1/0');
+
+          await visit('/doc/2');
+          expect(text()).toBe('1/0');
+          expect(seen.join()).not.toMatch('2');
+
+          await settled(gate, undefined);
+          expect(text()).toBe('2/0');
+        });
+
+        it('will show its params in its fallback', async () => {
+          const Wait = () => <i>wait {Route.get().match!.id}</i>;
+          const text = await open((redirect) => (
+            <Route to="doc/:id" is={(r) => void (doc = r)} redirect={redirect} fallback={<Wait />} as={Page} />
+          ), () => gate, '/doc/2');
+
+          expect(text()).toBe('wait 2');
+        });
+
+        it('will show new params in its fallback once the page was left', async () => {
+          const given: unknown[] = [];
+          const Wait = () => { given.push(Route.get().match!.id); return <i>wait</i>; };
+          await open((redirect) => (
+            <Route to="doc/:id" is={(r) => void (doc = r)} redirect={redirect} fallback={<Wait />} as={Page} />
+          ));
+
+          await visit('/login');
+          await visit('/doc/2');
+
+          expect(given).not.toContain('1');
+          expect(seen.join()).not.toMatch('2');
+        });
+
+        it('will show them once the guard is taken away', async () => {
+          const text = await open(nested);
+
+          await visit('/doc/2');
+          await act(async () => void (doc.redirect = undefined));
+
+          expect(text()).toBe('2/0');
         });
       });
 
