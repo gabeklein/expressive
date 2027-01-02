@@ -73,7 +73,7 @@ Every added line is about loans, and that is all there is to review, whoever wro
 
 The same change [written by hand](https://github.com/gabeklein/expressive-benchmarks/tree/main/side-by-side/due-date) on Hono, Zod, Drizzle and SWR is 13 lines added and 5 removed over three files, and a migration. Ten of those lines only let a button that sent one field send any. It is an illustration: when an agent made [three changes to a larger app](https://github.com/gabeklein/expressive-benchmarks/blob/main/changes/2027-01-01/README.md), the diff was about a quarter smaller on one, and about even on two.
 
-## Ask the running app
+## Let an agent use the running app
 
 `expressive dev` lets an agent, or a person with a terminal, read and change the state of the open page, by class and field name. This is the app above:
 
@@ -99,7 +99,7 @@ npx expressive dev
 ## With a coding agent
 
 - **Less to read in review.** In the runs below, the new apps were about a fifth smaller in tokens, and about the same in lines. Who may see or change a row is in one place.
-- **It can see what it did,** by [asking the running app](#ask-the-running-app). No run below used that.
+- **It can see what it did,** by [using the running app](#let-an-agent-use-the-running-app). No run below used that.
 - **It doesn't know Expressive yet.** Models learned React in training. So every package carries its own guide, matching the installed version:
 
 ```text
