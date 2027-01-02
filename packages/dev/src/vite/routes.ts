@@ -980,13 +980,13 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = fal
 
   const claim = node.lost ? [`${pad}  <Route none as={lost} />`] : node.isLeaf ? [] : [`${pad}  <Route none as={missing} />`];
 
-  if (node.isLeaf) return variantsOf(node).flatMap(({ to, full }) => route(pad, { key: key && JSON.stringify(key), to, label, meta, as }, full && node.lost ? [`${pad}  <Route as={Bare} />`, ...claim] : []));
+  if (node.isLeaf) return variantsOf(node).flatMap(({ to, full }) => route(pad, { key: key && JSON.stringify(key), to, label, meta, as }, full && node.lost ? [...route(`${pad}  `, { label, meta, as: "Bare" }, []), ...claim] : []));
 
   const rivals = node.children.some(child => child.param);
   const content = node.children.find(child => child.content);
   const inner = node.children.filter(child => child !== content).sort((a, b) => Number(!!a.param) - Number(!!b.param) || (node.pages ? 0 : Math.sign(order(a) - order(b)))).flatMap(child => emitNode(child, false, depth + 1, rivals, node.pages && listing(child)));
   const own = page(node);
-  const bare = content ? emitNode(content, false, depth + 1) : node.kind ? route(`${pad}  `, own ? { label, meta, as } : { as: "Bare" }, []) : [];
+  const bare = content ? emitNode(content, false, depth + 1) : node.kind ? route(`${pad}  `, { label, meta, as: own ? as : "Bare" }, []) : [];
   const frame = own ? node.frame : as;
   if (!isRoot && !bare.length && !inner.length) return [];
 
