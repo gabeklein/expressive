@@ -325,10 +325,27 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const { state } of run.rest.values()) retire(state);
   };
 
+  /** When Vite last had a module's code out of date, as an edit to it or to what it imports does - where `code` is what it has now. None where Vite doesn't say, so that no old run is kept. */
+  const versionOf = (id: string, code?: string) => {
+    const node = environment.moduleGraph.getModuleById(id);
+    const text = (code: string) => code.slice(0, code.lastIndexOf("//# sourceMappingURL="));
+
+    if (typeof node?.lastInvalidationTimestamp != "number") return;
+
+    // The map names the URL a file was asked for by.
+    if (code === undefined || (node.transformResult && text(node.transformResult.code) === text(code))) return `${node.lastInvalidationTimestamp} ${node.lastHMRTimestamp}`;
+  };
+
+  /** The version each module last ran. */
+  const ranAs = new WeakMap<EvaluatedModuleNode, string | undefined>();
+
   const evaluator = new (class extends ESModulesEvaluator {
     async runInlinedModule(context: any, code: string, module?: Readonly<EvaluatedModuleNode>) {
       const { id } = module!;
       const before = last.get(id);
+
+      ranAs.set(module!, versionOf(id, code));
+
       const run: Run = { made: new Map(), rest: new Map(before?.made), count: new Map(), at: "", held: [], stops: [], running: true, host };
 
       const take: Take = (name, type, text, uses, calls) => {
@@ -404,6 +421,15 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
   const runner: ModuleRunner = createServerModuleRunner(environment, { evaluator, hmr: { logger: false } });
 
+  const invalidate = runner.evaluatedModules.invalidateModule.bind(runner.evaluatedModules);
+
+  // A module asked for by two URLs at once is fetched for each, and the runner would drop the run begun with the first answer as the second arrives.
+  runner.evaluatedModules.invalidateModule = node => {
+    const version = node.promise && ranAs.get(node);
+
+    if (!version || version !== versionOf(node.id)) invalidate(node);
+  };
+
   const prepare = async () => {
     const { mvc, hot } = await runner.import(ENTRY).catch(() => runner.import(FALLBACK));
 
@@ -476,7 +502,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const node of dropped) {
       environment.moduleGraph.getModuleById(node.id)?.importedModules.forEach(({ id }) => suspects.add(id!));
       node.imports.forEach(id => modules.getModuleById(id)!.importers.delete(node.id));
-      modules.invalidateModule(node);
+      invalidate(node);
       broken.delete(node.id);
     }
 
