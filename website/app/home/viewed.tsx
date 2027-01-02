@@ -12,17 +12,11 @@ export function Viewed() {
     <Section id="component" shaded>
       <div _grid>
         <div _pitch>
-          <h2>Component is a Model with a view.</h2>
+          <h2>A view is a class, too.</h2>
           <p _lead>
-            <code>Component</code> extends <code>Model</code> for self-contained
-            (<a href="#molecules">or extensible</a>) display logic. It's
-            renderable in JSX. Fields drive getters and <code>render()</code>{' '}
-            method directly - destructure <code>this</code> as you would use
-            hook.
-          </p>
-          <p _lead>
-            A Component provides itself too, accessible to children without prop
-            drilling.
+            Fields are its state, getters follow from them, and{' '}
+            <code>render()</code> shows the result. Change a number and watch it
+            pass through.
           </p>
         </div>
         <Tip />
@@ -38,9 +32,7 @@ style(Viewed, {
     $lg: { gridTemplateColumns: '2fr 3fr', alignItems: 'center' }
   },
   _pitch: { $lg: { transform: 'translateY(-24px)' } },
-  _h2: { marginBottom: 16 },
-  _lead: { ':not(:last-child)': { marginBottom: 16 } },
-  _a: { textDecoration: 'underline', textUnderlineOffset: 2 }
+  _h2: { marginBottom: 16 }
 });
 
 type Input = 'bill' | 'tipPercent';

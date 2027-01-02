@@ -1,0 +1,94 @@
+---
+title: Getting Started
+description: From an empty folder to a page, a server call and a build
+---
+
+## Set up
+
+```bash
+mkdir hello && cd hello
+npm init -y
+npm install @expressive/web @expressive/mvc
+npm install --save-dev typescript @types/node
+```
+
+Node 20.19 or 22.12 and later will do. `@expressive/web` holds the dev server, the build, the router and the browser renderer. Models and Components come from `@expressive/mvc`, as they do [anywhere else](/mvc/introduction). React isn't used, and its component libraries don't run here.
+
+```json
+// tsconfig.json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@expressive/web",
+    "types": ["node"]
+  },
+  "include": ["app", "api"]
+}
+```
+
+## Write a page
+
+```tsx
+// app/index.tsx
+import { Component } from "@expressive/mvc";
+import { add } from "../api/tally";
+
+export default class Home extends Component {
+  total = 0;
+
+  async more() {
+    this.total = await add(1);
+  }
+
+  render() {
+    const { more, total } = this;
+
+    return <button onClick={more}>Total: {total}</button>;
+  }
+}
+```
+
+```ts
+// api/tally.ts
+let total = 0;
+
+export async function add(by: number) {
+  return (total += by);
+}
+```
+
+```bash
+npx expressive dev
+```
+
+`app/index.tsx` is the page at `/`. `add` runs on the server; the page has a typed function that calls it. There is no HTML file, entry script, endpoint or Vite config to write, though a project can add each of them.
+
+Click a few times, then edit the button's text. The new text shows and the total stays.
+
+## Build it
+
+```bash
+npx expressive dev build
+node dist/server/index.js
+```
+
+The server listens on `PORT`, or 3000.
+
+`dist/client` has the browser's files, with this page already rendered as HTML. `dist/server` has the server. [Build and deploy](/web/deploy) covers what is rendered when, and where to put it.
+
+## Before you choose it
+
+Every package here is before 1.0, so a minor release can break something. There is no rendering per request: a page is HTML from the build, or it renders in the browser. Sign-in and form validation are yours to bring.
+
+## Next
+
+- [Pages](/web/pages) - files, params, loading and errors
+- [Server calls](/web/server-calls) - functions, tables and who may call them
+- [Build and deploy](/web/deploy) - what is HTML, and where it runs

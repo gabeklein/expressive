@@ -1,0 +1,188 @@
+---
+title: Use from a Page
+description: Import a table into the browser, and decide who may read and write it
+---
+
+In an app on [`@expressive/web`](/web/getting-started), a page can import a class from `api/` and use it. There is no endpoint to write. The class declares who may do what:
+
+```ts
+// api/notes.ts
+import { SQLiteConnection, Type, bool, date, num, str } from "@expressive/sql";
+import { Unauthorized } from "@expressive/web/server";
+import { caller } from "../server/caller";
+
+export class Note extends Type {
+  owner = num();
+  text = str();
+  done = bool({ fallback: false });
+  added = date.created();
+
+  protected static read(): Type.Rule<Note> {
+    return { owner: caller().user };
+  }
+
+  protected static write(): Type.Rule<Note> {
+    return { owner: caller().user };
+  }
+}
+
+await SQLiteConnection.new({ Note }, process.env.DB);
+
+export async function me() {
+  const { user } = caller();
+
+  if (!user) throw new Unauthorized("Sign in first.");
+
+  return user;
+}
+```
+
+```tsx
+// app/index.tsx
+import { Component, set } from "@expressive/mvc";
+import { Note, me } from "../api/notes";
+
+export default class Notes extends Component {
+  fallback = <p>Loading…</p>;
+  user = set(() => me(), true);
+  notes = set(() => Note.where({ owner: this.user }, 100));
+  draft = "";
+
+  async add() {
+    await this.notes.insert({ text: this.draft });
+    this.draft = "";
+  }
+
+  catch(error: Error) {
+    this.fallback = <p>{error.message}</p>;
+  }
+
+  render() {
+    const { add, draft, is, notes } = this;
+
+    return (
+      <main>
+        <input value={draft} onInput={event => (is.draft = event.currentTarget.value)} />
+        <button onClick={add}>Add</button>
+        <ul>
+          {notes.map(note => (
+            <Item key={note.id} note={note} />
+          ))}
+        </ul>
+      </main>
+    );
+  }
+}
+
+const Item = ({ note }: { note: Note }) => (
+  <li>
+    <input type="checkbox" checked={note.done} onChange={() => note.set({ done: !note.done })} />
+    {note.text}
+    <button onClick={() => note.delete()}>Delete</button>
+  </li>
+);
+```
+
+The browser gets a stand-in for `Note`. The rules, methods and connection stay on the server, and each call is a request to it.
+
+`caller` is yours to write: there is no sign-in package. It finds who is asking, usually from a cookie, here in a `sessions` store of your own:
+
+```ts
+// server/caller.ts
+import { Current } from "@expressive/web/server";
+
+export function caller() {
+  return { user: sessions.get(Current.get().cookies.session!) };
+}
+```
+
+## Rules
+
+`read` and `write` run on the server for each request from a page. `write` is given `"insert"`, `"update"` or `"delete"`.
+
+| Returned | Allows |
+| --- | --- |
+| No such method | Nothing. A class with neither isn't served |
+| `true` | Every row, **to anyone who can send a request** |
+| A filter, `{ owner: 1 }` | The rows which match |
+| A list of filters | The rows any one of them matches |
+| `false`, nothing, `{}`, or a filter holding `undefined` | Nothing |
+
+So with no user, `{ owner: caller().user }` refuses. A rule can't be `async`: a promise fails the request.
+
+- A row must match before an update and after it, so an owner can't give a note away or insert one as someone else.
+- An update or delete of a row outside the rule is refused in the same words as one that doesn't exist.
+- A rule checks a row and doesn't fill it in. The page sends `owner`, and the server compares.
+- Rules bind requests from pages. Your own server code reads and writes everything.
+
+## Columns
+
+A rule picks rows. A caller allowed to write a row may set any of its columns, unless the column says otherwise:
+
+```ts
+role = str({ write: false, fallback: "member" }); // sent, never accepted
+email = str({ read: false }); // accepted, never sent
+hash = str(null, internal); // neither
+```
+
+These hold for the class a page imports, and for an object of the class that a server function returns. They do **not** hold for a plain row. This sends the hash:
+
+```ts
+export async function profile(id: number) {
+  const [row] = await User.query({ id });
+  return row; // every column
+}
+```
+
+Return the object from `User.one`, or name the properties.
+
+## A folder's gate doesn't protect a table
+
+A [gate](/web/server-calls) runs for requests to the class in its folder. But a hand-written request to any class you serve can also ask for another on the same connection. That one's own rules decide, and its gate doesn't run, even if no page imports it.
+
+So `read` returning `true` in `api/admin/` is public. Say who in the rule itself:
+
+```ts
+protected static read() {
+  return caller().staff;
+}
+```
+
+Give a class no page needs neither rule. Your server code can still use it.
+
+## What a page can do
+
+| Works | Only on the server |
+| --- | --- |
+| `where`, `one`, `query`, `count` | `get(id)`, `new` |
+| `insert`, and `update` or `delete` by id | Update or delete by filter, `conflict` options |
+| `set` and `delete` on a row, relations and lists | Transactions, raw SQL |
+| [`Query`](/orm/queries#joins), to read | `Query`, to write |
+
+The types don't show the difference yet: a call from the second column compiles, then throws and names itself. Put that work in a [server call](/web/server-calls).
+
+- A read of more than 1000 rows is refused. Pass a limit.
+- A page isn't told of changes made elsewhere. It has what it last loaded.
+- A refusal is an error with a `code`: `denied`, `invalid` or `unknown`.
+
+## Tables in several files
+
+Connect in one place, and import it from the gate at the top of `api/`:
+
+```ts
+// server/db.ts
+import { SQLiteConnection } from "@expressive/sql";
+import { Note } from "../api/notes";
+import { Person } from "../api/people";
+
+export const db = await SQLiteConnection.new({ Note, Person }, process.env.DB);
+```
+
+```ts
+// api/index.ts
+import "../server/db";
+
+export default () => {};
+```
+
+A file that declares a table must not import `server/db`: each would wait for the other. Put functions that need `db` in a file of their own.

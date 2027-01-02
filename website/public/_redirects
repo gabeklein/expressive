@@ -1,5 +1,17 @@
 /docs /mvc/introduction 301
 /docs/ /mvc/introduction 301
+/docs/guides/router /web/router 301
+/docs/guides/router/ /web/router 301
+/mvc/guides/router /web/router 301
+/mvc/guides/router/ /web/router 301
+/docs/migrating-from-hooks /react/migrating-from-hooks 301
+/docs/migrating-from-hooks/ /react/migrating-from-hooks 301
+/mvc/migrating-from-hooks /react/migrating-from-hooks 301
+/mvc/migrating-from-hooks/ /react/migrating-from-hooks 301
+/docs/comparisons /react/comparisons 301
+/docs/comparisons/ /react/comparisons 301
+/mvc/comparisons /react/comparisons 301
+/mvc/comparisons/ /react/comparisons 301
 /docs/* /mvc/:splat 301
 /examples /examples/essentials/counter 302
 /examples/ /examples/essentials/counter 302

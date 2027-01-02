@@ -1,0 +1,85 @@
+---
+title: Getting Started
+description: Declare a table as a class, then write and query it
+---
+
+```bash
+npm install @expressive/sql @expressive/mvc
+```
+
+SQLite is built into Bun and Node 24. On an older Node, add `better-sqlite3`. For Postgres, see [Databases](/orm/databases).
+
+## Declare and connect
+
+```ts
+// user.ts
+import { SQLiteConnection, Type, bool, date, num, str, unique } from "@expressive/sql";
+
+export class User extends Type {
+  name = str();
+  email = str(unique);
+  age = num(null);
+  admin = bool({ fallback: false });
+  joined = date.created();
+
+  label() {
+    return this.admin ? `${this.name} (admin)` : this.name;
+  }
+}
+
+export const db = await SQLiteConnection.new([User], "app.db");
+```
+
+The class is the schema: there is no schema file and no code to generate. Awaiting the connection creates what the database lacks, and stops with an error, changing nothing, if a table doesn't match. [Schema changes](/orm/schema) covers what happens as the class evolves. Leave the filename out for a database in memory.
+
+Every row has an `id`, which counts up unless you declare another. A field needs a value unless it is `null`, has a `fallback`, or fills itself like `date.created()`. A method is a method, not a column.
+
+## Write and read
+
+```ts
+import { asc, greaterThan, isLike } from "@expressive/sql";
+import { User } from "./user.ts";
+
+const ann = await User.new({ name: "Ann", email: "ann@example.com", age: 34 });
+
+await ann.set({ admin: true });
+ann.label(); // "Ann (admin)"
+
+const adults = await User.where({ name: [isLike("A%"), asc()], age: greaterThan(17) });
+const same = await User.one({ email: "ann@example.com" }); // throws if there is none
+const none = await User.one({ email: "ben@example.com" }, false); // undefined
+
+await User.count({ admin: true }); // 1
+```
+
+| Call | Gives |
+| --- | --- |
+| `new(values)` | The saved row as an object of the class |
+| `where(filter, limit?)` | A list of those objects |
+| `one(filter)` | One of them |
+| `query(filter, limit?)` | Plain rows, for an export or a report |
+| `insert(values)` | The stored row, plain |
+
+The same row is the same object each time: `same === ann` here. It is read-only, and `set` saves before it changes.
+
+> A plain row carries every column, a password hash included. Pick the properties before sending one to a browser.
+
+## Watch a row
+
+A row is a [Model](/mvc/introduction), so an effect or a component reading it follows it:
+
+```ts
+const stop = ann.get(({ name }) => console.log(name)); // Ann
+
+await ann.set({ name: "Anne" }); // Anne
+
+stop();
+```
+
+That covers changes made through these classes in this process. On Postgres it covers [any client's](/orm/databases#live-rows).
+
+## Where to next
+
+- [Relations](/orm/relations) - rows that point at each other
+- [Queries](/orm/queries) - joins, pages, transactions and raw SQL
+- [Use from a page](/orm/pages) - the same classes in the browser, and who may do what

@@ -1,0 +1,208 @@
+---
+title: Themes and shorthands
+description: Name your colors, breakpoints and repeated styles once
+---
+
+Extend `Css` in one file, and import `style` from there.
+
+```ts
+// style.ts
+import { Css } from "@expressive/dom";
+
+class App extends Css {
+  readonly $ink = "#222";
+  readonly $paper = "#fff";
+  readonly $line = "#ddd";
+
+  readonly $phone = "@media (max-width: 700px)";
+  readonly $dark = "@media (prefers-color-scheme: dark)";
+
+  /** Children in a line, with a gap between them. */
+  row(gap?: number) {
+    return { display: "flex", alignItems: "center", gap };
+  }
+
+  card(radius: number) {
+    return { padding: 16, borderRadius: radius };
+  }
+}
+
+export const style = App.use(($) => ({
+  $dark: { $ink: "#eee", $paper: "#111", $line: "#444" },
+  _button: { font: "inherit", padding: [8, 16] },
+  _muted: { color: $.ink, opacity: 0.6 }
+}));
+```
+
+```tsx
+// person.tsx
+import { style } from "./style";
+
+export function Person({ name, role }: { name: string; role: string }) {
+  return (
+    <article>
+      <h2>{name}</h2>
+      <p _muted>{role}</p>
+      <button>Message</button>
+    </article>
+  );
+}
+
+style(Person, ($) => ({
+  row: 12,
+  card: 8,
+  color: $.ink,
+  background: $.paper,
+  border: [1, "solid", $.line],
+  $phone: { flexDirection: "column" },
+  _h2: { fontSize: 20, lineHeight: 28 }
+}));
+```
+
+- A method is a shorthand. `row: 12` calls it with `12`, and TypeScript checks the value. `row: true` calls it with nothing.
+- `$phone` is a name for its media query.
+- `$ink` is a CSS variable, `--ink`, with a default. `$.ink` is `var(--ink)`.
+- Rules given to `use()` apply in every component styled with this `style`, below the component's own. They do not touch other markup on the page.
+
+Mark the `$` fields `readonly`, so TypeScript knows which are conditions and which are variables.
+
+## Numbers
+
+| Property | A number means |
+| --- | --- |
+| Lengths, such as `padding`, `gap`, `fontSize` | Pixels. In a list, each: `[8, 16]` is `8px 16px` |
+| `opacity`, `zIndex`, `fontWeight`, `flexGrow`, `order`, `aspectRatio`, `scale` | The number as it is |
+| `lineHeight` | Up to 4 a ratio, above 4 pixels: `1.5`, `20` |
+| `transitionDuration`, `animationDuration` and their delays | Milliseconds |
+| `rotate` | Degrees |
+| `flex`, `columns` | One plain number. For more, a string: `"1 1 200px"` |
+| `"--name"` | The number as it is |
+
+Where a number has no meaning, as in `color: 5` or `animation: 200`, it is a type error. Any other unit is a string: `"1rem"`, `"50%"`.
+
+This holds in maps. An inline `style` adds pixels to lengths as well, but `lineHeight: 20` there is twenty times the font size.
+
+Two shorthands come with `Css`: `size: 16` sets width and height, and `transition: { opacity: 200 }` lists transitions by property.
+
+`style` can also be imported from `@expressive/dom` directly. It has no shorthands and adds no units, so lengths there are strings.
+
+## A dark mode with a switch
+
+The file above follows the system. For a switch, name an attribute:
+
+```ts
+// style.ts
+import { Css } from "@expressive/dom";
+
+class App extends Css {
+  readonly $ink = "#222";
+  readonly $dark = ':is([data-theme="dark"], [data-theme="dark"] *)';
+}
+
+export const style = App.use({ $dark: { $ink: "#eee" } });
+```
+
+`document.documentElement.dataset.theme = "dark"` turns it on for the page. The variables change only when the attribute is on `<html>`. An element further down with the attribute gets the rules written under `$dark`, but not its variables.
+
+## Change a variable for one part
+
+As a key, a variable sets itself for an element and everything in it, child components included:
+
+```tsx
+import { style } from "./toggle";
+
+export function Label() {
+  return <span>Label</span>;
+}
+
+style(Label, ($) => ({ color: $.ink }));
+
+export function Banner() {
+  return (
+    <aside>
+      <Label />
+    </aside>
+  );
+}
+
+style(Banner, { $ink: "crimson" });
+```
+
+The label inside the banner is crimson. This is also how a component lets others adjust what is inside it.
+
+## Replace a piece
+
+A capitalized method is a piece of its component. A subclass replaces one and keeps the rest, and `_Title` in a map styles it:
+
+```tsx
+import { Component } from "@expressive/mvc";
+import { Css } from "@expressive/dom";
+
+const style = Css.use();
+
+export class Card extends Component {
+  title = "";
+  children?: Component.Node = undefined;
+
+  Title() {
+    return <h3>{this.title}</h3>;
+  }
+
+  render() {
+    return (
+      <section>
+        <this.Title />
+        {this.children}
+      </section>
+    );
+  }
+}
+
+style(Card, { padding: 16, _Title: { color: "gray" } });
+
+export class LinkCard extends Card {
+  href = "";
+
+  Title() {
+    return (
+      <h3>
+        <a href={this.href}>{this.title}</a>
+      </h3>
+    );
+  }
+}
+
+style(LinkCard, { _Title: { color: "rebeccapurple" } });
+```
+
+`LinkCard` keeps the padding and layout of `Card`. Its title starts with no styles, since it is a new piece.
+
+## Change the defaults
+
+Units and shorthands are methods too, so a subclass can replace any of them. `default` handles every property which has no shorthand:
+
+```tsx
+import { Css } from "@expressive/dom";
+
+class App extends Css {
+  lineHeight(value: number | string) {
+    return { lineHeight: value };
+  }
+
+  default(value: unknown, key: string) {
+    return key == "padding" && typeof value == "number"
+      ? { padding: `${value / 4}rem` }
+      : super.default(value, key);
+  }
+}
+
+const style = App.use();
+
+export const Note = () => <p>note</p>;
+
+style(Note, { fontSize: 10, lineHeight: 6, padding: 4, margin: 3 });
+```
+
+Here `lineHeight: 6` is six times the font size, and `padding: 4` is `1rem`. The rest works as before.
+
+A component belongs to one such class. Styling it through a second throws.

@@ -15,17 +15,11 @@ export function Context() {
       <div _head>
         <h2>Classes are their own context.</h2>
         <p _lead>
-          Wrap a subtree in <code>{'<Component for={X}>'}</code> - components
-          inside need only <code>X.get()</code> to interact with the nearest
-          instance. Fully typed, zero boilerplate.
+          Put one above, and anything below finds it by its class. There is
+          nothing to pass down, and the type comes along.
         </p>
       </div>
       <Demo />
-      <p _lead _foot>
-        No <code>{'createContext<T>'}</code>, null default, missing-provider
-        guard to write and maintain. Every app needs this eventually. Jotai's
-        Provider will wrap a whole atom store, MobX leaves it to you.
-      </p>
     </Section>
   );
 }
@@ -34,10 +28,10 @@ style(Context, {
   _head: {
     maxWidth: 672,
     margin: [0, 'auto', 48],
-    textAlign: 'center'
+    textAlign: 'center',
+    _lead: { textWrap: 'balance' }
   },
-  _h2: { marginBottom: 16 },
-  _foot: { maxWidth: 768, margin: [40, 'auto', 0], textAlign: 'center' }
+  _h2: { marginBottom: 16 }
 });
 
 const READ: Step[] = [

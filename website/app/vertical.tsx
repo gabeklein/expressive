@@ -4,6 +4,7 @@ import type { Component } from '@expressive/mvc';
 import { Compare } from './compare';
 import { Playground } from './playground';
 import { framing } from './sections';
+import { style } from './style';
 import './vertical.css';
 
 /** A section of the site: its `Index` is a home page of its own, and the rest are its docs, below the site's header. */
@@ -65,12 +66,48 @@ export class Vertical extends Docs {
   }
 
   render(): Component.Node {
-    return framing(this.router.path) ? (
+    const { Frame, Index, Nav, children, router } = this;
+
+    return framing(router.path) ? (
       <div id="docs">
-        <this.Frame>{this.children}</this.Frame>
+        <Frame>{children}</Frame>
       </div>
     ) : (
-      <this.Index />
+      <div _home>
+        <aside aria-label="Pages">
+          <nav>
+            <Nav />
+          </nav>
+        </aside>
+        <div _landing>
+          <Index />
+        </div>
+      </div>
     );
   }
 }
+
+/** A home page beside the pages, each where the docs have it. */
+style(Vertical, ($) => ({
+  _home: {
+    $xl: {
+      display: 'grid',
+      gridTemplateColumns: 'minmax(268px, 1fr) minmax(0, 1016px) minmax(0, 1fr)'
+    }
+  },
+  _aside: {
+    display: 'none',
+    $xl: {
+      display: 'flex',
+      justifyContent: 'end',
+      position: 'sticky',
+      top: 56,
+      height: 'calc(100vh - 56px)',
+      overflowY: 'auto',
+      scrollbarWidth: 'none',
+      fontSize: '0.875rem'
+    }
+  },
+  _nav: { width: 268, padding: [42, 16, 48] },
+  _landing: { minWidth: 0, $xl: { gridColumn: '2 / span 2' } }
+}));

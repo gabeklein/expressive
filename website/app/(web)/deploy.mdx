@@ -1,0 +1,128 @@
+---
+title: Build and Deploy
+description: What is HTML after a build, what waits for the browser, and where it runs
+---
+
+```bash
+npx expressive dev build
+```
+
+## What is rendered where
+
+A page is rendered once, by the build, or in the visitor's browser. The server never renders a page for a request.
+
+| A page that | Is |
+| --- | --- |
+| needs nothing from the server | HTML from the build, then live in the browser |
+| calls the server while it renders, or sits below a Route that does | rendered in the browser |
+| has a param in its path | rendered in the browser, unless `paths()` lists it |
+
+The build says how many of each: `Prerendered 8 pages - 3 need the server and render in the browser.` Pages waiting on a param aren't in that count.
+
+A page rendered in the browser arrives as the root's `<head>` over an empty body. Its own text, title and description are not in the HTML, which matters to search engines and link previews. Its status is decided by the path alone: `/notes/99` answers 200 though there is no such note, and `/nope` answers 404.
+
+## Pages with a param
+
+List the paths to render:
+
+```tsx
+// app/(order)/[id]/index.tsx
+import { Link, Route } from "@expressive/web";
+import type { Component } from "@expressive/mvc";
+
+export default class Order extends Route {
+  id = "";
+
+  static paths() {
+    return ["/order/1", "/order/2"];
+  }
+
+  Frame({ children }: { children?: Component.Node }) {
+    return (
+      <section>
+        <h1>Order {this.id}</h1>
+        <Link to="items">Items</Link>
+        {children}
+      </section>
+    );
+  }
+}
+```
+
+`paths()` is bundled with the browser's code, so it can't open files or call `api/`. It can read `import.meta.glob`, a static import or a full URL. New content takes a new build.
+
+## Without a server
+
+An app with no `api/` needs only `dist/client`, on any host for static files. Have the host answer unknown paths with `200.html`, an empty page from which the browser finds its route. A host that answers them with `index.html` flashes the home page first.
+
+## On Node
+
+```bash
+node dist/server/index.js
+```
+
+Copy `dist`, `package.json` and the lockfile, then `npm ci --omit=dev`: the server loads its packages from `node_modules`. It serves the files in `dist/client` too.
+
+It listens on the variable `PORT`, or 3000, and on `SIGTERM` gives open requests five seconds to finish. To change the port it falls back to, or to work on every request, add an `index.ts`:
+
+```ts
+// index.ts
+import { config } from "@expressive/web";
+
+export default config({
+  port: 8080,
+  handle: async ({ next }) => {
+    const reply = await next();
+
+    reply.headers.set("x-frame-options", "DENY");
+    return reply;
+  }
+});
+```
+
+## On Bun
+
+A root `server.ts` replaces the generated server:
+
+```ts
+// server.ts
+import app from "@expressive/web/fetch";
+
+export default app;
+```
+
+```bash
+bun dist/server/index.js
+```
+
+## On Cloudflare Workers
+
+`target: "fetch"` bundles every dependency into one module:
+
+```ts
+// index.ts
+import { config } from "@expressive/web";
+
+export default config({ target: "fetch" });
+```
+
+```json
+// wrangler.jsonc
+{
+  "name": "notes",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "dist/client",
+    "binding": "ASSETS",
+    "run_worker_first": ["/*", "!/assets/*"]
+  }
+}
+```
+
+The binding has to be named `ASSETS`. Leave `not_found_handling` out, or unknown paths get the home page.
+
+## Source maps
+
+The build writes `.map` files into `dist/client`, which let anyone read the browser's source. Leave them out of what you upload if that matters.

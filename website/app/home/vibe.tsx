@@ -69,11 +69,12 @@ class Rainbow extends Component {
     return (
       <span _text ref={root}>
         {props.children}
-        {seen && (
-          <span _over aria-hidden="true">
-            {props.children}
-          </span>
-        )}
+        <span
+          _over
+          style={{ animationPlayState: seen ? 'running' : 'paused' }}
+          aria-hidden="true">
+          {props.children}
+        </span>
       </span>
     );
   }

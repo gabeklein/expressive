@@ -1,4 +1,3 @@
-import React from 'react';
 import { Component, Model } from '@expressive/mvc';
 
 class Theme extends Model {

@@ -1,0 +1,98 @@
+---
+title: Styling in React
+description: The same rules on React's own renderer
+---
+
+`style()` works in a React app, on function components, hooks and all. It needs React 19 and one compiler setting.
+
+```bash
+npm install @expressive/react @expressive/mvc
+```
+
+```json
+// tsconfig.json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@expressive/react"
+  }
+}
+```
+
+```ts
+// vite.config.ts
+import react from "@vitejs/plugin-react";
+import expressive from "@expressive/react/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({ plugins: [react(), expressive()] });
+```
+
+```tsx
+// toolbar.tsx
+import { useState } from "react";
+import { Css } from "@expressive/react";
+
+const style = Css.use();
+
+export function Toolbar() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <nav>
+      <button _toggle _open={open} onClick={() => setOpen(!open)}>
+        Filters
+      </button>
+    </nav>
+  );
+}
+
+style(Toolbar, {
+  display: "flex",
+  gap: 8,
+  _toggle: { padding: [8, 16] },
+  _open: { color: "white", background: "rebeccapurple" }
+});
+```
+
+[Styling](/dom/styling) and [Themes and shorthands](/dom/themes) apply as written, importing `Css` from `@expressive/react`.
+
+Without `jsxImportSource`, nothing is styled and React warns about a non-boolean attribute `_toggle`. Look there first when styles are missing.
+
+## React components from a library
+
+A rule on a library's component reaches it as a class. Elements inside the library cannot be styled from your map.
+
+- A function component works, whether it passes `className` and `style` on or ignores both.
+- A class component must pass `className` on, or the rule is lost.
+- Elements a library makes by calling a `render` prop are not styled. A function passed as `children` is.
+
+## When something else renders your component
+
+A framework or router which renders your component by its type goes around the compiler setting, and the component's rules are not applied. Export a wrapper:
+
+```tsx
+import type { ComponentProps } from "react";
+import { Css } from "@expressive/react";
+
+const style = Css.use();
+
+function Page({ id }: { id: string }) {
+  return <main _page>{id}</main>;
+}
+
+style(Page, { _page: { padding: 24 } });
+
+export default (props: ComponentProps<typeof Page>) => <Page {...props} />;
+```
+
+For the same reason `element.type === Button` is false for a styled `Button`.
+
+## Differences from `@expressive/dom`
+
+- A mistyped `_rule` gives no warning.
+- On the server, use React's own `renderToString` or streaming. Styles come out as `<style>` tags, which React puts in the head when it renders the whole document. `hydrateRoot` takes them over.
+- Prerendering inside jsdom or happy-dom writes no styles, since `window` exists there.
+
+> [!NOTE]
+> React 16 to 18 run Components and Models, but `style()` is for React 19: on 18, server output is wrong. Preact and React Native have no `style()`.

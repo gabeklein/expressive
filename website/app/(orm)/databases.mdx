@@ -1,0 +1,116 @@
+---
+title: Databases
+description: SQLite, Postgres, and memory for tests
+---
+
+Install one package and import everything from it. Each includes the one before:
+
+| Install | For |
+| --- | --- |
+| `@expressive/sql` | SQLite. Start here |
+| `@expressive/postgres` | Postgres, or PGlite inside the process |
+| `@expressive/orm` | No SQL: memory, or a driver of your own |
+
+A class runs on any of them unless it uses something only one has.
+
+## Postgres
+
+```bash
+npm install @expressive/postgres @expressive/mvc pg
+```
+
+```ts
+import { PGConnection } from "@expressive/postgres";
+import { User } from "./user.ts";
+
+const db = await PGConnection.new([User], "postgres://localhost/app");
+```
+
+It takes a connection string, `pg`'s pool settings or a `Pool`. Postgres 14 or later.
+
+In a page, import `Query` and helpers such as `asc` from `@expressive/orm`, added as a dependency. From `@expressive/postgres` they bring its drivers into the browser's build.
+
+### Live rows
+
+A row your code has loaded follows changes made by any client. PGlite makes that easy to try:
+
+```bash
+npm install @electric-sql/pglite
+```
+
+```ts
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteConnection, Type, str } from "@expressive/postgres";
+
+class Task extends Type {
+  title = str();
+}
+
+const client = new PGlite();
+
+await PGLiteConnection.new([Task], client);
+
+const task = await Task.new({ title: "Draft" });
+
+task.get(({ title }) => console.log(title)); // Draft
+
+await client.query("UPDATE task SET title = 'Final' WHERE id = $1", [task.id]);
+// Final
+```
+
+This is for objects on the server. A row inserted elsewhere doesn't join a list, and nothing is pushed to a browser.
+
+It uses `LISTEN` and `NOTIFY`, with a trigger on each table:
+
+- Connect directly, or through a pooler in session mode. In transaction mode notifications are lost without an error.
+- **Any role that can connect and `LISTEN` receives each changed row in full**, whatever it may select. Rows over 8000 bytes are announced by id alone.
+- `{ live: false }` as the last argument stops listening. The triggers are still installed, and still send.
+
+## What differs
+
+| | SQLite | Postgres | Memory |
+| --- | --- | --- | --- |
+| `isLike("a%")` matches `"Ann"` | Yes | No | No |
+| `unique` and foreign keys enforced | Yes | Yes | No |
+| Changes by other clients | No | Yes | No |
+| Transactions | One at a time | Side by side, one at a time on PGlite | One at a time |
+| Raw SQL | Yes | Yes | No |
+| `varchar(5)` limits length | Checked by the class | By the class and the database | Checked by the class |
+
+SQLite keeps a date as a number of milliseconds. For ISO text, pass `{ source: "app.db", timestamps: "iso" }`.
+
+## Tests
+
+`Memory` needs no file and no server. A class nobody has connected joins the last one made, so a setup file is enough:
+
+```ts
+// test/setup.ts
+import { Memory } from "@expressive/sql";
+import { afterEach } from "vitest";
+
+export const db = Memory.new();
+
+afterEach(() => db.clear());
+```
+
+`clear` empties every table and starts ids again. This works when the module under test declares classes and doesn't connect them, so keep the connection in its own file.
+
+`Memory` accepts a repeated `unique` value and a reference to nothing. Test those on SQLite, which without a filename is in memory too:
+
+```ts
+const db = await SQLiteConnection.new([Author, Note]);
+
+await Author.insert({ name: "Ann" });
+await expect(Author.insert({ name: "Ann" })).rejects.toThrow("UNIQUE");
+await db.close();
+```
+
+## Several servers
+
+An object loaded once is reused, so another process's edit isn't seen unless Postgres live rows are on. Where several servers share a database, wrap each request:
+
+```ts
+const response = await db.session(() => handle(request));
+```
+
+Inside, every row is read afresh, once. The [full guide](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#sessions) covers serverless hosts, other SQLite engines and writing a driver.

@@ -15,7 +15,7 @@ export function Section({
   children?: Component.Node;
 }) {
   return (
-    <section _shaded={shaded} id={id}>
+    <section _shaded={shaded} data-plain={!shaded || undefined} id={id}>
       <div _inner>{children}</div>
     </section>
   );
@@ -73,5 +73,5 @@ style(Point, ($) => ({
     }
   },
   _h3: { fontSize: '1rem', fontWeight: 600, marginBottom: 8 },
-  _p: { lineHeight: 1.625, color: $.soft }
+  _p: { lineHeight: 1.625, color: $.soft, textWrap: 'pretty' }
 }));

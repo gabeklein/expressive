@@ -28,6 +28,13 @@ pre [data-mark] {
   }
 }
 
+@keyframes recede {
+  to {
+    opacity: 0;
+    translate: 0 36vh;
+  }
+}
+
 @keyframes ring {
   to {
     opacity: 0;

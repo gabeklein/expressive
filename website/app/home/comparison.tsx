@@ -1,51 +1,46 @@
+import type { Component } from '@expressive/mvc';
+
 import { Compare } from '../compare';
-import { Open } from './open';
 import { Section } from './section';
 import { Snippet } from './snippet';
-import expressive from './snippets/compare/expressive.tsx?snippet';
-import hooks from './snippets/compare/hooks.tsx?snippet';
-import jotai from './snippets/compare/jotai.tsx?snippet';
-import mobx from './snippets/compare/mobx.tsx?snippet';
-import redux from './snippets/compare/redux.tsx?snippet';
-import xstate from './snippets/compare/xstate.tsx?snippet';
-import zustand from './snippets/compare/zustand.tsx?snippet';
 import { style } from './style';
 
-const SOURCES = {
-  FooBarBaz: expressive,
-  Hooks: hooks,
-  Zustand: zustand,
-  Jotai: jotai,
-  Redux: redux,
-  XState: xstate,
-  MobX: mobx
-};
-
-export function Comparison() {
+/** The same thing written several ways, ours first. */
+export function Comparison({
+  kicker,
+  title,
+  ending,
+  about,
+  of,
+  shaded,
+  children
+}: {
+  kicker: string;
+  title: string;
+  /** Of the title, kept on one line. */
+  ending: string;
+  about: string;
+  /** Sources by name. */
+  of: Record<string, Snippet['of']>;
+  shaded?: boolean;
+  /** Below the sources. */
+  children?: Component.Node;
+}) {
   return (
-    <Section id="comparison">
+    <Section id="comparison" shaded={shaded}>
       <div _head>
-        <div _kicker>For local state</div>
+        <div _kicker>{kicker}</div>
         <h2>
-          The same logic. <span _nowrap>Half the noise.</span>
+          {title} <span _nowrap>{ending}</span>
         </h2>
-        <p _lead>
-          Say you want a widget that owns a few values and re-renders when they
-          change. Every example has the same state and behavior - in Expressive,
-          the widget is the class.
-        </p>
+        <p _lead>{about}</p>
       </div>
-      <Compare _compare labels={Object.keys(SOURCES)}>
-        {Object.entries(SOURCES).map(([label, source]) => (
+      <Compare _compare labels={Object.keys(of)}>
+        {Object.entries(of).map(([label, source]) => (
           <Snippet key={label} of={source} counted />
         ))}
       </Compare>
-      <Open example="essentials/counter" />
-      <p _lead _foot>
-        With MVC, destructuring <em>is</em> your dependency list. Just read a
-        field to subscribe to it. No setters, dependency arrays, or memoized
-        callbacks.
-      </p>
+      {children}
     </Section>
   );
 }
@@ -60,6 +55,19 @@ style(Comparison, ($) => ({
     color: $.soft
   },
   _h2: { marginBottom: 16 },
-  _compare: { margin: 0 },
-  _foot: { maxWidth: 672, margin: [40, 'auto', 0], textAlign: 'center' }
+  _compare: { margin: 0 }
 }));
+
+/** A last word on them. */
+export function Aside({ children }: { children?: Component.Node }) {
+  return <p _lead>{children}</p>;
+}
+
+style(Aside, {
+  _p: {
+    maxWidth: 672,
+    margin: [40, 'auto', 0],
+    textAlign: 'center',
+    textWrap: 'balance'
+  }
+});

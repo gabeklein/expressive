@@ -1,9 +1,10 @@
 import { Component, Model, get } from '@expressive/mvc';
 
 import { Open } from './open';
+import { rest } from './rest';
 import { Snippet } from './snippet';
-import wide from './snippets/app/counter.tsx?snippet';
-import narrow from './snippets/app/counter-narrow.tsx?snippet';
+import wide from './snippets/counter.tsx?snippet';
+import narrow from './snippets/counter-narrow.tsx?snippet';
 import { style } from './style';
 import { Trace } from './trace';
 
@@ -101,14 +102,13 @@ class Comment extends Model {
 
   protected new() {
     this.get(() => {
-      const hint = () => {
+      const quit = rest(() => {
         if (!this.clicked) this.type('// Try clicking below!');
-      };
-
-      addEventListener('scroll', hint, { passive: true, once: true });
+        quit();
+      });
 
       return () => {
-        removeEventListener('scroll', hint);
+        quit();
         clearInterval(this.timer);
       };
     });
