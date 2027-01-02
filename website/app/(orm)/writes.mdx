@@ -1,0 +1,98 @@
+---
+title: Writes and Hooks
+description: Insert, update and delete, by object, by id or by filter, and code that runs around each
+---
+
+## One row
+
+```ts
+const ann = await Account.new({ name: "Ann", balance: 50 }); // the object
+const row = await Account.insert({ name: "Ben", balance: 10 }); // a plain row
+
+await ann.set({ balance: 60 });
+await ann.delete();
+
+await Account.update(row.id, { balance: 20 }); // by id, without loading it
+await Account.delete(row.id);
+```
+
+`set` saves, then changes the object, so what you see is what was stored. An object can't be changed any other way: `ann.balance = 60` throws. Whoever reads `balance` is told once, [a component included](/orm/getting-started#watch-a-row).
+
+`update` and `delete` by id also reach an object of that row your code already holds.
+
+## Many at once
+
+```ts
+await Account.update({ balance: lessThan(20) }, { balance: 20 }); // 1, how many changed
+await Session.delete({ expires: lessThan(sql.now) });
+```
+
+They take any [filter](/orm/filters), and refuse an empty one.
+
+## Insert or update
+
+```ts
+await Account.insert({ name: "Ann", balance: 70 }, { conflict: "update", on: "name" });
+```
+
+`on` names a `unique` column, or several; without it, the key decides. What happens to a row which exists:
+
+| `conflict` | The row |
+| --- | --- |
+| `"update"` | Takes the values you gave. `keep: ["balance"]` leaves some alone |
+| `"replace"` | Takes them, and the rest go back to their defaults |
+| `"ignore"` | Stays, and the insert gives `undefined` |
+
+`date.created()` keeps its first value either way. An object of the row that is already loaded follows.
+
+## When it can't
+
+| Error | When |
+| --- | --- |
+| `Missing required field: name` | An insert without a column that needs a value |
+| `Account.nam isn't a column, so it can't be written.` | A key that isn't in the class |
+| `Account needs a condition to write by query.` | An update or delete with an empty filter |
+| `Account is still referenced by other rows.` | A delete which would leave others pointing at nothing |
+
+The last has a `code`, so a page can say why:
+
+```ts
+try {
+  await ann.delete();
+} catch (error) {
+  if ((error as { code?: string }).code !== "referenced") throw error;
+
+  message = `${ann.name} still has posts.`;
+}
+```
+
+Form values often have more in them than the table does. Name the columns rather than spread the form.
+
+## Hooks
+
+`on` runs your code around a class's writes, wherever they are made:
+
+```ts
+Post.on({
+  insert(post) {
+    if (!post.title.trim()) throw new Error("A post needs a title.");
+  },
+
+  update(post, next) {
+    if (post.locked && next.locked) throw new Error("This post is locked.");
+  },
+
+  delete(post) {
+    return () => files.remove(post.cover);
+  }
+});
+```
+
+Each runs before the write. A throw stops it, and the caller gets the error.
+
+A function it returns runs after, once the write can no longer be undone: in a [transaction](/orm/queries#transactions), after the commit, and never if it is rolled back. So a file isn't removed for a delete which didn't happen. An error there is logged, and the write stands.
+
+- Hooks run for an insert, and for an update or delete of one row. They don't run for a write by filter, a `Query`, or rows the database deletes itself by `onDelete`.
+- They run for requests [from a page](/orm/pages) too.
+- A subclass has its parent's hooks.
+- Register them in server code.

@@ -1,0 +1,150 @@
+---
+title: Columns
+description: Column types, defaults, keys, and what a class can share
+---
+
+```ts
+// shop.ts
+import { Type, date, index, json, key, num, sql, str, unique } from "@expressive/sql";
+
+export class Product extends Type {
+  id = key(sql.uuid);
+  sku = str(sql.char(6), unique);
+  name = str(index);
+  price = num(sql.numeric(10, 2));
+  stock = num({ fallback: 0 });
+  tags = json<string[]>(null);
+  launched = date({ datatype: "date" }, null);
+  created = date.created();
+  edited = date.updated();
+}
+```
+
+Each field is a column, and its type in TypeScript follows from the line that declares it: `price` is a `number`, `tags` is `string[] | undefined`. Leave out a required one in `Product.insert`, or misspell one, and it doesn't compile.
+
+## Types
+
+| Helper | Value | Stored as |
+| --- | --- | --- |
+| `str()` | `string` | Text, or `sql.varchar(n)`, `sql.char(n)`, `sql.uuid` |
+| `num()` | `number` | A 32-bit integer, or `sql.smallint`, `sql.bigint`, `sql.real`, `sql.double`, `sql.numeric(p, s)` |
+| `bool()` | `boolean` | A boolean, `1` or `0` on SQLite |
+| `date()` | `Date` | An instant, or a calendar day or a time of day with `{ datatype: "date" }` and `{ datatype: "time" }` |
+| `json<T>()` | `T` | Text |
+| `one(Class)` | The related object | [Its id](/orm/relations) |
+
+The class checks a value before it is written, the same on every database, so SQLite is as strict here as Postgres:
+
+```ts
+await Product.insert({ sku: "MUG-01", name: "Mug", price: 12.555 });
+// Value 12.555 exceeds scale of 2.
+```
+
+- `num()` takes whole numbers. Give prices and measurements a type which has decimals.
+- A calendar day is the same day everywhere. It is stored as `2027-01-02`, and a page in another time zone reads that day and not the one before.
+- A `bigint` stops at what a JavaScript number can hold exactly. Keep larger ids as `str()`.
+
+## Options
+
+Give them in any order:
+
+| Option | Effect |
+| --- | --- |
+| `null` | May be empty, and reads `undefined` |
+| `{ fallback: value }` | The default, so an insert may leave it out. `sql.now` is the time of the write |
+| `index`, `unique` | As in SQL. Both are added to a table which already exists |
+| `{ column: "name" }` | Its name in the database, for a table you didn't make |
+| `internal`, `{ read: false }`, `{ write: false }` | What [a page](/orm/pages#columns) may see or set |
+
+`date.created()` is set once, on insert. `date.updated()` is set by every write that doesn't give it. The first also decides what newest means, which is the order of a read that asks for none.
+
+## A type of your own
+
+`and` makes a helper out of another, with options already given:
+
+```ts
+const money = num.and(sql.numeric(10, 2));
+const email = str.and(sql.varchar(255), unique);
+
+class Customer extends Type {
+  email = email();
+  credit = money({ fallback: 0 });
+}
+```
+
+The result takes options as any helper does. Name one for each kind of value you have, and the schema says what a column means.
+
+## Columns in common
+
+It is a class, so a base class holds what several tables share:
+
+```ts
+class Dated extends Type {
+  created = date.created();
+  edited = date.updated();
+}
+
+class Invoice extends Dated {
+  total = money();
+}
+```
+
+`Invoice` has all three columns in one table. Connect `Invoice`, and not `Dated`. [Access rules](/orm/pages#rules) and methods are inherited in the same way.
+
+## Keys
+
+Without a line for it, `id` counts up. Declare one to change that:
+
+```ts
+id = key(); // the same as leaving it out
+id = key(sql.uuid); // made on insert, and sorts by time
+id = key(sql.text, { column: "slug" }); // yours to give
+```
+
+`get(id)`, `update(id)` and relations to the class take the type of its key.
+
+A key can be several columns, which suits [a table between two others](/orm/relations#many-to-many):
+
+```ts
+class Membership extends Type {
+  id = key(() => [this.account, this.role]);
+  account = one(Account);
+  role = str();
+}
+
+const owner = await Membership.get([1, "owner"]);
+```
+
+## The table
+
+The table is named for the class, in snake case: `OrderLine` is `order_line`. For another name, set it:
+
+```ts
+class OrderLine extends Type {
+  static table = "line_items";
+}
+```
+
+Connect the classes as an object, `SQLiteConnection.new({ Product, Invoice })`, when a bundler builds your server. A minifier renames classes, and keys keep their names.
+
+## Another class on the same table
+
+A subclass which adds no fields is the same table with more behaviour:
+
+```ts
+class ProductCard extends Product {
+  get label() {
+    return this.stock ? `$${this.price}` : "Sold out";
+  }
+}
+
+const product = await Product.one({ sku: "MUG-01" });
+const card = await ProductCard.get(product.id); // no second query
+
+await card.set({ stock: 0 });
+
+card.label; // "Sold out"
+product.stock; // 0
+```
+
+Both are one row, so a write through either reaches both. It gives a screen its own labels and methods without adding them to the table's class. Leave it out of the connection.
