@@ -1347,6 +1347,60 @@ describe('explicit entry of a pool member', () => {
   });
 });
 
+describe('child contexts of a pool', () => {
+  class Row extends Model {}
+  class Table extends Model {
+    rows = has(Row);
+  }
+
+  function setup() {
+    const table = Table.new();
+    const context = new Context({ table });
+    const visited = vi.fn();
+
+    for (let i = 0; i < 3; i++) {
+      const child = context.push(table.rows.add());
+      const { get } = child.consume;
+
+      child.consume.get = (Type) => {
+        visited();
+        return get.call(child.consume, Type);
+      };
+    }
+
+    return { context, table, visited };
+  }
+
+  it('will not visit mounted rows to add one', () => {
+    const { table, visited } = setup();
+
+    table.rows.add();
+
+    expect(visited).not.toBeCalled();
+  });
+
+  it('will pass a member to a nested context waiting for it', () => {
+    const { context, table } = setup();
+    const nested = context.push().push();
+    const early = vi.fn();
+    const late = vi.fn();
+
+    nested.get(Row, early, false);
+
+    const first = table.rows.add();
+
+    expect(early).toBeCalledTimes(1);
+    expect(early).toBeCalledWith(first, false);
+
+    context.push().push().get(Row, late, false);
+
+    const second = table.rows.add();
+
+    expect(early).toBeCalledWith(second, false);
+    expect(late).toBeCalledWith(second, false);
+  });
+});
+
 describe('tracked lookup', () => {
   class Test extends Model {}
 
