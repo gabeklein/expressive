@@ -16,12 +16,17 @@ beforeEach(() => runBuild.mockClear());
 
 it("will build", async () => {
   expect(await build([])).toBe(0);
-  expect(ran()).toEqual([process.cwd(), { pretty: false, env: true }, undefined]);
+  expect(ran()).toEqual([process.cwd(), { pretty: false, env: true, spec: true }, undefined]);
 });
 
 it("will build with --pretty", async () => {
   expect(await build(["--pretty"])).toBe(0);
-  expect(ran()[1]).toEqual({ pretty: true, env: true });
+  expect(ran()[1]).toEqual({ pretty: true, env: true, spec: true });
+});
+
+it("will build without the OpenAPI document for --no-spec", async () => {
+  expect(await build(["--no-spec"])).toBe(0);
+  expect(ran()[1]).toMatchObject({ spec: false });
 });
 
 it("will not build on an unknown option", async () => {

@@ -88,7 +88,9 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 ```
 expressive dev                 dev server; an edit runs that file and its importers again, keeping Models
 expressive dev --port <n>
-expressive dev build           dist/server/index.js
+expressive dev build           dist/server/index.js, and dist/openapi.json for api/'s routes
+expressive dev build --no-spec  without dist/openapi.json
+expressive dev build spec [file]  only the OpenAPI document, listing what it leaves open
 node dist/server/index.js      run it - on the variable PORT, else index.ts's port, else 3000
 ```
 
@@ -136,6 +138,32 @@ class Feed extends Model {
 A root `server.ts` replaces the built entry. It imports the app from `@expressive/dev/fetch` (`{ fetch(request, env?, ctx?) }`) or `@expressive/dev/node` (a Node listener), which exist only in a build.
 
 `expressive()` from `@expressive/dev/vite` is the same host for a hand-written Vite config; under `expressive dev` it gives way to the command's.
+
+## OpenAPI
+
+With routes in `api/`, `expressive dev build` writes an OpenAPI 3.1 document to `dist/openapi.json`; `--no-spec` skips it. `expressive dev build spec [file]` writes it alone, for a generated client or a diff in CI, and lists what it left open. The server doesn't serve it.
+
+It lists every route not marked `@internal`, gated ones too. `servers`, tags and `operationId` are not in it - add them to the file.
+
+Needs `typescript` in the project, 5, 6 or 7.1+, which a built server doesn't load; without it a build warns and writes no document. With 7.1+ run `expressive` under node, not bun.
+
+Read from the code, as written for its own sake:
+
+- Query params: `searchParams.get("x")`, `getAll`, `has` with a literal name, on `Current.get().url`. All strings, all optional.
+- Body: the check in `json(check)`, or the cast in `(await json()) as NewPhoto`. Name the type and it is a component.
+- Replies: the return type, `send(201, photo)`, a returned `Response.json(…)` or `new Response(…)`. `undefined` is a 204. Annotate a return inferred as `any`.
+- Errors: each `HttpError` the handler, the functions it calls, and the gates above it throw, with a literal message as description. `json()` adds 400 and 413.
+- Text: the first JSDoc paragraph is the summary, the rest the description. Types and their properties keep theirs. Title and version are `package.json`'s.
+
+`json(Schema.parse)` with a library which has Standard JSON Schema - Zod 4.2+, ArkType 2.1.28+, Valibot through `toStandardJsonSchema` - gives its own schema, formats and limits included. Keep the schema in a top-level `const`, in a file which does nothing else as it loads: generation runs it. Any other check gives its type's shape.
+
+JSDoc on a handler or a gate states the rest, a gate's for all below it:
+
+- `@security bearer` - or `basic`, `header <name>`, `cookie <name>`, `query <name>`. Several are needed together.
+- `@throws {Conflict} The name is taken.` - an error thrown in a package.
+- `@internal` leaves the route out, on a gate all below. `@deprecated` marks it.
+
+Left open, never guessed: a reply typed `any` or `unknown`, or a `Response` made elsewhere; streams and files, which have no schema; a status computed as it runs; whether a body is required. A `default` route is a path without operations. A `[...rest]` param is stated as one segment, all OpenAPI has. Not included: headers read, what `handle` does, and a web app's calls.
 
 ## Another platform
 

@@ -36,7 +36,7 @@ export default class Dev extends Model {
 
   build = cmd({
     lazy: () => import("./build"),
-    help: "Build for production - dist/server/index.js, and dist/client for the files it serves.",
+    help: "Build for production - dist/server/index.js, dist/client for the files it serves, and dist/openapi.json for the routes in api/.",
   });
 
   async run() {

@@ -1086,6 +1086,8 @@ expressive dev build            dist/client (static app) and dist/server/index.j
 expressive dev build --pretty   unminified client, stable filenames
 expressive dev build --no-html  without prerendered pages
 expressive dev build --no-env   the same, for the build and the built server
+expressive dev build --no-spec  without dist/openapi.json, which describes the routes in api/
+expressive dev build spec [file]  only that OpenAPI document - see the README of @expressive/dev
 expressive env                  write env.d.ts and warn of unset keys (@expressive/env)
 expressive help [command]       commands, or one command's inputs
 node dist/server/index.js       run the built service (default entry: the variable PORT, else index.ts's port, else 3000; a server.ts: whatever it starts)
