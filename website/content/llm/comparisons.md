@@ -1,6 +1,6 @@
 # Comparisons - Expressive MVC vs Alternatives
 
-Distilled positioning against the state solutions a React team would otherwise pick, then [the packages above state](#beyond-state) against frameworks, ORMs and workflow engines. Expressive is MVC run in React - classes own state and structure, portable to `@expressive/dom` - so the comparison is between workflows, not hooks. The [site comparisons page](https://expressive.dev/mvc/comparisons/) shows code-level side-by-sides; this is the summary form. Statements about alternatives describe their defaults, not their limits - most can approximate any behavior with enough wiring.
+Distilled positioning against the state solutions a React team would otherwise pick, then [the packages above state](#beyond-state) against frameworks, ORMs and workflow engines. Expressive is MVC run in React - classes own state and structure, portable to `@expressive/dom` - so the comparison is between workflows, not hooks. The [site comparisons page](https://expressive.dev/react/comparisons/) shows code-level side-by-sides; this is the summary form. Statements about alternatives describe their defaults, not their limits - most can approximate any behavior with enough wiring.
 
 ## At a glance
 
