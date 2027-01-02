@@ -672,8 +672,10 @@ describe('element', () => {
     });
 
     describe('where a component around the field has an unrelated render to come', () => {
-      async function around(urgent?: boolean) {
+      async function around({ urgent, ready }: { urgent?: boolean; ready?: boolean } = {}) {
         const loading = mockPromise<void>();
+
+        if (ready) loaded.add(loading);
 
         class Page extends Component {
           text = 'ab';
@@ -711,7 +713,7 @@ describe('element', () => {
       }
 
       it('will put back refused text', async () => {
-        const { input, type } = await around(true);
+        const { input, type } = await around({ urgent: true });
 
         await type('!');
         expect(input.value).toBe('ab');
@@ -728,6 +730,15 @@ describe('element', () => {
 
         await load();
         expect(input.value).toBe('yxab');
+      });
+
+      it('will not write accepted text to the field again, which moves the caret', async () => {
+        const { input, type, writes } = await around({ ready: true });
+
+        await type('x');
+        await flushTasks();
+        expect(input.value).toBe('xab');
+        expect(writes).toEqual([]);
       });
     });
 

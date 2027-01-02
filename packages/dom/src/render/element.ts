@@ -10,8 +10,8 @@ const CONTENT = ['dangerouslySetInnerHTML', 'innerHTML', 'innerText', 'textConte
 const controlled = new WeakMap<Element, Fiber>();
 const attached = new WeakMap<Fiber, unknown>();
 const restoring = new WeakSet<Document | ShadowRoot>();
-/** Fields left as typed until a deferred render writes their props. */
-const awaiting = new WeakSet<Fiber>();
+/** Fields left as typed until a deferred render writes their props, or the work their events began settles. */
+const awaiting = new WeakMap<Fiber, Wait>();
 /** An event's field, and the components with a render of it to come before any handler ran. */
 const noted = new WeakMap<Event, { fiber: Fiber; before: Fiber[] }>();
 const mounting = new WeakMap<Fiber, boolean>();
@@ -22,6 +22,12 @@ const NOTES = ['@expressive/mvc#pending', '@expressive/url#latest'].map(Symbol.f
 interface Deferred {
   at: number;
   done: Promise<void>;
+}
+
+/** Dropping `fiber` ends it - work that never settles then holds on to no field. */
+interface Wait {
+  fiber?: Fiber;
+  done: Promise<unknown>;
 }
 
 function mountElement(fiber: Fiber, value: VNode, parent: globalThis.Node, before: globalThis.Node | null) {
@@ -106,7 +112,7 @@ function settleProps(fiber: Fiber, value: VNode, previous: Record<string, any>) 
   const next = value.props as Record<string, any>;
   const element = fiber.start as Element;
 
-  awaiting.delete(fiber);
+  release(fiber);
 
   for (const key of CONTROLS) {
     const value = next[key];
@@ -224,32 +230,43 @@ function settles(props: Record<string, any>, element: HTMLInputElement) {
 /** Put a field back after an event, unless it waits on a render. */
 function restore(fiber: Fiber, event: Event, before: Fiber[]) {
   const authors = authorsOf(fiber);
+  const work = begun(event);
 
   if (!stale(fiber).length) {
-    if (!authors.some(queued)) awaiting.delete(fiber);
+    if (!authors.some(queued)) release(fiber);
   }
-  else if (awaiting.has(fiber)) return;
-  else if (begun(event).length) {
-    awaiting.add(fiber);
-    void land(fiber, event);
-  }
-  else if (authors.some((author) => passive(author) && !before.includes(author))) awaiting.add(fiber);
-  else putBack(fiber);
+  else if (work.length || authors.some((author) => passive(author) && !before.includes(author))) wait(fiber, work);
+  else if (!awaiting.has(fiber)) putBack(fiber);
 }
 
+/** The deferred work an event began. */
 const begun = (event: Event) => NOTES
   .map((key): Deferred | undefined => (globalThis as any)[key])
   .filter((each) => !!each && each.at >= event.timeStamp) as Deferred[];
 
-/** Put a field back once the deferred work its event began, and any begun meanwhile, settled - a navigation may apply its own later, so no render is queued yet. */
-async function land(fiber: Fiber, event: Event) {
-  const settled = new Set<Deferred>();
+/** Leave a field as typed until `work` and what it waits on already settled - a navigation may apply its own later, so no render need be queued yet. */
+function wait(fiber: Fiber, work: Deferred[]) {
+  const done = Promise.all([awaiting.get(fiber)?.done, ...work.map((each) => each.done)]);
+  const next: Wait = { fiber, done };
 
-  for (let next; (next = begun(event).find((each) => !settled.has(each))); settled.add(next)) await next.done;
+  release(fiber);
+  awaiting.set(fiber, next);
 
-  afterFlush(() => {
-    if (!authorsOf(fiber).some(queued) && awaiting.delete(fiber)) putBack(fiber);
-  });
+  void done.then(() => afterFlush(() => {
+    const { fiber } = next;
+
+    if (!fiber || authorsOf(fiber).some(queued)) return;
+
+    release(fiber);
+    putBack(fiber);
+  }));
+}
+
+function release(fiber: Fiber) {
+  const last = awaiting.get(fiber);
+
+  if (last) last.fiber = undefined;
+  awaiting.delete(fiber);
 }
 
 function putBack(fiber: Fiber) {
@@ -300,6 +317,7 @@ function detachRef(fiber: Fiber) {
 }
 
 function unmountElement(fiber: Fiber) {
+  release(fiber);
   detachRef(fiber);
   for (const [id, listener] of fiber.events!) {
     const [name, capture] = id.split(':');

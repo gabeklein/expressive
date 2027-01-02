@@ -4,6 +4,7 @@ import { act, browserRouter, location, mockPromise, renderAct, withWindow } from
 import { Context } from '@expressive/mvc';
 import { Component } from '@expressive/mvc';
 import { BrowserRouter } from './browser';
+import { Router } from './router';
 import { Route } from './route';
 
 function gate() {
@@ -354,7 +355,7 @@ describe('BrowserRouter navigation settlement', () => {
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
 
-      return { input, type, apply: (index: number) => act(async () => staged[index]()) };
+      return { input, type, apply: (index: number) => act(async () => staged.at(index)!()) };
     }
 
     it('will leave a field bound to the query as typed', async () => {
@@ -382,14 +383,33 @@ describe('BrowserRouter navigation settlement', () => {
       expect(window.location.search).toBe('?q=xyzab');
     });
 
+    it('will not wait on another router', async () => {
+      const { apply, input, type } = await field();
+
+      class Stuck extends Router {
+        protected navigate() {
+          return new Promise<void>(() => {});
+        }
+      }
+
+      const other = Stuck.new();
+
+      await type('xab');
+      await step(() => window.history.pushState(null, '', '/page?q=ab'));
+      await step(() => other.go('/elsewhere'));
+      await apply(-1);
+      expect(input.value).toBe('ab');
+      other.set(null);
+    });
+
     it('will put it back where its navigation never lands and another leaves the query as it was', async () => {
       const { apply, input, type } = await field();
 
       await type('xab');
-      await step(() => window.history.pushState(null, '', '/page?q=ab#top'));
+      await step(() => window.history.pushState(null, '', '/page?q=ab'));
       expect(input.value).toBe('xab');
 
-      await apply(1);
+      await apply(-1);
       expect(input.value).toBe('ab');
     });
   });
