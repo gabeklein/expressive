@@ -1,5 +1,5 @@
 import { kept } from '../Connection';
-import { Field, omits, row, scoped } from '../Field';
+import { Field, known, omits, row, scoped } from '../Field';
 import type { Type } from '../Type';
 import { Computed } from './Computed';
 import { Query } from './Query';
@@ -192,6 +192,7 @@ class Builder {
       },
       update: (data: Record<string, unknown>) => {
         refuse(data);
+        known(target.type!, data);
 
         const updates: Builder.Insert = new Map();
 
@@ -321,6 +322,8 @@ class Builder {
 
   insert(table: Builder.ITable, input: Record<string, unknown>){
     const inserts: Builder.Insert = new Map();
+
+    known(table.type!, input);
 
     for (const [key, field] of table.fields)
       this.put(inserts, field, input[key]);

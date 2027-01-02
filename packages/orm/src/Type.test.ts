@@ -4539,6 +4539,30 @@ it("will not return a destroyed entity from get", async () => {
   expect(User.get(1)).not.toBe(user);
 })
 
+it("will refuse to write what isn't a column", async () => {
+  class User extends Type {
+    static connection = Memory.new();
+    name = str();
+    boss = one(User, null);
+    saving = false;
+  }
+
+  const message = "User.saving isn't a column, so it can't be written.";
+
+  await expect(User.insert({ name: "Ann", saving: true })).rejects.toThrow(message);
+  await expect(User.new({ name: "Ann", boss: { name: "Bob", saving: undefined! }, saving: true })).rejects.toThrow(message);
+  expect(() => Query(from => void from(User, { name: "Ann", saving: true }))).toThrow(message);
+  await expect(async () => await User.new({ name: "Ann", saving: true })).rejects.toThrow(message);
+  await expect(User.count()).resolves.toBe(0);
+
+  await User.insert({ name: "Ann", saving: undefined } as {} as Type.Insert<User>);
+
+  await expect(User.update(1, { name: "Bob", saving: true })).rejects.toThrow(message);
+  await expect(User.update({ name: "Ann" }, { saving: true })).rejects.toThrow(message);
+  expect(() => Query(from => from(from(User)).update({ saving: true }))).toThrow(message);
+  await expect(User.query()).resolves.toEqual([{ id: 1, name: "Ann" }]);
+})
+
 it("will not write for an empty patch", async () => {
   class User extends Type {
     static connection = Memory.new();

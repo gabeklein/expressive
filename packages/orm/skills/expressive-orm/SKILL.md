@@ -222,6 +222,7 @@ await ann.set({ age: 28 });   // resolves the written columns that changed
 await ann.delete();
 ```
 
+- `insert`, `new`, `update` and `Query` writes throw for a key that isn't a column unless its value is `undefined`; a server `entity.set` skips one. Keep view state `private` or `protected` - public, its type asks `insert` for it.
 - An instance is read-only - assigning a field throws. Write with `await entity.set(patch)`: it writes, then settles stored values in, notifying once. `null` clears a nullable column. A patch naming no column with a value - `{}`, unknown keys, only `undefined` - writes nothing, `update` columns included. Other `set` forms are Model's.
 - `Type.new(values)` returns the instance at once; columns suspend until the row lands. A failed insert destroys it and rejects awaits.
 - `User.update(id, ...)` / `User.delete(id)` and query writes settle into or destroy loaded instances.

@@ -3,7 +3,7 @@ import { Context, Model } from '@expressive/mvc';
 import { ambient, bound, claim, CLAIMED, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW, outside } from './Connection';
 import { daily, daylong } from './day';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
-import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
+import { columns, Field, Fixes, fixes, known, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Expression, type Moment } from './query/Value';
@@ -519,6 +519,14 @@ function evict(loaded: Map<unknown, Type>, key: unknown, entity: Type) {
   entity.set(null);
 }
 
+/** Encode values given by a caller. A tick passes before it can throw, so `await Type.new(values)` has attached to hear it. */
+async function encode(type: Type.Class<any>, data: object, partial?: boolean) {
+  await null;
+  known(type, data);
+
+  return type["prepare"](data, partial);
+}
+
 function exists(entity: Type) {
   const { name } = entity.constructor;
 
@@ -866,6 +874,7 @@ abstract class Type extends Model {
    * Insert a row and return its entity at once.
    *
    * Columns suspend until the row lands; await it for the entity with `id` and defaults. A failed insert destroys it and rejects.
+   * Rejects for a key that isn't a column.
    * Inside a transaction a rollback destroys it. For the row alone use `insert`.
    *
    * @example
@@ -881,7 +890,7 @@ abstract class Type extends Model {
       const { loaded } = type;
 
       try {
-        const row = await type.prepare(values as Type.Update<Type>);
+        const row = await encode(type, values);
         const inserted = await type.connection.insert(type.ref, row, true);
 
         settle(entity, await decode(type, inserted));
@@ -900,14 +909,14 @@ abstract class Type extends Model {
   /**
    * Update one row by id.
    *
-   * Settles the change into every loaded entity of the row, views included. Columns with an `update` option are written too. Throws for a fixed column.
+   * Settles the change into every loaded entity of the row, views included. Columns with an `update` option are written too. Throws for a fixed column, or a key that isn't a column.
    * A missing row is not an error.
    */
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T>, data: Type.Update<T>): Promise<void>;
   /**
    * Update every row matching a filter, resolving how many changed.
    *
-   * Throws on an empty filter or a fixed column. Loaded entities among them settle the change.
+   * Throws on an empty filter, a fixed column, or a key that isn't a column. Loaded entities among them settle the change.
    */
   static async update<T extends Type>(this: Type.Class<T>, where: Type.Filter<T>, data: Type.Update<T>): Promise<number>;
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Filter<T>, data: Type.Update<T>): Promise<void | number> {
@@ -915,7 +924,7 @@ abstract class Type extends Model {
       return updateWhere(this, id, data);
 
     const { connection, ref } = this;
-    const row = await this.prepare(data, true);
+    const row = await encode(this, data, true);
 
     register(this);
     await connection.update(ref, locate(this, id), row);
@@ -931,6 +940,7 @@ abstract class Type extends Model {
    * With `conflict: "update"` an existing row takes the columns given; with `"replace"` every column, omitted ones reset.
    * Fixed and `keep` columns stay; columns with an `update` option take that value. `on` names the properties identifying the row.
    * The change settles into a loaded entity.
+   * Throws for a key that isn't a column.
    *
    * @example
    * await User.insert({ name: "Ann", email: "ann@example.com" });
@@ -942,7 +952,7 @@ abstract class Type extends Model {
   static async insert<T extends Type>(this: Type.Class<T>, data: Type.Insert<T>, options?: Type.Conflict<T>){
     const { connection, fields, ref } = this;
     const given = data as Type.Update<T>;
-    const input = await this.prepare(given);
+    const input = await encode(this, given);
     const set = options && options.conflict != "ignore" ? await this.prepare({}, true) : {};
 
     register(this);
@@ -1603,6 +1613,8 @@ function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verb
 
 function assigned(type: typeof Type, data: Type.Update<any>){
   const values: Record<string, unknown> = {};
+
+  known(type, data);
 
   for (const [key, field] of type.fields) {
     const given = (data as Record<string, unknown>)[key];
